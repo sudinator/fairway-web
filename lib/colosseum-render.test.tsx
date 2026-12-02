@@ -2,7 +2,7 @@
 import { renderScreen, ok, report } from "./screen-harness";
 import * as React from "react";
 import { act } from "react";
-import { ColosseumView } from "@/components/game/colosseum-view";
+import { ColosseumView, ColosseumResults } from "@/components/game/colosseum-view";
 import { RecapBody } from "@/components/game/recap-body";
 import { buildRecap } from "@/lib/game-recap";
 import type { Game, Player } from "@/lib/game-types";
@@ -47,6 +47,16 @@ async function main() {
   // 212.137 (owner): the SAME running-score block every BNN team format shows — label, decided points, matches out / all in
   ok(!!sidesEl?.querySelector("[data-team-running-score]") && (sidesEl?.textContent || "").includes("COLOSSEUM · RUNNING SCORE"), "the shared team running-score block");
   ok(/All matches in|still out/.test(sidesEl?.textContent || ""), `the matches-out status line (${(sidesEl?.textContent || "").slice(-60)})`);
+
+  // 212.140 (owner, Dec 1): the Results tab — 1 · Match play above 2 · Stroke play, one below the other, labelled
+  const res = renderScreen(<ColosseumResults game={game()} players={players} user={{ id: "u-a" }} />);
+  await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+  const s1 = res.el.querySelector("[data-results-section='1']"), s2 = res.el.querySelector("[data-results-section='2']");
+  ok(!!s1 && !!s2 && !!(s1.compareDocumentPosition(s2) & 4), "two sections, match play first");
+  ok((s1?.textContent || "").includes("1 · MATCH PLAY") && (s1?.textContent || "").includes("The Colosseum") && !!s1?.querySelector("[data-colosseum-board]"), "section 1: match play — the standings");
+  ok((s2?.textContent || "").includes("2 · STROKE PLAY") && (s2?.textContent || "").includes("Individual scores") && !!s2?.querySelector("[data-individual-leaderboard]"), "section 2: stroke play — the leaderboard from under the scorecard");
+  ok(!(res.el.textContent || "").includes("LEADERBOARD · EVERYONE") && !(res.el.textContent || "").includes("COLOSSEUM · EVERYONE PLAYS"), "the section headings replace the components' own eyebrows (no double labels)");
+  ok(s2?.querySelectorAll("[data-lb-row]").length === 4, "every player in the individual scores");
 
   // the recap: table section, headline, and the Cup headline for a team Colosseum
   const ended = game({ status: "ended" });

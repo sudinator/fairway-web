@@ -10,7 +10,6 @@
 import React from "react";
 import { C } from "@/lib/golf";
 import { btn, strokeGlyph } from "@/components/ui";
-import { HScroll } from "@/components/hscroll";
 import { headToHead, h2hStateLabel, h2hNeededLine, runningLabel, type H2HSide } from "@/lib/head-to-head";
 import type { MatchHoleMeta } from "@/lib/golf";
 
@@ -31,26 +30,34 @@ export function HeadToHeadCard({ holes, a, b, aIsViewer = true, basis, stakes, o
   const needed = h2hNeededLine(h, b.name);
   const color = h.status.thru === 0 ? C.sage : h.status.lead > 0 ? C.underDark : h.status.lead < 0 ? C.overRedDark : C.cream;
   const box: React.CSSProperties = { background: host === "greenLight" ? C.green : C.greenLight, borderRadius: 12, padding: "8px 12px", marginTop: 10, fontSize: 12 };
-  const th: React.CSSProperties = { color: C.faint, fontSize: 11, padding: "4px 10px", textAlign: "center", borderBottom: `1px solid ${C.line}`, fontWeight: 700 };
-  const td: React.CSSProperties = { padding: "4px 10px", textAlign: "center", borderBottom: `1px solid ${C.line}`, fontVariantNumeric: "tabular-nums", fontSize: 12 };
+  // cells carry vertical padding only (the scale's "8px 0"); the fixed columns do the horizontal spacing
+  const th: React.CSSProperties = { color: C.faint, fontSize: 11, padding: "8px 0", textAlign: "center", borderBottom: `1px solid ${C.line}`, fontWeight: 700 };
+  const td: React.CSSProperties = { padding: "8px 0", textAlign: "center", borderBottom: `1px solid ${C.line}`, fontVariantNumeric: "tabular-nums", fontSize: 12 };
+  const clip: React.CSSProperties = { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
   const mine: React.CSSProperties = { background: C.cellChip };
   const glyphColor = basis === "opponent" ? C.basisOpponent : C.basisCourse;
   const dash = <span style={{ color: C.faint }}>–</span>;
   // the scorecard's glyph for this basis, up to three — the same shape and colour as on the card
-  const g = (v: number | null, strokes: number) => v == null ? dash : <span style={{ display: "inline-flex", alignItems: "center", gap: 1 }}>{v}{Array.from({ length: Math.min(strokes, 3) }).map((_, i) => strokeGlyph(basis, glyphColor, false, i))}</span>;
+  const g = (v: number | null, strokes: number) => v == null ? dash : (
+    <span style={{ display: "inline-flex", flexDirection: "column", alignItems: "center", lineHeight: 1.2 }}>
+      <span>{v}</span>
+      {strokes > 0 ? <span style={{ display: "inline-flex", gap: 1, marginTop: 2 }}>{Array.from({ length: Math.min(strokes, 3) }).map((_, i) => strokeGlyph(basis, glyphColor, false, i))}</span> : null}
+    </span>
+  );
   const out = (i: number) => h.rows.slice(0, i).reduce((acc, r) => ({ ag: acc.ag + (r.aGross || 0), an: acc.an + (r.aNet || 0), bg: acc.bg + (r.bGross || 0), bn: acc.bn + (r.bNet || 0) }), { ag: 0, an: 0, bg: 0, bn: 0 });
   const nine = holes.length === 18 ? out(9) : null;
   return (
     <div data-h2h-card style={{ marginTop: 10 }}>
       {onBack && <button type="button" data-h2h-back onClick={onBack} style={{ ...btn(false), fontSize: 12 }}>{backLabel}</button>}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginTop: onBack ? 8 : 0 }}>
-        <div>
-          <div style={{ color: C.cream, fontSize: 20, fontWeight: 800 }}>{a.name} v {b.name}</div>
+      {/* the names wrap; the match state never does (owner, Dec 1: results on three lines read poorly) */}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, marginTop: onBack ? 8 : 0 }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ color: C.cream, fontSize: 20, fontWeight: 800, overflowWrap: "anywhere" }}>{a.name} v {b.name}</div>
           {stakes && <div style={{ color: C.sage, fontSize: 12, marginTop: 2 }}>{stakes}</div>}
         </div>
-        <div style={{ textAlign: "right" }}>
-          <div data-h2h-state style={{ color, fontFamily: "Georgia, serif", fontSize: 22, fontWeight: 800 }}>{label}</div>
-          <div style={{ color: C.sage, fontSize: 11 }}>{h.status.thru === 0 ? "" : h.status.decided ? `final · thru ${h.status.thru}` : `thru ${h.status.thru} · ${h.needed.remaining} to play`}</div>
+        <div style={{ textAlign: "right", flexShrink: 0 }}>
+          <div data-h2h-state style={{ color, fontFamily: "Georgia, serif", fontSize: 22, fontWeight: 800, whiteSpace: "nowrap" }}>{label}</div>
+          <div style={{ color: C.sage, fontSize: 11, whiteSpace: "nowrap" }}>{h.status.thru === 0 ? "" : h.status.decided ? `final · thru ${h.status.thru}` : `thru ${h.status.thru} · ${h.needed.remaining} to play`}</div>
         </div>
       </div>
       {(needed.mine || needed.theirs) && (
@@ -60,37 +67,53 @@ export function HeadToHeadCard({ holes, a, b, aIsViewer = true, basis, stakes, o
         </div>
       )}
       <div style={{ color: C.sage, fontSize: 11, fontWeight: 800, letterSpacing: 1, marginTop: 12 }}>MATCH PROGRESSION</div>
-      <div style={{ background: C.card, color: C.ink, borderRadius: 12, padding: "8px 12px", marginTop: 6 }}>
-        <HScroll>
-        <table style={{ width: "100%", minWidth: 330, borderCollapse: "collapse" }}>
-          <thead><tr>
-            <th style={{ ...th, textAlign: "left" }}>Hole</th>
-            <th style={{ ...th, ...(aIsViewer ? mine : {}) }}>{a.name}<br />gross</th><th style={{ ...th, ...(aIsViewer ? mine : {}) }}>net</th>
-            <th style={th}>{b.name}<br />gross</th><th style={th}>net</th>
-            <th style={th}>Hole</th><th style={th}>Match</th>
-          </tr></thead>
+      {/* 212.140 (owner, Dec 1: "make it fit the width of the phone, I don't want to scroll left to right"): a fixed-layout
+          table at 100% — percentage columns, each player's name spanning their gross / net pair, par · index under the
+          hole number — so it fits a 320px phone with no horizontal scroll */}
+      <div style={{ background: C.card, color: C.ink, borderRadius: 12, padding: "8px 0", marginTop: 6 }}>
+        <table data-h2h-table style={{ width: "100%", tableLayout: "fixed", borderCollapse: "collapse" }}>
+          <colgroup>
+            <col style={{ width: "16%" }} /><col style={{ width: "14%" }} /><col style={{ width: "11%" }} />
+            <col style={{ width: "14%" }} /><col style={{ width: "11%" }} /><col style={{ width: "10%" }} /><col style={{ width: "24%" }} />
+          </colgroup>
+          <thead>
+            <tr>
+              <th style={th} />
+              <th colSpan={2} style={{ ...th, ...(aIsViewer ? mine : {}), ...clip }}>{a.name}</th>
+              <th colSpan={2} style={{ ...th, ...clip }}>{b.name}</th>
+              <th style={th} /><th style={th} />
+            </tr>
+            <tr>
+              <th style={{ ...th, textAlign: "left", paddingLeft: 12 }}>Hole</th>
+              <th style={{ ...th, ...(aIsViewer ? mine : {}) }}>gross</th><th style={{ ...th, ...(aIsViewer ? mine : {}) }}>net</th>
+              <th style={th}>gross</th><th style={th}>net</th>
+              <th style={th} /><th style={{ ...th, textAlign: "right", paddingRight: 12 }}>Match</th>
+            </tr>
+          </thead>
           <tbody>
             {h.rows.map((r, i) => (
               <React.Fragment key={r.hole}>
                 <tr data-h2h-row={r.hole}>
-                  <td style={{ ...td, textAlign: "left", color: C.faint, fontSize: 11, whiteSpace: "nowrap" }}><b style={{ color: C.ink, fontSize: 12 }}>{r.hole}</b> · {r.par}{r.si != null ? ` · ${r.si}` : ""}</td>
+                  <td style={{ ...td, textAlign: "left", paddingLeft: 12 }}>
+                    <div style={{ color: C.ink, fontWeight: 800, fontSize: 12 }}>{r.hole}</div>
+                    <div style={{ color: C.faint, fontSize: 11, whiteSpace: "nowrap" }}>{r.par}{r.si != null ? ` · ${r.si}` : ""}</div>
+                  </td>
                   <td style={{ ...td, ...(aIsViewer ? mine : {}) }}>{g(r.aGross, r.aStrokes)}</td><td style={{ ...td, ...(aIsViewer ? mine : {}), fontWeight: 700 }}>{r.aNet ?? dash}</td>
                   <td style={td}>{g(r.bGross, r.bStrokes)}</td><td style={{ ...td, fontWeight: 700 }}>{r.bNet ?? dash}</td>
                   {/* won = green, lost = ink (never the scorecard's under-par red), halved = faint */}
                   <td style={{ ...td, fontWeight: 800, color: r.result === "a" ? C.green : r.result === "b" ? C.ink : C.faint }}>{r.result === "a" ? "W" : r.result === "b" ? "L" : r.result === "half" ? "½" : ""}</td>
-                  <td style={{ ...td, fontWeight: 800, whiteSpace: "nowrap", color: r.lead == null ? C.faint : r.lead > 0 ? C.green : C.ink }}>{runningLabel(r.lead)}</td>
+                  <td style={{ ...td, textAlign: "right", paddingRight: 12, fontWeight: 800, whiteSpace: "nowrap", color: r.lead == null ? C.faint : r.lead > 0 ? C.green : C.ink }}>{runningLabel(r.lead)}</td>
                 </tr>
                 {nine && i === 8 && (
-                  <tr data-h2h-out><td style={{ ...td, textAlign: "left", fontWeight: 800, background: C.cellChip }}>Out</td>
+                  <tr data-h2h-out><td style={{ ...td, textAlign: "left", paddingLeft: 12, fontWeight: 800, background: C.cellChip }}>Out</td>
                     <td style={{ ...td, fontWeight: 800, background: C.cellChip }}>{nine.ag || ""}</td><td style={{ ...td, fontWeight: 800, background: C.cellChip }}>{nine.an || ""}</td>
                     <td style={{ ...td, fontWeight: 800, background: C.cellChip }}>{nine.bg || ""}</td><td style={{ ...td, fontWeight: 800, background: C.cellChip }}>{nine.bn || ""}</td>
-                    <td style={{ ...td, background: C.cellChip }} /><td style={{ ...td, fontWeight: 800, background: C.cellChip }}>{runningLabel(h.rows[8].lead)}</td></tr>
+                    <td style={{ ...td, background: C.cellChip }} /><td style={{ ...td, textAlign: "right", paddingRight: 12, fontWeight: 800, background: C.cellChip }}>{runningLabel(h.rows[8].lead)}</td></tr>
                 )}
               </React.Fragment>
             ))}
           </tbody>
         </table>
-        </HScroll>
       </div>
       {(h.strokesToCome.a.length || h.strokesToCome.b.length || h.swing.aBest || h.swing.bBest) ? (
         <div data-h2h-extras style={{ ...box, lineHeight: 1.6 }}>
@@ -102,7 +125,7 @@ export function HeadToHeadCard({ holes, a, b, aIsViewer = true, basis, stakes, o
           ) : null}
         </div>
       ) : null}
-      <div style={{ color: C.sage, fontSize: 11, marginTop: 8, lineHeight: 1.5 }}>Net scores drive the running match position. {basis === "opponent" ? "Triangles are strokes off your opponent" : "Circles are each player's own strokes"}; "Hole" is who won it on net, "Match" the state after it.</div>
+      <div style={{ color: C.sage, fontSize: 11, marginTop: 8, lineHeight: 1.5 }}>Net scores drive the running match position. {basis === "opponent" ? "Triangles are strokes off your opponent" : "Circles are each player's own strokes"}; W / L / ½ is who won each hole on net, "Match" the state after it.</div>
     </div>
   );
 }

@@ -11,21 +11,25 @@ import { Eyebrow, btn } from "@/components/ui";
 import { colosseumStandings, colosseumPlayerMatches, colosseumSummaryLine, colosseumSidePoints, isCupColosseum, fmtHalf, colosseumSides, colosseumStakes, type ColosseumRow } from "@/lib/colosseum";
 import { HeadToHeadCard } from "@/components/game/head-to-head-card";
 import { TeamRunningScore } from "@/components/game/scoring-views";
+import { IndividualLeaderboard } from "@/components/game/individual-leaderboard";
 import { pkey } from "@/lib/game-shape";
 import type { Game, Player } from "@/lib/game-types";
 
 const fmtPts = fmtHalf;
 const fmtHoles = (n: number) => (n === 0 ? "0" : n > 0 ? `+${n}` : String(n));
 
-export function ColosseumView({ game, players, user }: { game: Game; players: Player[]; user: { id: string } }) {
+export function ColosseumView({ game, players, user, embedded = false }: { game: Game; players: Player[]; user: { id: string };
+  /** inside ColosseumResults, whose section heading names it — the view drops its own top margin and eyebrow */
+  embedded?: boolean }) {
   const st = colosseumStandings(game, players);
   const me = players.find((p) => p.user_id === user.id);
   const myKey = me ? pkey(me) : null;
   const [open, setOpen] = useState<string | null>(null);
   /** 212.137: a match opened from a player's list — the head-to-head card, the viewer on the left when they are in it */
   const [match, setMatch] = useState<{ a: string; b: string } | null>(null);
-  const th: React.CSSProperties = { color: C.sage, fontSize: 11, fontWeight: 700, textAlign: "right", padding: "4px 10px" };
-  const td: React.CSSProperties = { borderTop: `1px solid ${C.borderGreen}`, padding: "6px 12px", textAlign: "right", fontSize: 13, color: C.cream, fontVariantNumeric: "tabular-nums" };
+  const th: React.CSSProperties = { color: C.sage, fontSize: 11, fontWeight: 700, textAlign: "right", padding: "8px 0" };
+  // 212.140: fits the phone (no sideways scroll) — fixed layout, percentage columns, no side padding, names clipped
+  const td: React.CSSProperties = { borderTop: `1px solid ${C.borderGreen}`, padding: "8px 0", textAlign: "right", fontSize: 13, color: C.cream, fontVariantNumeric: "tabular-nums" };
   if (st.rows.length < 2) return <div style={{ color: C.sage, fontSize: 13, marginTop: 14 }}>A Colosseum needs at least two players.</div>;
 
   const cup = isCupColosseum(game);
@@ -76,7 +80,7 @@ export function ColosseumView({ game, players, user }: { game: Game; players: Pl
       <tr data-colosseum-row={r.key} onClick={() => setOpen(r.key)} style={{ cursor: "pointer", background: mine ? C.greenLight : undefined }}>
         {/* the leaderboard's numerals: gold Georgia position with T for a shared place; cream on the viewer's own (greenLight) row — DISPLAY_RULES 7 */}
         <td style={{ ...td, textAlign: "left", color: mine ? C.cream : C.gold, fontFamily: "Georgia, serif", fontWeight: 800 }}>{r.pos}</td>
-        <td style={{ ...td, textAlign: "left" }}><b>{r.name}</b>{r.ch != null && <span style={{ color: C.sage, fontSize: 11, marginLeft: 6 }}>{Math.round(r.ch)}</span>}{cup && r.team && <span style={{ color: C.sage, fontSize: 11, marginLeft: 6 }}>{teamName(r.team)}</span>}</td>
+        <td style={{ ...td, textAlign: "left", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}><b>{r.name}</b>{r.ch != null && <span style={{ color: C.sage, fontSize: 11, marginLeft: 6 }}>{Math.round(r.ch)}</span>}{cup && r.team && <span style={{ color: C.sage, fontSize: 11, marginLeft: 6 }}>{teamName(r.team)}</span>}</td>
         <td style={td}>{r.won}</td><td style={td}>{r.lost}</td><td style={td}>{r.halved}</td>
         <td style={{ ...td, color: mine ? C.cream : C.gold, fontFamily: "Georgia, serif", fontWeight: 800 }}>{fmtPts(r.points)}</td>
         <td style={td}>{fmtHoles(r.holes)}</td>
@@ -84,8 +88,10 @@ export function ColosseumView({ game, players, user }: { game: Game; players: Pl
     );
   };
   return (
-    <div data-colosseum-view style={{ marginTop: 18 }}>
-      <Eyebrow>COLOSSEUM · {cup ? "SIDE V SIDE" : "EVERYONE PLAYS EVERYONE"} · {st.rows.length} PLAYERS · {st.matchCount} MATCHES</Eyebrow>
+    <div data-colosseum-view style={{ marginTop: embedded ? 8 : 18 }}>
+      {embedded
+        ? <div style={{ color: C.sage, fontSize: 11 }}>{st.rows.length} players · {st.matchCount} matches</div>
+        : <Eyebrow>COLOSSEUM · {cup ? "SIDE V SIDE" : "EVERYONE PLAYS EVERYONE"} · {st.rows.length} PLAYERS · {st.matchCount} MATCHES</Eyebrow>}
       {/* 212.137 (owner): the team score every BNN two-team format shows — team colours, decided points, "if every
           match ended now", matches still out, the clinch line — one shared block (components/game/scoring-views) */}
       {cup && teams && sides && (
@@ -98,11 +104,50 @@ export function ColosseumView({ game, players, user }: { game: Game; players: Pl
           <span>My matches: <b style={{ color: C.cream }}>{colosseumSummaryLine(st, myKey)}</b></span><span style={{ color: C.sage }}>›</span>
         </button>
       )}
-      <table data-colosseum-board style={{ width: "100%", borderCollapse: "collapse", marginTop: 8 }}>
+      <table data-colosseum-board style={{ width: "100%", tableLayout: "fixed", borderCollapse: "collapse", marginTop: 8 }}>
+        <colgroup><col style={{ width: "10%" }} /><col style={{ width: "38%" }} /><col style={{ width: "9%" }} /><col style={{ width: "9%" }} /><col style={{ width: "9%" }} /><col style={{ width: "12%" }} /><col style={{ width: "13%" }} /></colgroup>
         <thead><tr><th style={{ ...th, textAlign: "left" }}>Pos</th><th style={{ ...th, textAlign: "left" }}>Player</th><th style={th}>W</th><th style={th}>L</th><th style={th}>H</th><th style={th}>Pts</th><th style={th}>Holes</th></tr></thead>
         <tbody>{st.rows.map((r) => <Row key={r.key} r={r} />)}</tbody>
       </table>
       <div style={{ color: C.sage, fontSize: 11, marginTop: 8, lineHeight: 1.5 }}>1 point a win, ½ a halve; a match still in play counts as it stands. Ties on points: the matches between the tied players, then holes up. A match between tee groups counts through the hole both have played. Holes = aggregate holes up across all matches. Tap a player for their matches.</div>
+    </div>
+  );
+}
+
+/** One section heading on the Colosseum's Results tab: "1 · MATCH PLAY" / "The Colosseum" and a short "what it measures". */
+function ResultsSection({ n, kind, title, what, children }: { n: number; kind: string; title: string; what: string; children: React.ReactNode }) {
+  return (
+    <section data-results-section={n} style={{ marginTop: n === 1 ? 18 : 0 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 8 }}>
+        <div>
+          <Eyebrow style={{ marginTop: 0, marginBottom: 0 }}>{n} · {kind}</Eyebrow>
+          <div style={{ color: C.cream, fontSize: 15, fontWeight: 800, marginTop: 2 }}>{title}</div>
+        </div>
+        <div style={{ color: C.sage, fontSize: 11, textAlign: "right" }}>{what}</div>
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/**
+ * The Colosseum's Results tab (212.140, owner, Dec 1: "in addition to the match play scores … the individual scores that
+ * are shown below the group scorecard. So one below the other. Label them appropriately"). 1 · Match play (the
+ * standings, unchanged) above 2 · Stroke play (the SAME leaderboard as under the scorecard — one component, so the two
+ * places can never disagree), a rule between them.
+ */
+export function ColosseumResults({ game, players, user }: { game: Game; players: Player[]; user: { id: string } }) {
+  const cup = isCupColosseum(game);
+  return (
+    <div data-colosseum-results>
+      <ResultsSection n={1} kind="MATCH PLAY" title="The Colosseum" what={cup ? "Everyone v the other side" : "Everyone v everyone"}>
+        <ColosseumView game={game} players={players} user={user} embedded />
+      </ResultsSection>
+      <div style={{ borderTop: `1px solid ${C.borderGreen}`, marginTop: 22, paddingTop: 18 }}>
+        <ResultsSection n={2} kind="STROKE PLAY" title="Individual scores" what="Each player's own card, net to par">
+          <IndividualLeaderboard game={game} players={players} user={user} embedded />
+        </ResultsSection>
+      </div>
     </div>
   );
 }

@@ -6,7 +6,7 @@ import { scrambleFinishGaps } from "@/lib/scramble-game";
 import { SCRAMBLE_METHOD_LABEL, scrambleMethodText, OFFERED_METHODS } from "@/lib/scramble-method";
 import { ScrambleAllowanceEditor, type ScrambleAllowance } from "@/components/game/scramble-allowance-editor";
 import { ScrambleView } from "@/components/game/scramble-view";
-import { ColosseumView } from "@/components/game/colosseum-view";
+import { ColosseumResults } from "@/components/game/colosseum-view";
 import { IndividualLeaderboard } from "@/components/game/individual-leaderboard";
 import { colosseumMatchCountFor, isCupColosseum } from "@/lib/colosseum";
 import { cupScrambleMatches, scrambleTeamsOf, cupSideNames, type ScrambleGroup, scrambleTeeGroups } from "@/lib/scramble-teams";
@@ -4529,7 +4529,7 @@ function GameRoom({
       ) : game.game_type === "scramble" && roomTab === "play" ? (
         <ScrambleView game={game} players={players} altShotScores={altShotScores} />
       ) : game.game_type === "colosseum" && roomTab === "play" ? (
-        <ColosseumView game={game} players={players} user={user} />
+        <ColosseumResults game={game} players={players} user={user} />
       ) : game.game_type === "skins" && (roomTab === "play" || (roomTab === "setup" && setupTab === "matchups")) ? (
         <SkinsView game={game} players={players} user={user}
           isCreator={game.created_by === user.id} mode={roomTab} onChanged={load} />

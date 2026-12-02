@@ -1,5 +1,5 @@
 {
-  "total": 447789,
+  "total": 447794,
   "suites": {
     "(unnamed suites)": 522,
     "add player blocked": 4,
@@ -26,7 +26,7 @@
     "club net scoring": 334,
     "club report view": 11,
     "colosseum": 40,
-    "colosseum render": 17,
+    "colosseum render": 22,
     "combined club directory": 58,
     "compact team editor": 12,
     "competition": 17,

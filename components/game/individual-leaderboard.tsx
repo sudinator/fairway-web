@@ -18,7 +18,9 @@ import type { Game, Player } from "@/lib/game-types";
 type Row = { key: string; name: string; ch: number | null; thru: number; gross: number; grossToPar: number; net: number; vs: { lead: number; thru: number; decided: boolean; result: string } | null };
 const toPar = (n: number) => (n === 0 ? "E" : n > 0 ? `+${n}` : String(n));
 
-export function IndividualLeaderboard({ game, players, user }: { game: Game; players: Player[]; user: { id: string } }) {
+export function IndividualLeaderboard({ game, players, user, embedded = false }: { game: Game; players: Player[]; user: { id: string };
+  /** inside the Colosseum's Results tab, whose section heading names it — no eyebrow of its own */
+  embedded?: boolean }) {
   const [sort, setSort] = useState<"net" | "gross" | "vs">("net");
   const [open, setOpen] = useState<string | null>(null);
   const holes = game.holes_meta || [];
@@ -45,8 +47,9 @@ export function IndividualLeaderboard({ game, players, user }: { game: Game; pla
     : v.decided ? (v.result === "Halved" || v.lead === 0 ? "Halved" : `${v.lead > 0 ? "Won" : "Lost"} ${compactMargin(v.result)}`)
     : resultFor({ thru: v.thru, lead: v.lead, decided: false, result: "" }, v.lead);
   const vsColor = (v: Row["vs"]) => !v || v.thru === 0 ? C.sage : v.lead > 0 ? C.underDark : v.lead < 0 ? C.overRedDark : C.sage;
-  const th: React.CSSProperties = { color: C.sage, fontSize: 11, fontWeight: 700, textAlign: "right", padding: "4px 10px" };
-  const td: React.CSSProperties = { borderTop: `1px solid ${C.borderGreen}`, padding: "6px 12px", textAlign: "right", fontSize: 13, color: C.cream, fontVariantNumeric: "tabular-nums" };
+  const th: React.CSSProperties = { color: C.sage, fontSize: 11, fontWeight: 700, textAlign: "right", padding: "8px 0" };
+  // 212.140: fits the phone (no sideways scroll) — fixed layout, percentage columns, no side padding, names clipped
+  const td: React.CSSProperties = { borderTop: `1px solid ${C.borderGreen}`, padding: "8px 0", textAlign: "right", fontSize: 13, color: C.cream, fontVariantNumeric: "tabular-nums" };
 
   if (open && myKey && colosseum) {
     const sides = colosseumSides(game, players, myKey, open);
@@ -54,16 +57,17 @@ export function IndividualLeaderboard({ game, players, user }: { game: Game; pla
   }
   if (rows.length < 2) return null;
   return (
-    <div data-individual-leaderboard style={{ marginTop: 18 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <Eyebrow>LEADERBOARD · EVERYONE</Eyebrow>
+    <div data-individual-leaderboard style={{ marginTop: embedded ? 8 : 18 }}>
+      <div style={{ display: "flex", justifyContent: embedded ? "flex-end" : "space-between", alignItems: "center" }}>
+        {!embedded && <Eyebrow>LEADERBOARD · EVERYONE</Eyebrow>}
         <div style={{ display: "flex", gap: 4 }}>
           {(colosseum && myKey ? (["net", "gross", "vs"] as const) : (["net", "gross"] as const)).map((k) => (
             <button key={k} type="button" data-lb-sort={k} onClick={() => setSort(k)} style={{ ...btn(sort === k), fontSize: 11, padding: "6px 12px" }}>{k === "net" ? "Net" : k === "gross" ? "Gross" : "v you"}</button>
           ))}
         </div>
       </div>
-      <table style={{ width: "100%", borderCollapse: "collapse", marginTop: 8 }}>
+      <table data-lb-table style={{ width: "100%", tableLayout: "fixed", borderCollapse: "collapse", marginTop: 8 }}>
+        <colgroup>{(colosseum ? ["9%", "31%", "10%", "17%", "12%", "21%"] : ["10%", "40%", "13%", "21%", "16%"]).map((w, i) => <col key={i} style={{ width: w }} />)}</colgroup>
         <thead><tr><th style={{ ...th, textAlign: "left" }}>Pos</th><th style={{ ...th, textAlign: "left" }}>Player</th><th style={th}>Thru</th><th style={th}>Gross</th><th style={th}>Net</th>{colosseum && <th style={th}>v you</th>}</tr></thead>
         <tbody>
           {sorted.map((r, i) => {
@@ -75,17 +79,17 @@ export function IndividualLeaderboard({ game, players, user }: { game: Game; pla
             return (
               <tr key={r.key} data-lb-row={r.key} onClick={() => { if (tappable) setOpen(r.key); }} style={{ cursor: tappable ? "pointer" : "default", background: mine ? C.greenLight : undefined }}>
                 <td style={{ ...td, textAlign: "left", color: mine ? C.cream : C.gold, fontFamily: "Georgia, serif", fontWeight: 800 }}>{place}</td>
-                <td style={{ ...td, textAlign: "left" }}><b>{r.name}</b>{r.ch != null && <span style={{ color: C.sage, fontSize: 11, marginLeft: 6 }}>{Math.round(r.ch)}</span>}</td>
+                <td style={{ ...td, textAlign: "left", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}><b>{r.name}</b>{r.ch != null && <span style={{ color: C.sage, fontSize: 11, marginLeft: 6 }}>{Math.round(r.ch)}</span>}</td>
                 <td style={td}>{r.thru}</td>
                 <td style={td}>{r.gross}<span style={{ color: C.sage, fontSize: 11, marginLeft: 4 }}>{toPar(r.grossToPar)}</span></td>
                 <td style={{ ...td, fontWeight: 800 }}>{toPar(r.net)}</td>
-                {colosseum && <td style={{ ...td, color: vsColor(r.vs), fontWeight: 700, whiteSpace: "nowrap" }}>{mine ? "—" : vsLabel(r.vs)}</td>}
+                {colosseum && <td style={{ ...td, color: vsColor(r.vs), fontWeight: 700, fontSize: 12, whiteSpace: "nowrap" }}>{mine ? "—" : vsLabel(r.vs)}</td>}
               </tr>
             );
           })}
           {waiting.map((r) => (
             <tr key={r.key} data-lb-row={r.key} style={{ background: r.key === myKey ? C.greenLight : undefined }}>
-              <td style={{ ...td, color: C.sage }} /><td style={{ ...td, textAlign: "left", color: C.sage }}>{r.name}</td><td style={td}>0</td><td style={{ ...td, color: C.sage }}>—</td><td style={{ ...td, color: C.sage }}>—</td>{colosseum && <td style={{ ...td, color: C.sage }}>—</td>}
+              <td style={{ ...td, color: C.sage }} /><td style={{ ...td, textAlign: "left", color: C.sage, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.name}</td><td style={td}>0</td><td style={{ ...td, color: C.sage }}>—</td><td style={{ ...td, color: C.sage }}>—</td>{colosseum && <td style={{ ...td, color: C.sage }}>—</td>}
             </tr>
           ))}
         </tbody>
