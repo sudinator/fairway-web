@@ -69,9 +69,6 @@ const root = path.resolve(__dirname, "..");
         await page.setContent(`<html><body style="margin:0;padding:0 16px;background:#0E3B2E;font-family:Helvetica,Arial">${html}</body></html>`);
         const m = await page.evaluate(() => {
           document.querySelectorAll("details").forEach((x) => { x.open = true; });   // measure what a tap opens, too
-          // the recap's "Field avg" line is one line by the owner's choice (212.74) and runs wide at 320px with three
-          // decimals — a known, separate item; this test is about the Lowdown block, so that line is left out here
-          document.querySelectorAll("[data-recap-field]").forEach((x) => x.remove());
           const d = document.documentElement;
           const st = document.querySelector("[data-h2h-state]");
           const stateLines = st ? Math.round(st.getBoundingClientRect().height / (parseFloat(getComputedStyle(st).lineHeight) || 30)) : 0;

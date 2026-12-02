@@ -121,11 +121,12 @@ const FAQ: Faq[] = [
   },
   {
     q: "How does the Lowdown work?",
-    keywords: "lowdown legend team names rename pairs best ball best two of three teams own ball field rotation sit out uneven teams 2 of 3 best 2",
+    keywords: "lowdown team names rename nickname missing score pairs best ball best two of three teams own ball field rotation sit out uneven teams 2 of 3 best 2",
     steps: [
       "Open Games, start a game, choose Match play, Team, then Lowdown. Pick the team size and how many scores count on each hole. It's one leaderboard; with exactly two teams you can choose team v team instead.",
       "Teams of 2 with best 1 counting is best ball across the whole field: every pair against every other pair. Pairs share a foursome on the course, a stronger pair with a weaker one.",
-      "Teams get a golf legend's name - Team Hogan, Team Sorenstam - tap the name on the Teams step to rename it.",
+      "A team is named after its players - Sud/Srinivasan/Sarin/Rathore (Sud +3 where space is short). Tap the name on the Teams step to give it a nickname; clear the nickname to go back to the players' names.",
+      "A missing score is flagged on the card (Hole 5: no score for Raj). If enough teammates scored the hole, the team counts its best scores from them.",
       "Everyone plays their own ball and keeps their own card (one marker per group can score the foursome). Each hole a team adds its best net scores - Best 2 of 3 counts the two lowest of the three.",
       "Strokes are each player's own: course handicap times the game's allowance, the same dots as on the card. The allowance starts at USGA's figure (85% for best 2 of 4, 75% for best 1 of 4); for teams of three BNN uses 80% / 90% / 100%. The organizer can change it.",
       "Uneven teams: a team bigger than the smallest sits one player out on each hole, in turn, so every team counts from the same number of scores. The line-up shows who sits out which holes, and their cell on the card says so.",
@@ -150,7 +151,7 @@ const FAQ: Faq[] = [
     keywords: "scramble team best shot shared scorecard team handicap usga custom",
     steps: [
       "Open Games, start a game, choose Match play, Team, then Scramble.",
-      "Pick the team size (2, 3 or 4) and the team-handicap method; the Teams step balances the teams by handicap or lets you pick your own. Teams get a golf legend's name, which you can change.",
+      "Pick the team size (2, 3 or 4) and the team-handicap method; the Teams step balances the teams by handicap or lets you pick your own. Each team is named after its players; tap the name for a nickname.",
       "It's one leaderboard; with exactly two teams you can choose team v team instead.",
       "The team chooses its best shot each time and plays from there. Record one score per team per hole.",
       "Completed shared-ball rounds appear in Rounds as team rounds, separately from individual handicap and stats.",
@@ -172,6 +173,7 @@ const FAQ: Faq[] = [
       "The organizer can end the game from the Setup tab.",
       "If your group has its own marker, use 'Finish my group' to lock and post that group's scores.",
       "Finishing posts each player's round to their Rounds tab and handicap.",
+      "Missing scores are listed first. In match play, if the game is ended with a score still missing, that hole is lost by the side without one (halved if neither side has a score).",
     ],
   },
   {

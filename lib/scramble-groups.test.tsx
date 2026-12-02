@@ -39,12 +39,12 @@ const game = (fs: ScrambleGroup[], extra: Record<string, unknown> = {}) => ({ id
   let saved: ScrambleGroup[] | null = null;
   const t = renderScreen(<ScrambleTeamsBuilder game={game(pairs(3))} players={mk((i) => (i < 4 ? 1 : 2))} readOnly={false} onSave={(g) => { saved = g; }} />);
   const groupsShown = [...t.el.querySelectorAll("[data-scramble-group]")].map((g) => `${g.getAttribute("data-scramble-group")}: ${[...g.querySelectorAll("[data-scramble-group-team]")].map((x) => x.getAttribute("data-scramble-group-team")).join("+")}`);
-  eq(groupsShown, ["Group 1: Team 1+Team 2", "Group 2: Team 3"], "the screen shows the SAVED groups");
+  eq(groupsShown, ["Group 1: Raj/Nihar+Karan/Sam", "Group 2: Amit/Vikram"], "the screen shows the SAVED groups");
   const opts = (team: string) => [...(t.el.querySelector(`[aria-label="Group for ${team}"]`) as HTMLSelectElement).options].map((o) => o.textContent);
-  eq(opts("Team 3"), ["Group 2"], "Team 3 can't join the full Group 1 and is already on its own");
-  eq(opts("Team 1"), ["Group 1", "Group 2", "Own group"], "Team 1 can move to Group 2 (room for 2) or its own group");
+  eq(opts("Amit/Vikram"), ["Group 2"], "Team 3 can't join the full Group 1 and is already on its own");
+  eq(opts("Raj/Nihar"), ["Group 1", "Group 2", "Own group"], "Team 1 can move to Group 2 (room for 2) or its own group");
   ok((t.el.textContent || "").includes("share one scorecard"), "the screen says what a group means");
-  const sel = t.el.querySelector('[aria-label="Group for Team 1"]') as HTMLSelectElement;
+  const sel = t.el.querySelector('[aria-label="Group for Raj/Nihar"]') as HTMLSelectElement;
   act(() => { sel.value = "new"; sel.dispatchEvent(new Event("change", { bubbles: true })); });
   ok(!!saved, "moving a team saves");
   const after = scrambleTeeGroups(saved!, "field", false);
@@ -68,7 +68,7 @@ const game = (fs: ScrambleGroup[], extra: Record<string, unknown> = {}) => ({ id
   const w = renderScreen(<ScrambleTeamsBuilder game={game(caps, { scramble_team_size: 1 })} players={mk((i) => (i < 3 ? i + 1 : null)).slice(0, 3)} readOnly={false} onSave={() => {}} />);
   eq([...w.el.querySelectorAll("[data-scramble-group]")].length, 3, "captains: three groups, one each");
   ok((w.el.querySelector('[data-scramble-group="Group 1"]')?.textContent || "").includes("1 team") && (w.el.textContent || "").includes("Up to 4 teams a group"), "captains: counted as teams, not players");
-  eq([...(w.el.querySelector('[aria-label="Group for Team 2"]') as HTMLSelectElement).options].map((o) => o.textContent), ["Group 1", "Group 2", "Group 3"], "captains: any captain can join another");
+  eq([...(w.el.querySelector('[aria-label="Group for Nihar"]') as HTMLSelectElement).options].map((o) => o.textContent), ["Group 1", "Group 2", "Group 3"], "captains: any captain can join another");
   w.unmount();
 }
 
@@ -94,7 +94,7 @@ const game = (fs: ScrambleGroup[], extra: Record<string, unknown> = {}) => ({ id
   const ps = mk(() => 1).slice(0, 4);
   const sc = renderScreen(<GroupScorecard game={{ ...game(fs), status: "active" } as Game} players={ps} allPlayers={ps} user={{ id: "p0" } as never} isMarker markerName={null} onTakeOver={() => {}} onRelease={() => {}} onSetHole={() => {}} altShotScores={[] as never} />);
   const heads = [...sc.el.querySelectorAll("[data-scramble-team-header]")].map((h) => h.textContent || "");
-  ok(heads.length === 2 && heads[0].includes("Team 1") && heads[1].includes("Team 2"), `the group's card shows both teams (got ${heads.length})`);
+  ok(heads.length === 2 && heads[0].includes("Raj/Nihar") && heads[1].includes("Karan/Sam"), `the group's card shows both teams (got ${heads.length})`);
   sc.unmount();
 }
 report("scramble groups");

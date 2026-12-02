@@ -27,3 +27,17 @@ export function computeFinishGaps(scope: Player[], holesMeta: Game["holes_meta"]
   }
   return out;
 }
+
+/** 212.143 (owner, Dec 2): what ending the game does to a hole that's still missing a score — said before it happens.
+ *  Match play: the side without a score loses the hole (halved if neither side has one); the Lowdown's leaderboard:
+ *  the team counts its best N from those who scored; everything else: the hole simply doesn't count. */
+export function missingScoreEffect(game: { game_type: string; scramble_mode?: string | null; lowdown_mode?: string | null; lowdown_count?: number | null; teams?: unknown; foursomes?: unknown; pairings?: unknown }): string {
+  const t = game.game_type;
+  const cup = Array.isArray(game.teams) && (game.teams as unknown[]).length === 2;
+  const lowdownMatch = t === "lowdown" && (cup || game.lowdown_mode === "match");
+  const skinsMatch = t === "skins" && ((Array.isArray(game.pairings) && (game.pairings as unknown[]).length > 0) || (Array.isArray(game.foursomes) && (game.foursomes as unknown[]).length > 0));
+  const match = t === "match" || t === "fourball" || t === "alt_shot" || t === "trifecta" || t === "colosseum" || lowdownMatch || skinsMatch || (t === "scramble" && game.scramble_mode === "match");
+  if (match) return "If the game ends with a score still missing, that hole is lost by the side without one (halved if neither side has a score).";
+  if (t === "lowdown") { const n = Number(game.lowdown_count) || 2; return `If the game ends with a score still missing, the team counts its best ${n === 1 ? "score" : `${n} scores`} from those who scored that hole; a hole with too few scores doesn't count.`; }
+  return "If the game ends with a score still missing, that hole doesn't count.";
+}

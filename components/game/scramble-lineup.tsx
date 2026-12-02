@@ -23,7 +23,7 @@ export function scrambleLineupTeams(game: Game, players: Player[]): LineupTeam[]
   // counts them in the team handicap (lib/game-shape scrambleTeamHandicapFor); the line-up must show the same team.
   const byKey = new Map(players.map((p) => [pkey(p), p]));
   const groups = (Array.isArray(game.foursomes) ? game.foursomes : []) as unknown as ScrambleGroup[];
-  return scrambleTeamsOf(groups, cupSideNames(game)).map((t) => {
+  return scrambleTeamsOf(groups, cupSideNames(game), (k) => byKey.get(k)?.display_name).map((t) => {
     const members = t.members.map((k) => byKey.get(k)).filter((p): p is Player => !!p);
     const chs = members.map((p) => Number(chBasis(p as never, game.course_par, nh >= 18 ? undefined : nh) ?? 0));
     const th = method === "usga" && members.length >= 2 ? scrambleTeamHandicap(chs, false, customAllowanceFor(game.scramble_allowance, members.length)) : null;

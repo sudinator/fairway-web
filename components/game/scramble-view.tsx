@@ -47,7 +47,7 @@ export function ScrambleView({ game, players, altShotScores }: { game: Game; pla
                 <React.Fragment key={row.key}>
                 <tr>
                   <td style={{ ...td, textAlign: "left", color: C.gold, fontWeight: 800 }}>{row.pos}</td>
-                  <td style={{ ...td, textAlign: "left" }}><b>{row.name}</b></td>
+                  <td style={{ ...td, textAlign: "left", overflowWrap: "anywhere" }}><b>{row.name.split("/").map((x, i) => <React.Fragment key={i}>{i ? <>/<wbr /></> : null}{x}</React.Fragment>)}</b></td>
                   <td style={td}>{row.thru || "—"}</td>
                   <td style={td}>{row.thru ? row.gross : "—"}</td>
                   {r.gross ? null : <td style={td}>{row.handicap}</td>}

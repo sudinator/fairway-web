@@ -42,7 +42,7 @@ export function teamRoundsFrom(games: { game: Game; players: Player[]; rows: Alt
     let team = "", result: string | null = null;
     if (game.game_type === "scramble") {
       const r = scrambleResults(game, players, rows);
-      const t = scrambleTeamsOf(groups, cupSideNames(game)).find((x) => x.groupId === f.id && x.side === side);
+      const t = scrambleTeamsOf(groups, cupSideNames(game), (k) => players.find((p) => pkey(p) === k)?.display_name).find((x) => x.groupId === f.id && x.side === side);
       team = t?.name ?? "Team";
       if (r.mode === "match") result = r.matches.find((m) => m.groupId === f.id)?.line ?? null;
       else { const b = r.board.find((x) => x.key === `${f.id}:${side}`); if (b && b.thru) result = `${b.pos.startsWith("T") ? "tied " : ""}${ord(b.rank)} of ${r.board.filter((x) => x.thru).length}`; }

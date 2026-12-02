@@ -3,6 +3,7 @@
 // own round. Built only from the shared recap data (lib/game-recap → Highlights + RecapSections); the wording
 // of "how the field played" mirrors components/game/recap-body word for word, and
 // lib/round-email-recap.test.tsx renders both from the same game and checks they read the same.
+import { tileRows } from "@/lib/recap-tiles";
 import type { Recap } from "@/lib/game-recap";
 import { fmtSkins } from "@/lib/skins-format";
 import { fmtPoints } from "@/lib/game-results";
@@ -53,6 +54,7 @@ function SCR_TABLE(rows: { pos: string; name: string; members: string; gross: nu
 
 /** 212.71: the side contests, as the card shows them (the sender reads them from the game). */
 export type EmailContest = { label: string; hole: number; name: string; value: string };
+const andListE = (xs: string[]) => xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
 export function recapEmailHtml(r: Recap, cup?: CupLine | null, contests: EmailContest[] = []): string {
   const h = r.highlights, s = r.sections, parts: string[] = [];
   // 0. a Cup session: the Cup's standing after it (209.5 — same wording as the recap card)
@@ -69,6 +71,14 @@ export function recapEmailHtml(r: Recap, cup?: CupLine | null, contests: EmailCo
   if (s.scramble) parts.push(H(s.scramble.mode === "match" ? "SCRAMBLE · TEAM V TEAM" : `SCRAMBLE · ${s.scramble.gross ? "GROSS" : "NET"}`) + TABLE(s.scramble.mode === "match"
     ? s.scramble.matches.map((m) => ROW(`${esc(m.name)} · ${esc(m.line)}<div style="color:#5d6f66;font-size:12px">${esc(m.a)}<br>${esc(m.b)}</div>`, "")).join("")
     : SCR_TABLE(s.scramble.rows, s.scramble.gross)));
+  // 212.143 (owner's default): the Lowdown — its board or matches, and each team's ★ "carried the team" line
+  if (s.lowdown) {
+    const lo = s.lowdown;
+    const rows = lo.board.length ? lo.board.map((x) => ROW(`${esc(x.pos)} &nbsp;${esc(x.name)}`, esc(x.score))).join("")
+      : lo.matches.map((m) => ROW(`${esc(m.name)} · ${esc(m.line)}`, "")).join("");
+    const stars = (lo.credits ?? []).flatMap((t) => { const st = t.members.filter((m) => m.star); return st.length ? [`★ ${andListE(st.map((m) => m.name))} carried ${t.team}`] : []; });
+    parts.push(H(`LOWDOWN · ${lo.best.toUpperCase()}`) + TABLE(rows) + stars.map((l) => `<div style="font-size:13px;color:#33433b;margin-top:5px">${esc(l)}</div>`).join(""));
+  }
   if (s.leaderboard?.rows.length) parts.push(H(`LEADERBOARD · ${s.leaderboard.basis.toUpperCase()}`) + TABLE(s.leaderboard.rows.slice(0, 10).map((x) => ROW(`${esc(x.pos)} &nbsp;${esc(x.item.name)}`, String(x.item.score))).join("")));
   // 2. how the field played
   if (s.individualStats) {
@@ -86,10 +96,12 @@ export function recapEmailHtml(r: Recap, cup?: CupLine | null, contests: EmailCo
   if (sx.statTiles.length) parts.push(`<div style="margin-top:10px"><div style="font-size:11px;letter-spacing:1px;font-weight:700;color:#8a6d1f">STATS &amp; STREAKS</div>`
     + sx.statTiles.map((t) => `<div style="font-size:13px;color:#33433b;margin-top:4px">${esc(t.label)} — <b>${esc(t.who)}</b> ${esc(t.what)}</div>`).join("") + `</div>`);
   }
-  // 3. highlight tiles
-  if (s.tiles.length) parts.push(H("HIGHLIGHTS") + `<table role="presentation" width="100%" cellspacing="6" cellpadding="0" style="border-collapse:separate">`
-    + Array.from({ length: Math.ceil(s.tiles.length / 2) }, (_, i) => `<tr>${s.tiles.slice(i * 2, i * 2 + 2).map((t) =>
-      `<td style="border:1px solid #e3e8e4;border-radius:10px;padding:8px 10px;width:50%;vertical-align:top"><div style="font-size:11px;color:#5d6f66;text-transform:uppercase;letter-spacing:.5px">${esc(t.label)}</div><div style="font-weight:700;font-size:13.5px">${esc(t.who)}</div><div style="color:#9A7A12;font-size:12px;font-weight:700">${esc(t.what)}</div></td>`).join("")}</tr>`).join("") + `</table>`);
+  // 3. highlight tiles — 212.143: a heavy tile or an odd one out takes the whole row (lib/recap-tiles), as in the app
+  if (s.tiles.length) {
+    const cell = (t: (typeof s.tiles)[number], full: boolean) => `<td${full ? ' colspan="2"' : ""} style="border:1px solid #e3e8e4;border-radius:10px;padding:8px 10px;width:${full ? "100%" : "50%"};vertical-align:top"><div style="font-size:11px;color:#5d6f66;text-transform:uppercase;letter-spacing:.5px">${esc(t.label)}</div><div style="font-weight:700;font-size:13.5px">${esc(t.who)}${full ? ` <span style="color:#9A7A12;font-size:12px;font-weight:700">· ${esc(t.what)}</span>` : ""}</div>${full ? "" : `<div style="color:#9A7A12;font-size:12px;font-weight:700">${esc(t.what)}</div>`}</td>`;
+    const rowsOut = tileRows(s.tiles).map((row) => `<tr>${row.length === 1 ? cell(s.tiles[row[0]], true) : row.map((k) => cell(s.tiles[k], false)).join("")}</tr>`);
+    parts.push(H("HIGHLIGHTS") + `<table role="presentation" width="100%" cellspacing="6" cellpadding="0" style="border-collapse:separate">${rowsOut.join("")}</table>`);
+  }
   // 4. standout rounds
   if (s.individualStats && h.standouts?.rows.length) {
     const st = h.standouts;

@@ -7,7 +7,7 @@
  * own-ball format's, the "v you" column appears only where there is a match to show.
  */
 import React, { useState } from "react";
-import { C } from "@/lib/golf";
+import { C, resultHoles } from "@/lib/golf";
 import { Eyebrow, btn } from "@/components/ui";
 import { fullStrokes, pkey, courseHandicapOf } from "@/lib/game-shape";
 import { colosseumMatches, colosseumSides, colosseumStakes, inField, resultFor } from "@/lib/colosseum";
@@ -53,7 +53,7 @@ export function IndividualLeaderboard({ game, players, user, embedded = false }:
 
   if (open && myKey && colosseum) {
     const sides = colosseumSides(game, players, myKey, open);
-    if (sides) return <HeadToHeadCard holes={holes} a={sides.a} b={sides.b} basis="course" stakes={colosseumStakes(game, players, myKey, open, true)} onBack={() => setOpen(null)} backLabel="‹ Leaderboard" />;
+    if (sides) return <HeadToHeadCard holes={resultHoles(game)} a={sides.a} b={sides.b} basis="course" stakes={colosseumStakes(game, players, myKey, open, true)} onBack={() => setOpen(null)} backLabel="‹ Leaderboard" />;
   }
   if (rows.length < 2) return null;
   return (

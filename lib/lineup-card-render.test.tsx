@@ -100,7 +100,7 @@ const wrap = (title: string, note: string, html: string) =>
   };
   const sc = renderScreen(<LiveLineupView data={payload} err={null} />);
   const txt = sc.el.textContent || "";
-  ok(sc.el.querySelectorAll("[data-lineup-team]").length === 2 && txt.includes("Team 1") && txt.includes("Team 2"), "by team: two team cards");
+  ok(sc.el.querySelectorAll("[data-lineup-team]").length === 2 && txt.includes("Sam/Raj/Nihar/Karan") && txt.includes("Amit/Vikram"), "by team: two team cards, each named after its players (212.143)");
   // 212.16: aligned columns — Index · Course · % · Counts — under a heading row
   ok(txt.includes("IndexCourse%Counts"), `the column headings (${txt.slice(0, 300)})`);
   ok(txt.includes("Raj3.84.2") && txt.includes("Sam20.222.4"), "each player's own handicap as an input: index, then course handicap");
@@ -118,6 +118,6 @@ const wrap = (title: string, note: string, html: string) =>
   ok(st.includes("TEAMS") && st.includes("1.1 + 2.0 + 2.2 + 2.2 = 7.44 → 7") && !st.includes("GROUP CARD"), "the share card shows the same team line-up, not the group card");
   share.unmount();
   const text = scrambleLineupText({ ...payload } as never, payload.players as never);
-  ok(text.includes("Team 1 — team handicap 7") && text.includes("Raj: index 3.8 → course hcp 4.2 × 25% = 1.1"), `copy-as-text says the same (${text.slice(0, 200)})`);
+  ok(text.includes("Sam/Raj/Nihar/Karan — team handicap 7") && text.includes("Raj: index 3.8 → course hcp 4.2 × 25% = 1.1"), `copy-as-text says the same (${text.slice(0, 200)})`);
 }
 report("lineup renders");

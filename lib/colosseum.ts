@@ -13,7 +13,7 @@
  * Standings: 1 point a win, ½ a halve; a match still in play counts as it stands ("if it ended now"). Ties on
  * points break by the points won in the matches between the tied players, then by aggregate holes up, then name.
  */
-import { matchCloseoutStatus, type MatchCloseoutStatus, type MatchHoleMeta } from "./golf";
+import { matchCloseoutStatus, holeOutcome, closedMask, type MatchCloseoutStatus, type MatchHoleMeta, resultHoles } from "./golf";
 import { fullStrokes, strokeSets, chBasis, pkey, type DotGame, type ShapePlayer } from "./game-shape";
 import { applyAllowance } from "./golf";
 import { matchStateLabel, type H2HSide } from "./head-to-head";
@@ -87,10 +87,11 @@ export function colosseumMatches(game: ColosseumGame, players: ColosseumPlayer[]
       if (!paired(game, a, b)) continue;
       const na = nets.get(pkey(a))!, nb = nets.get(pkey(b))!;
       let lead = 0;
+      const closed = closedMask(resultHoles(game as never) as { closed?: boolean }[], [na], [nb]);
       const progress = na.map((x, k) => {
-        const y = nb[k];
-        if (x == null || y == null) return null;
-        if (x < y) lead++; else if (y < x) lead--;
+        const r = holeOutcome(x, nb[k], closed[k]);   // 212.143: once ended, a missing score loses the hole
+        if (r == null) return null;
+        lead += r;
         return lead;
       });
       out.push({ a: pkey(a), b: pkey(b), progress, status: matchCloseoutStatus(progress, holeCount), gives: ph(b) - ph(a) });   // the lower handicap GIVES strokes

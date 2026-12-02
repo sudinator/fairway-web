@@ -23,7 +23,7 @@
  * games store each team as a group with its players in `a`; a Ryder Cup session stores each match as a group with
  * side A's team in `a` and side B's in `b`.
  */
-import { matchCloseoutStatus, type MatchCloseoutStatus, type MatchHoleMeta } from "./golf";
+import { matchCloseoutStatus, holeOutcome, playedThrough, closedMask, type MatchCloseoutStatus, type MatchHoleMeta, resultHoles } from "./golf";
 import { fullStrokes, pkey, type DotGame, type ShapePlayer } from "./game-shape";
 import { scrambleTeamsOf, cupSideNames, type ScrambleGroup } from "./scramble-teams";
 import { rankRoundRobin } from "./round-robin";
@@ -78,12 +78,17 @@ export type LowdownTeam = {
   cupSide: "A" | "B" | null;
   /** Ryder Cup: the match (group) name */
   matchName: string | null;
+  /** 212.143: the short form ("Sud +3") where space is tight; `nick`: the organizer named it (show its players too) */
+  short: string;
+  nick: boolean;
 };
-export function lowdownTeamsOf(game: { foursomes?: unknown; teams?: unknown; game_type: string }): LowdownTeam[] {
+/** 212.143: `players` names each team after its players ("Sud/Rathore"; `short` "Sud +3") unless it has a nickname. */
+export function lowdownTeamsOf(game: { foursomes?: unknown; teams?: unknown; game_type: string }, players?: { user_id?: string | null; id: string; display_name?: string | null }[]): LowdownTeam[] {
   const groups = (Array.isArray(game.foursomes) ? game.foursomes : []) as ScrambleGroup[];
   const cup = isCupLowdown(game);
-  return scrambleTeamsOf(groups, cup ? cupSideNames(game) : null).map((t) => ({
-    key: `${t.groupId}:${t.side}`, groupId: t.groupId, side: t.side, name: t.name, members: t.members,
+  const names = players ? new Map(players.map((p) => [p.user_id ?? p.id, p.display_name ?? ""])) : null;
+  return scrambleTeamsOf(groups, cup ? cupSideNames(game) : null, names ? (k) => names.get(k) : undefined).map((t) => ({
+    key: `${t.groupId}:${t.side}`, groupId: t.groupId, side: t.side, name: t.name, short: t.short, nick: t.nick, members: t.members,
     cupSide: cup ? (t.side === "a" ? "A" : "B") : null,
     matchName: cup ? (groups.find((g) => g.id === t.groupId)?.name ?? null) : null,
   }));
@@ -128,8 +133,11 @@ export type LowdownHole = {
   nets: Record<string, number | null>;
   /** the member keys whose nets count (best N, ties by line-up order); empty until the hole is complete */
   counted: string[];
-  /** every playing member has a score */
+  /** the hole counts for the team: every playing member has a score — or (212.143, owner) at least N do and the round
+   *  has moved on (the team scored a later hole, or the game has ended): the best N of those who scored count */
   complete: boolean;
+  /** 212.143: playing members with no score on a hole the team has moved past (or once the game has ended) — flagged */
+  missing: string[];
   /** the counted nets added (null until complete) and their par (N × par) */
   net: number | null; gross: number | null; par: number;
 };
@@ -137,8 +145,8 @@ export type LowdownTeamCard = LowdownTeam & { holes: LowdownHole[]; thru: number
 
 /** Every team's card, hole by hole — the ONE place a Lowdown hole is decided. */
 export function lowdownCards(game: LowdownGame, players: LowdownPlayer[]): LowdownTeamCard[] {
-  const holes = game.holes_meta || [];
-  const teams = lowdownTeamsOf(game);
+  const holes = resultHoles(game as never) as NonNullable<LowdownGame["holes_meta"]>;   // 212.143: closed once ended
+  const teams = lowdownTeamsOf(game, players as never);
   const n = lowdownCountOf(game);
   const rotate = rotationApplies(game, teams, players);
   const pool = lowdownPoolSize(game, teams, players) ?? 0;
@@ -147,6 +155,10 @@ export function lowdownCards(game: LowdownGame, players: LowdownPlayer[]): Lowdo
     // the rotation runs over the players in the field (a no-show who never scored isn't in it); a player marked Out
     // mid-round stays in it (the rotation doesn't shift under everyone) but plays no hole they have no score on
     const field = fieldOf(t.members, players);
+    // 212.143: the holes this team has played THROUGH, in play order (a shotgun start on 10 runs 10..18, 1..9) — a blank
+    // before the furthest one is a missed score; the furthest may still be coming in (unless the game has ended)
+    const pt = playedThrough(field.map((k) => (byKey.get(k)?.scores || []) as (number | null)[]), holes.length, holes.some((h) => (h as { closed?: boolean }).closed));
+    const closed = (h: object) => !!(h as { closed?: boolean }).closed;
     const cards: LowdownHole[] = holes.map((h, i) => {
       const sitting = rotate ? sittersFor(field, pool, i) : [];
       const playing = field.filter((k) => {
@@ -162,11 +174,14 @@ export function lowdownCards(game: LowdownGame, players: LowdownPlayer[]): Lowdo
         nets[k] = g == null || g <= 0 ? null : g - fullStrokes(game, p, h.si);
         if (g != null && g > 0) grossOf[k] = g;
       }
-      const complete = playing.length > 0 && playing.every((k) => nets[k] != null);
       const take = Math.min(n, playing.length);
-      const counted = complete ? [...playing].sort((x, y) => (nets[x]! - nets[y]!) || (t.members.indexOf(x) - t.members.indexOf(y))).slice(0, take) : [];
+      const scored = playing.filter((k) => nets[k] != null);
+      const movedOn = pt.through[i] && (i !== pt.last || closed(h));
+      const missing = movedOn ? playing.filter((k) => nets[k] == null) : [];
+      const complete = playing.length > 0 && (scored.length === playing.length || (movedOn && scored.length >= take));
+      const counted = complete ? [...scored].sort((x, y) => (nets[x]! - nets[y]!) || (t.members.indexOf(x) - t.members.indexOf(y))).slice(0, take) : [];
       return {
-        playing, sitting, nets, counted, complete,
+        playing, sitting, nets, counted, complete, missing,
         net: complete ? counted.reduce((s, k) => s + nets[k]!, 0) : null,
         gross: complete ? counted.reduce((s, k) => s + grossOf[k], 0) : null,
         par: take * h.par,
@@ -198,15 +213,20 @@ export type LowdownMatch = {
   progress: (number | null)[];
   status: MatchCloseoutStatus;
 };
-function matchOf(a: LowdownTeamCard, b: LowdownTeamCard, holeCount: number, name: string | null): LowdownMatch {
+function matchOf(a: LowdownTeamCard, b: LowdownTeamCard, holeCount: number, name: string | null, holesMeta: object[] = []): LowdownMatch {
   let lead = 0;
+  // the end-of-game rule only on holes the match has played through (a team row: any member's net on a hole)
+  const row = (c: LowdownTeamCard) => c.holes.map((h) => (Object.values(h.nets).some((v) => v != null) ? 1 : null));
+  const closed = closedMask(holesMeta as { closed?: boolean }[], [row(a)], [row(b)]);
   const progress = a.holes.map((x, i) => {
     const y = b.holes[i];
-    if (!x.complete || !y?.complete) return null;
     // net TO PAR of the scores counted: equal to the raw totals when both teams count the same number, and fair when
-    // they don't (a player Out mid-round, or "count everyone" with uneven teams) — 212.141 cold review
-    const xa = x.net! - x.par, ya = y.net! - y.par;
-    if (xa < ya) lead++; else if (ya < xa) lead--;
+    // they don't (a player Out mid-round, or "count everyone" with uneven teams) — 212.141 cold review.
+    // 212.143: once the game has ended, a team whose hole never counted (too few scores) loses it (lib/golf holeOutcome)
+    const xa = x.complete ? x.net! - x.par : null, ya = y?.complete ? y.net! - y.par : null;
+    const r = holeOutcome(xa, ya, closed[i]);
+    if (r == null) return null;
+    lead += r;
     return lead;
   });
   return { a: a.key, b: b.key, aName: a.name, bName: b.name, name, progress, status: matchCloseoutStatus(progress, holeCount) };
@@ -218,12 +238,12 @@ export function lowdownMatches(game: LowdownGame, cards: LowdownTeamCard[]): Low
     const out: LowdownMatch[] = [];
     for (const a of cards.filter((c) => c.side === "a")) {
       const b = cards.find((c) => c.groupId === a.groupId && c.side === "b");
-      if (b) out.push(matchOf(a, b, holeCount, a.matchName));
+      if (b) out.push(matchOf(a, b, holeCount, a.matchName, resultHoles(game as never)));
     }
     return out;
   }
   const out: LowdownMatch[] = [];
-  for (let i = 0; i < cards.length; i++) for (let j = i + 1; j < cards.length; j++) out.push(matchOf(cards[i], cards[j], holeCount, null));
+  for (let i = 0; i < cards.length; i++) for (let j = i + 1; j < cards.length; j++) out.push(matchOf(cards[i], cards[j], holeCount, null, resultHoles(game as never)));
   return out;
 }
 
@@ -369,7 +389,9 @@ export function lowdownOutcome(game: LowdownGame, r: LowdownResults): LowdownOut
     const played = r.board.filter((x) => x.thru > 0);
     for (const row of r.board) {
       place[row.key] = row.thru > 0 ? `${row.pos.startsWith("T") ? "T" : ""}${ord(row.rank)} of ${played.length}` : null;
-      teamLine[row.key] = row.thru > 0 ? `${row.name}: ${place[row.key]} — ${lowdownScoreText(row, holes)}` : `${row.name}: no complete hole`;
+      // 212.143: the game list's line — the short form for a team of 3–4 ("Sud +3"), the full name for a pair
+      const nm = row.members.length >= 3 ? row.short : row.name;
+      teamLine[row.key] = row.thru > 0 ? `${nm}: ${place[row.key]} — ${lowdownScoreText(row, holes)}` : `${nm}: no complete hole`;
     }
     const top = played[0];
     const leaders = top ? played.filter((x) => x.rank === top.rank) : [];

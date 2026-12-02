@@ -6,7 +6,7 @@
  * The scorecard is the existing group card below this; nothing here enters a score.
  */
 import React, { useState } from "react";
-import { C } from "@/lib/golf";
+import { C, resultHoles } from "@/lib/golf";
 import { Eyebrow, btn } from "@/components/ui";
 import { colosseumStandings, colosseumPlayerMatches, colosseumSummaryLine, colosseumSidePoints, isCupColosseum, fmtHalf, colosseumSides, colosseumStakes, type ColosseumRow } from "@/lib/colosseum";
 import { HeadToHeadCard } from "@/components/game/head-to-head-card";
@@ -40,7 +40,7 @@ export function ColosseumView({ game, players, user, embedded = false }: { game:
   if (match) {
     const aKey = match.a === myKey || match.b !== myKey ? match.a : match.b, bKey = aKey === match.a ? match.b : match.a;
     const sides = colosseumSides(game, players, aKey, bKey);
-    if (sides) return <HeadToHeadCard holes={game.holes_meta || []} a={sides.a} b={sides.b} basis="course" aIsViewer={aKey === myKey} stakes={colosseumStakes(game, players, aKey, bKey, aKey === myKey)} onBack={() => setMatch(null)} backLabel={`‹ ${openRow?.name ?? "Standings"}`} />;
+    if (sides) return <HeadToHeadCard holes={resultHoles(game)} a={sides.a} b={sides.b} basis="course" aIsViewer={aKey === myKey} stakes={colosseumStakes(game, players, aKey, bKey, aKey === myKey)} onBack={() => setMatch(null)} backLabel={`‹ ${openRow?.name ?? "Standings"}`} />;
   }
   if (openRow) {
     const lines = colosseumPlayerMatches(st, openRow.key);

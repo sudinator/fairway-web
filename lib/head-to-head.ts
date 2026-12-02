@@ -5,7 +5,7 @@
  * strokes per hole for each side), so a Colosseum match (strokes off each player's own card) and a singles match
  * (strokes off the difference) read identically; the running state is the one closeout rule (lib/golf).
  */
-import { matchCloseoutStatus, matchLeadLabel, type MatchCloseoutStatus, type MatchHoleMeta } from "./golf";
+import { matchCloseoutStatus, holeOutcome, closedMask, matchLeadLabel, type MatchCloseoutStatus, type MatchHoleMeta } from "./golf";
 
 export type H2HSide = { name: string; gross: (number | null)[]; strokes: number[] };
 export type H2HRow = {
@@ -34,15 +34,16 @@ export type H2H = {
 
 export function headToHead(holes: MatchHoleMeta[], a: H2HSide, b: H2HSide): H2H {
   let lead = 0;
+  const closed = closedMask(holes, [a.gross], [b.gross]);
   const rows: H2HRow[] = holes.map((h, i) => {
     const ag = a.gross[i] ?? null, bg = b.gross[i] ?? null;
     const as = a.strokes[i] ?? 0, bs = b.strokes[i] ?? 0;
-    const played = ag != null && ag > 0 && bg != null && bg > 0;
     const an = ag != null && ag > 0 ? ag - as : null, bn = bg != null && bg > 0 ? bg - bs : null;
+    // 212.143: one hole rule (lib/golf holeOutcome) — once the game has ended a missing score loses the hole
+    const r = holeOutcome(an, bn, closed[i]);
+    const played = r != null;
     let result: H2HRow["result"] = null;
-    if (played && an != null && bn != null) {
-      if (an < bn) { lead++; result = "a"; } else if (bn < an) { lead--; result = "b"; } else result = "half";
-    }
+    if (r != null) { lead += r; result = r > 0 ? "a" : r < 0 ? "b" : "half"; }
     return { hole: h.n ?? i + 1, par: h.par, si: h.si ?? null, aGross: ag, aStrokes: as, aNet: an, bGross: bg, bStrokes: bs, bNet: bn, result, lead: played ? lead : null };
   });
   const status = matchCloseoutStatus(rows.map((r) => r.lead), holes.length);

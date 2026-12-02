@@ -40,6 +40,8 @@ export type LiveScoringPlayer = {
 };
 export type LiveScoringGame = {
   game_type: string;
+  /** 212.143: once "ended", a hole with a missing score is decided (lib/golf holeOutcome) */
+  status?: string | null;
   allowance_pct: number | null;
   team_score_mode: "best_ball" | "aggregate" | null;
   course_par?: number | null;
@@ -90,7 +92,7 @@ export function liveCh(ch: number | null, holes: number, source?: string | null)
 /** 212.141: the live feed as a Lowdown game for lib/lowdown (players keyed by their game_players id). */
 export function liveLowdownGame(game: LiveScoringGame, foursomes: { id: string; name: string; a: (string | null)[]; b: (string | null)[] }[], meta: LiveScoringMeta[]) {
   return {
-    game_type: "lowdown", course_par: game.course_par ?? null, allowance_pct: game.allowance_pct, holes_meta: asMeta(meta), pairings: [],
+    game_type: "lowdown", course_par: game.course_par ?? null, allowance_pct: game.allowance_pct, holes_meta: asMeta(meta), pairings: [], status: game.status ?? null,
     teams: Array.isArray(game.teams) && (game.teams as unknown[]).length === 2 ? game.teams : null,
     foursomes: foursomes.map((f) => ({ id: f.id, name: f.name, a: f.a.filter(Boolean) as string[], b: f.b.filter(Boolean) as string[] })),
     lowdown_count: game.lowdown_count ?? null, lowdown_mode: game.lowdown_mode ?? null, lowdown_rotation: game.lowdown_rotation ?? null,
@@ -100,8 +102,8 @@ export function liveLowdownPlayers(byId: Record<string, LiveScoringPlayer>, hole
   return Object.values(byId).map((p) => ({ id: p.id, user_id: p.id, display_name: (p as { display_name?: string }).display_name ?? "", course_handicap: liveCh(p.ch ?? null, holes, p.course_handicap_source), course_handicap_source: "manual" as const, scores: p.scores || [], team: p.team, no_show: p.no_show }));
 }
 
-const asMeta = (meta: LiveScoringMeta[]): MatchHoleMeta[] =>
-  meta.map((m) => ({ n: m.n, par: m.par, si: m.si }));
+const asMeta = (meta: LiveScoringMeta[], closed = false): MatchHoleMeta[] =>
+  meta.map((m) => ({ n: m.n, par: m.par, si: m.si, ...(closed ? { closed: true } : {}) }));
 
 const memberOf = (p: LiveScoringPlayer | undefined, id: string, holes: number): FourballMember => ({
   id,
@@ -125,7 +127,7 @@ export function liveLegs(
   altShotScores: LiveAltShotScore[] = [],
 ): LiveLeg[] {
   const holes = meta.length;
-  const m = asMeta(meta);
+  const m = asMeta(meta, game.status === "ended");   // 212.143
   const mem = (ids: (string | null)[]): FourballMember[] =>
     ids.filter(Boolean).map((id) => memberOf(byId[id as string], id as string, holes));
 
@@ -147,7 +149,7 @@ export function liveLegs(
   // COLOSSEUM (212.136): every pair (or, with two Cup teams, every cross-side pair) off the same cards — lib/colosseum,
   // the app's engine, on the live feed's players (course handicap as the feed carries it; nine-hole halving already done).
   if (game.game_type === "colosseum") {
-    const shapeGame = { game_type: "colosseum", course_par: game.course_par ?? null, allowance_pct: game.allowance_pct, holes_meta: meta, pairings: [], teams: (game as { teams?: unknown }).teams ?? null, foursomes: null } as never;
+    const shapeGame = { game_type: "colosseum", status: game.status ?? null, course_par: game.course_par ?? null, allowance_pct: game.allowance_pct, holes_meta: meta, pairings: [], teams: (game as { teams?: unknown }).teams ?? null, foursomes: null } as never;
     const field = Object.values(byId).map((p) => ({ id: p.id, user_id: p.id, display_name: "", course_handicap: liveCh(p.ch ?? null, holes, p.course_handicap_source), course_handicap_source: "manual" as const, scores: p.scores || [], team: p.team, no_show: p.no_show }));
     return colosseumMatches(shapeGame, field as never).map((m) => ({ kind: "single" as const, aIds: [m.a], bIds: [m.b], thru: m.status.thru, lead: m.status.lead, settled: m.status.decided, result: m.status.result }));
   }

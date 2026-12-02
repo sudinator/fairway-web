@@ -10,23 +10,24 @@ import { C } from "@/lib/golf";
 import { btn, inputStyle } from "@/components/ui";
 import { chBasis, pkey, scrambleMethodOf } from "@/lib/game-shape";
 import { scrambleTeamHandicap, customAllowanceFor } from "@/lib/scramble";
-import { balanceScrambleTeams, scrambleSetupProblem, scrambleTeeGroups, scrambleTeamName, legendTeamNames, legendSeed, versusNamed, cupScrambleMatches, cupSideNames, SCRAMBLE_GROUP_MAX, type ScrambleGroup } from "@/lib/scramble-teams";
+import { balanceScrambleTeams, scrambleSetupProblem, scrambleTeeGroups, teamNameOf, versusNamed, storedName, cupScrambleMatches, cupSideNames, SCRAMBLE_GROUP_MAX, type ScrambleGroup } from "@/lib/scramble-teams";
 import { defaultScrambleSize } from "@/lib/one-step-create";
 import { SCRAMBLE_METHOD_LABEL, scrambleMethodText } from "@/lib/scramble-method";
 import type { Game, Player } from "@/lib/game-types";
 import { lowdownCountOf, lowdownSetupProblem, lowdownSubtitle, sittersFor, lowdownModeOf } from "@/lib/lowdown";
 
-type Slot = { groupId: string; side: "a" | "b"; name: string; members: string[]; hcp: number | null; matchName: string | null };
+type Slot = { groupId: string; side: "a" | "b"; name: string; nick: boolean; members: string[]; hcp: number | null; matchName: string | null };
 
-/** Every team slot in order (team v team: both sides of every match). 212.142: each team's own name (a legend, or the
- *  organizer's), the Cup's side names in a Ryder Cup game, "Team N" for a game saved before names existed. */
-function slotsOf(groups: ScrambleGroup[], mode: "field" | "match", sideNames: [string, string] | null): Slot[] {
+/** Every team slot in order (team v team: both sides of every match). 212.143: a team is named after its players
+ *  ("Sud/Rathore") unless the organizer gave it a nickname; a Ryder Cup game's sides keep the Cup's names. */
+function slotsOf(groups: ScrambleGroup[], mode: "field" | "match", sideNames: [string, string] | null, nameOf?: (k: string) => string | undefined): Slot[] {
   const out: Slot[] = [];
   let n = 0;
   for (const g of groups) for (const side of mode === "match" ? (["a", "b"] as const) : (["a"] as const)) {
     n++;
     const h = g[side === "a" ? "a_hcp" : "b_hcp"];
-    out.push({ groupId: g.id, side, name: scrambleTeamName(g, side, n, sideNames), members: (g[side] || []) as string[], hcp: typeof h === "number" ? h : null, matchName: mode === "match" && side === "a" && (sideNames || groups.length > 1) ? g.name : null });
+    const tn = teamNameOf(g, side, n, sideNames, nameOf, groups.flatMap((x) => [...x.a, ...x.b]));
+    out.push({ groupId: g.id, side, name: tn.full, nick: tn.nick && !sideNames, members: (g[side] || []) as string[], hcp: typeof h === "number" ? h : null, matchName: mode === "match" && side === "a" && (sideNames || groups.length > 1) ? g.name : null });
   }
   return out;
 }
@@ -58,7 +59,8 @@ export function ScrambleTeamsBuilder({ game, players, readOnly, onSave, teamSize
   const ch = (p: Player) => Number(chBasis(p, game.course_par, nh >= 18 ? undefined : nh) ?? 0);
   const groups = (Array.isArray(game.foursomes) ? game.foursomes : []) as unknown as ScrambleGroup[];
   const cup = Array.isArray(game.teams) && game.teams.length === 2 ? cupSideNames(game) : null;
-  const slots = slotsOf(groups, mode, mode === "match" ? cup : null);
+  const nameOfKey = (k: string) => byKey.get(k)?.display_name;
+  const slots = slotsOf(groups, mode, mode === "match" ? cup : null, nameOfKey);
   const slotOf = (key: string) => slots.findIndex((t) => t.members.includes(key));
   const noShows = out.map((p) => ({ key: pkey(p), name: p.display_name }));
   const problem = lowdown
@@ -84,9 +86,8 @@ export function ScrambleTeamsBuilder({ game, players, readOnly, onSave, teamSize
   const save = async (next: ScrambleGroup[]) => { setBusy(true); try { await onSave(next); } finally { setBusy(false); } };
   // empty teams disappear (a match only when both sides are empty)
   const tidy = (gs: ScrambleGroup[]) => gs.filter((g) => g.a.length || g.b.length);
-  // 212.142: a new team gets a legend's name no other team has
-  const freshName = () => legendTeamNames(1, slots.map((t) => t.name), legendSeed(live.map(pkey)) + slots.length)[0];
-  const newGroup = (n: number): ScrambleGroup => (mode === "match" ? { id: `match-${Date.now()}-${n}`, name: `Match ${n}`, a: [], b: [] } : { id: `team-${Date.now()}-${n}`, name: freshName(), a: [], b: [] });
+  // 212.143: a new team is named after whoever joins it (no stored name)
+  const newGroup = (n: number): ScrambleGroup => (mode === "match" ? { id: `match-${Date.now()}-${n}`, name: `Match ${n}`, a: [], b: [] } : { id: `team-${Date.now()}-${n}`, name: `Team ${n}`, a: [], b: [] });
   /** place a player: "" = no team, "new" = a new team, else a slot index */
   const place = (key: string, choice: string) => {
     let next = groups.map((g) => ({ ...g, a: g.a.filter((k) => k !== key), b: g.b.filter((k) => k !== key) }));
@@ -109,15 +110,12 @@ export function ScrambleTeamsBuilder({ game, players, readOnly, onSave, teamSize
     : mode === "match" && cup ? ((Number(game.scramble_team_size) || 2) as 2 | 3 | 4)
     : currentMax >= 2 ? (Math.min(4, currentMax) as 2 | 3 | 4) : defaultScrambleSize(live.length));
   const keep = (next: ScrambleGroup[]) => {
-    // the names the teams already have survive a rebalance, team by team in order; any further team takes a legend
-    // nobody has (212.142 cold review: a kept name and a fresh legend could collide)
-    const old = slotsOf(groups, mode, null).map((t) => t.name).filter((x) => !/^Team \d+$/.test(x));
-    if (!old.length || (mode === "match" && cup)) return next;
-    const count = mode === "match" ? next.reduce((n, g) => n + (g.a.length ? 1 : 0) + (g.b.length ? 1 : 0), 0) : next.length;
-    const names = [...old.slice(0, count), ...legendTeamNames(Math.max(0, count - old.length), old, legendSeed(live.map(pkey)))];
-    if (mode === "field") return next.map((g, i) => ({ ...g, name: names[i] }));
+    // the organizer's nicknames survive a rebalance, team by team in order; every other team is named after its players
+    const nicks = slotsOf(groups, mode, null).filter((t) => t.nick).map((t) => t.name);
+    if (!nicks.length || (mode === "match" && cup)) return next;
+    if (mode === "field") return next.map((g, i) => (nicks[i] ? { ...g, name: nicks[i] } : g));
     let k = 0;
-    return next.map((g) => versusNamed(g, g.a.length ? names[k++] : null, g.b.length ? names[k++] : null));
+    return next.map((g) => versusNamed(g, g.a.length ? nicks[k++] ?? null : null, g.b.length ? nicks[k++] ?? null : null));
   };
   const balance = () => {
     const tp = live.map((p) => ({ key: pkey(p), ch: ch(p) }));
@@ -131,16 +129,20 @@ export function ScrambleTeamsBuilder({ game, players, readOnly, onSave, teamSize
   };
   const [renameNote, setRenameNote] = useState<string | null>(null);
   const rename = (t: Slot, raw: string) => {
+    // 212.143: a nickname ("The Hackers"); clearing it goes back to the players' names
     const name = raw.trim().replace(/\s+/g, " ").slice(0, 30);
     setRenaming(null); setRenameNote(null);
-    if (!name || name === t.name) return;
-    const full = /^team\b/i.test(name) ? name : `Team ${name}`;
-    // no two teams alike, and not a bare number (that reads as the team's place, "Team 3")
-    if (slots.some((x) => x !== t && x.name.toLowerCase() === full.toLowerCase())) { setRenameNote(`Another team is already called ${full}.`); return; }
-    if (/^Team \d+$/i.test(full) || / v /.test(full)) { setRenameNote("Pick a name, not a number."); return; }
+    if (name === t.name) return;
+    if (name) {
+      if (slots.some((x) => x !== t && x.name.toLowerCase() === name.toLowerCase())) { setRenameNote(`Another team is already called ${name}.`); return; }
+      if (/^(Team|Match) \d+$/i.test(name) || / v /i.test(name)) { setRenameNote("Pick a name — not a number, and without \" v \"."); return; }
+      // 212.143 (cold review): 212.142's default names ("Team Woods") read as defaults, so they can't be a nickname
+      if (!storedName(name)) { setRenameNote(`"${name}" was one of the old default names — pick another.`); return; }
+    }
+    const nickOf = (g: ScrambleGroup, side: "a" | "b") => slots.find((x) => x.groupId === g.id && x.side === side && x.nick)?.name ?? null;
     void save(groups.map((g) => (g.id !== t.groupId ? g : mode === "match"
-      ? versusNamed(g, t.side === "a" ? full : (g.a_name ?? slots.find((x) => x.groupId === g.id && x.side === "a")?.name ?? null), t.side === "b" ? full : (g.b_name ?? slots.find((x) => x.groupId === g.id && x.side === "b")?.name ?? null))
-      : { ...g, name: full })));
+      ? versusNamed(g, t.side === "a" ? (name || null) : nickOf(g, "a"), t.side === "b" ? (name || null) : nickOf(g, "b"))
+      : { ...g, name: name || `Team ${groups.indexOf(g) + 1}` })));
   };
   // 212.34 (owner): GROUPS ON THE COURSE — small teams (2 players, or captains) can share a tee group, so one scorer
   // keeps one card for every team in it. Shown from the players' SAVED tee groups (what scoring uses); a change pins
@@ -271,7 +273,7 @@ export function ScrambleTeamsBuilder({ game, players, readOnly, onSave, teamSize
                 <span style={{ color: C.cream, fontWeight: 800, fontSize: 14, flex: 1, minWidth: 0 }}>
                   {/* 212.142: tap a team's name to rename it (a Ryder Cup side's name is the Cup's) */}
                   {renaming === `${t.groupId}:${t.side}` ? (
-                    <input autoFocus aria-label={`Rename ${t.name}`} defaultValue={t.name} maxLength={30} data-team-rename-input
+                    <input autoFocus aria-label={`Rename ${t.name}`} defaultValue={t.nick ? t.name : ""} placeholder={t.nick ? "Clear for the players' names" : t.name} maxLength={30} data-team-rename-input
                       onBlur={(e) => rename(t, e.currentTarget.value)} onKeyDown={(e) => { if (e.key === "Enter") (e.currentTarget as HTMLInputElement).blur(); if (e.key === "Escape") setRenaming(null); }}
                       style={{ ...inputStyle, padding: "6px 12px", width: "100%" }} />
                   ) : !readOnly && !(mode === "match" && cup) ? (

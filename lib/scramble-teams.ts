@@ -10,34 +10,50 @@
 // 212.142: a_name / b_name — a team v team game's two team names (a one-leaderboard team's name is `name`).
 export type ScrambleGroup = { id: string; name: string; a: string[]; b: string[]; a_hcp?: number | null; b_hcp?: number | null; tee?: number | null; a_name?: string | null; b_name?: string | null };
 
-/** 212.142 (owner, Dec 2: "call the team names after the greatest players of all time … with the ability to rename"):
- *  fifty men's and women's greats, surnames only, in a fixed order. No two teams in a game share one. */
-export const GOLF_LEGENDS = [
-  "Hogan", "Nicklaus", "Palmer", "Snead", "Jones", "Hagen", "Sarazen", "Nelson", "Vardon", "Watson",
+/** 212.142's default names ("Team Hogan"): read as defaults, never as an organizer's nickname (212.143 — the owner
+ *  swapped them for the players' own names). */
+const LEGACY_LEGENDS = new Set(["Hogan", "Nicklaus", "Palmer", "Snead", "Jones", "Hagen", "Sarazen", "Nelson", "Vardon", "Watson",
   "Trevino", "Ballesteros", "Faldo", "Woods", "Mickelson", "Els", "Norman", "Casper", "Floyd", "Miller",
   "Irwin", "Stewart", "Langer", "Woosnam", "Olazabal", "McIlroy", "Spieth", "Scheffler", "Rahm", "Couples",
   "Singh", "Price", "Thomson", "Locke", "Morris", "Zaharias", "Wright", "Rawls", "Berg", "Whitworth",
-  "Suggs", "Lopez", "Sorenstam", "Webb", "Pak", "Ochoa", "Inkster", "Davies", "Ko", "Korda",
-] as const;
+  "Suggs", "Lopez", "Sorenstam", "Webb", "Pak", "Ochoa", "Inkster", "Davies", "Ko", "Korda"]);
 
-/** `n` legend team names ("Team Hogan"), none already in `taken`; `seed` turns the list so games don't all start at
- *  Hogan (the same seed — the same players — gives the same names, so a re-suggested draft keeps them). */
-export function legendTeamNames(n: number, taken: Iterable<string> = [], seed = 0): string[] {
-  const used = new Set(Array.from(taken, (x) => x.trim().toLowerCase()));
-  const L = GOLF_LEGENDS.length, start = ((seed % L) + L) % L;
-  const out: string[] = [];
-  for (let i = 0; i < L && out.length < n; i++) {
-    const name = `Team ${GOLF_LEGENDS[(start + i) % L]}`;
-    if (!used.has(name.toLowerCase())) { out.push(name); used.add(name.toLowerCase()); }
-  }
-  for (let k = out.length; k < n; k++) out.push(`Team ${k + 1}`);   // more than fifty teams: never in practice
-  return out;
+/** A NICKNAME the organizer gave a team, or null when the stored name is a default — "Team 3", "Match 1", or one of
+ *  212.142's legend names. Without a nickname a team is named after its players (playersTeamName). */
+export const storedName = (x: string | null | undefined) => {
+  const t = (x ?? "").trim();
+  if (!t || /^(Team|Match) \d+$/.test(t)) return null;
+  const legend = /^Team (\S+)$/.exec(t);
+  return legend && LEGACY_LEGENDS.has(legend[1]) ? null : t;
+};
+
+// ── 212.143: a team is named after its players ───────────────────────────────────────────────────────────────────
+// Owner, Dec 2: "name the teams after the last names of the players — something like Sud/Srinivasan/Sarin/Rathore …
+// Sud+3 is better than S/S/S/R if it is too long". One rule for every team format.
+const SUFFIX = /^(jr\.?|sr\.?|ii|iii|iv|v)$/i;
+/** "Amit Sud" → "Sud"; "DeShawn Brooks Jr." → "Brooks"; a one-word name (a guest) → itself. */
+export function lastNameOf(display: string | null | undefined): string {
+  const parts = (display ?? "").trim().split(/\s+/).filter(Boolean);
+  while (parts.length > 1 && SUFFIX.test(parts[parts.length - 1])) parts.pop();
+  return parts[parts.length - 1] ?? "?";
 }
-/** A stable seed from the players (so the names follow the field, not the clock). */
-export const legendSeed = (keys: string[]) => [...keys].sort().join("|").split("").reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+/**
+ * A team's name from its players, in line-up order: `full` "Sud/Srinivasan/Sarin/Rathore", `short` "Sud +3" (the first
+ * player and a count — where space is tight). Two players sharing a last name in `scope` (the team, or the match it is
+ * in) get a first initial: "Patel R/Patel N".
+ */
+export function playersTeamName(names: (string | null | undefined)[], scope: (string | null | undefined)[] = names): { full: string; short: string } {
+  const lasts = names.map(lastNameOf);
+  const clash = (ln: string) => scope.filter((n) => lastNameOf(n).toLowerCase() === ln.toLowerCase()).length > 1;
+  const label = names.map((n, i) => {
+    if (!clash(lasts[i])) return lasts[i];
+    const first = (n ?? "").trim().split(/\s+/)[0] ?? "";
+    return first && first !== lasts[i] ? `${lasts[i]} ${first[0].toUpperCase()}` : lasts[i];
+  });
+  if (!label.length) return { full: "Team", short: "Team" };
+  return { full: label.join("/"), short: label.length > 1 ? `${label[0]} +${label.length - 1}` : label[0] };
+}
 
-/** A stored team name, or null when it is the positional default ("Team 3", "Match 1") — older games keep "Team N". */
-const storedName = (x: string | null | undefined) => { const t = (x ?? "").trim(); return t && !/^(Team|Match) \d+$/.test(t) ? t : null; };
 export type TeamPlayer = { key: string; ch: number | null };
 
 /** Team sizes as even as possible within 2–4 (e.g. 10 players in teams of 4 → 4, 3, 3). null = can't (fewer than 2).
@@ -69,10 +85,9 @@ export function balanceScrambleTeams(players: TeamPlayer[], size: 1 | 2 | 3 | 4,
     t += dir;
     if (t < 0 || t >= teams.length) { dir = -dir; t += dir; }
   }
-  // 212.142: each team gets a legend's name (renameable on the Teams step)
-  const names = legendTeamNames(teams.length, [], legendSeed(players.map((p) => p.key)));
+  // 212.143: no name is stored — a team is named after its players until the organizer gives it a nickname
   if (mode === "field") {
-    const out: ScrambleGroup[] = teams.map((a, i) => ({ id: `team-${i + 1}`, name: names[i], a, b: [] }));
+    const out: ScrambleGroup[] = teams.map((a, i) => ({ id: `team-${i + 1}`, name: `Team ${i + 1}`, a, b: [] }));
     // 212.142 (item 9): pairs share foursomes — balanced, the strongest pair (lowest combined course handicap) with
     // the weakest, the next with the next; an odd pair plays as a twosome. Teams of 3–4 play alone (no tee set: the
     // tee-group rules give them a group each). Saved as each pair's tee group, which the organizer can still move.
@@ -86,42 +101,58 @@ export function balanceScrambleTeams(players: TeamPlayer[], size: 1 | 2 | 3 | 4,
     return out;
   }
   const out: ScrambleGroup[] = [];
-  for (let i = 0; i < teams.length; i += 2) out.push(versusNamed({ id: `match-${i / 2 + 1}`, name: `Match ${i / 2 + 1}`, a: teams[i], b: teams[i + 1] ?? [] }, names[i], teams[i + 1] ? names[i + 1] : null));
+  for (let i = 0; i < teams.length; i += 2) out.push({ id: `match-${i / 2 + 1}`, name: `Match ${i / 2 + 1}`, a: teams[i], b: teams[i + 1] ?? [] });
   return out;
 }
 
-/** Every team as { group, side, members } — the leaderboard and the scorecard read teams this way. */
-export function scrambleTeamsOf(groups: ScrambleGroup[] | null | undefined, sideNames?: [string, string] | null): { groupId: string; side: "a" | "b"; name: string; members: string[]; hcp: number | null }[] {
-  const out: { groupId: string; side: "a" | "b"; name: string; members: string[]; hcp: number | null }[] = [];
+export type TeamOf = { groupId: string; side: "a" | "b"; name: string; short: string; nick: boolean; members: string[]; hcp: number | null };
+/** Every team as { group, side, members } — the leaderboard and the scorecard read teams this way. 212.143: `nameOf`
+ *  (player key → display name) names each team after its players — `name` the full form, `short` "Sud +3"; without it
+ *  (no players to hand) a team without a nickname reads "Team N". `nick`: the organizer gave the team its name. */
+export function scrambleTeamsOf(groups: ScrambleGroup[] | null | undefined, sideNames?: [string, string] | null, nameOf?: (key: string) => string | null | undefined): TeamOf[] {
+  const out: TeamOf[] = [];
   let n = 0;
+  // 212.143 (cold review): a shared last name anywhere on the board gets initials, so two teams never read the same
+  const everyone = (groups || []).flatMap((g) => [...(g.a || []), ...(g.b || [])]);
   for (const g of groups || []) for (const side of ["a", "b"] as const) {
     const members = (g[side] || []) as string[];
     if (!members.length) continue;
     n++;
     const h = g[side === "a" ? "a_hcp" : "b_hcp"];
     // 212.5: a Ryder Cup scramble's sides are the Cup's teams ("Reds", "Blues") — each group is one match
-    out.push({ groupId: g.id, side, name: scrambleTeamName(g, side, n, sideNames), members, hcp: typeof h === "number" && Number.isFinite(h) ? h : null });
+    const t = teamNameOf(g, side, n, sideNames, nameOf, everyone);
+    out.push({ groupId: g.id, side, name: t.full, short: t.short, nick: t.nick, members, hcp: typeof h === "number" && Number.isFinite(h) ? h : null });
   }
   return out;
 }
 
-/** 212.142: a team v team match's two names — kept as a_name / b_name and in the match's own name ("Team Hogan v
- *  Team Nicklaus"), which every feed already carries (the live page reads the names from it — no migration). */
+/** 212.142: a team v team match's two NICKNAMES — kept as a_name / b_name and in the match's own name ("The Hackers v
+ *  The Duffers"), which every feed already carries (the live page reads them from it — no migration). */
 export function versusNamed(g: ScrambleGroup, aName: string | null, bName: string | null): ScrambleGroup {
-  return { ...g, a_name: aName, b_name: bName, name: aName && bName ? `${aName} v ${bName}` : g.name };
+  // 212.143: only NICKNAMES are stored (a team without one is named after its players); "The Hackers v " keeps side b's blank
+  return { ...g, a_name: aName, b_name: bName, name: aName || bName ? `${aName ?? ""} v ${bName ?? ""}` : (/^Match \d+$/.test(g.name) ? g.name : "Match 1") };
 }
 const fromVersusName = (name: string | null | undefined, side: "a" | "b") => {
   const parts = (name ?? "").split(" v ");
   return parts.length === 2 ? storedName(parts[side === "a" ? 0 : 1]) : null;
 };
 
-/** 212.142: one team's name — the Cup's side; else the stored name (a legend, or the organizer's own); else "Team N"
- *  (every game saved before 212.142). A one-leaderboard team's name is the group's `name`; a team v team side's is
- *  a_name / b_name. */
-export function scrambleTeamName(g: Pick<ScrambleGroup, "name" | "a" | "b" | "a_name" | "b_name">, side: "a" | "b", n: number, sideNames?: [string, string] | null): string {
-  if (sideNames) return sideNames[side === "a" ? 0 : 1];
+/** 212.143: one team's name — the Cup's side; else the organizer's nickname; else its players ("Sud/Rathore"), with
+ *  "Patel R" where two in the match share a last name; else (no names to hand) "Team N". */
+export function teamNameOf(g: Pick<ScrambleGroup, "name" | "a" | "b" | "a_name" | "b_name">, side: "a" | "b", n: number, sideNames?: [string, string] | null, nameOf?: (key: string) => string | null | undefined, scopeKeys?: string[]): { full: string; short: string; nick: boolean } {
+  if (sideNames) { const s = sideNames[side === "a" ? 0 : 1]; return { full: s, short: s, nick: true }; }
   const own = side === "a" && !(g.b || []).length ? storedName(g.name) : (storedName(side === "a" ? g.a_name : g.b_name) ?? fromVersusName(g.name, side));
-  return own ?? `Team ${n}`;
+  if (own) return { full: own, short: own, nick: true };
+  const members = (g[side] || []) as string[];
+  if (nameOf && members.length) {
+    const scope = (scopeKeys ?? [...(g.a || []), ...(g.b || [])]).map((k) => nameOf(k));
+    const t = playersTeamName(members.map((k) => nameOf(k)), scope);
+    return { ...t, nick: false };
+  }
+  return { full: `Team ${n}`, short: `Team ${n}`, nick: false };
+}
+export function scrambleTeamName(g: Pick<ScrambleGroup, "name" | "a" | "b" | "a_name" | "b_name">, side: "a" | "b", n: number, sideNames?: [string, string] | null, nameOf?: (key: string) => string | null | undefined): string {
+  return teamNameOf(g, side, n, sideNames, nameOf).full;
 }
 
 /** Setup is complete: every player on exactly one team of 2–4 (or 1 in a "teammates outside the app" game, where

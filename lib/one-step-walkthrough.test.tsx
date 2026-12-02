@@ -88,7 +88,7 @@ const stepBar = (el: HTMLElement) => [...el.querySelectorAll("button")].map((b) 
   // 4. TEAMS: opens on balanced teams, groups underneath
   await clickText(el, "Continue");
   const teamsTxt = el.querySelector("[data-one-step-teams]")?.textContent || "";
-  ok(teamsTxt.includes("Suggested teams") && el.querySelectorAll("[data-scramble-team]").length === 2 && [...el.querySelectorAll("[data-scramble-team]")].every((t) => /^Team [A-Z][a-z]+$/.test(t.getAttribute("data-scramble-team") || "")), "the Teams step opens on suggested teams, each with a legend's name");
+  ok(teamsTxt.includes("Suggested teams") && el.querySelectorAll("[data-scramble-team]").length === 2 && [...el.querySelectorAll("[data-scramble-team]")].every((t) => (t.getAttribute("data-scramble-team") || "").split("/").length === 4), "the Teams step opens on suggested teams, each named after its four players (212.143)");
   ok(![...el.querySelectorAll("button")].some((b) => /^[234] players$/.test(b.textContent || "")), "no 2 / 3 / 4 re-sizing on the Teams step (212.142)");
   shot(el, "w4-teams");
   // 5. REVIEW: everything at once

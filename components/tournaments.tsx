@@ -69,7 +69,7 @@ import {
   type BetPlayer,
   type BetSplit,
   markerOwnsMyRow,
-  mergeBackupRow } from "@/lib/golf";
+  mergeBackupRow, resultHoles } from "@/lib/golf";
 import { pkey, chBasis, shapeOf, dotStrokes, fullStrokes, strokeSets, hasCourseHandicap } from "@/lib/game-shape";
 import { decideSetupChange, type SetupAction, type SetupDecision } from "@/lib/game-setup-policy";
 import { applyTeamGroupSlotMove, balancedTeamGroups, balancedTeamMatchups, randomTeeGroups, allowsOneShortGroup, teamSizesFitGroups, fieldFitsTeamGroups, type GPlayer } from "@/lib/grouping";
@@ -3758,7 +3758,7 @@ function GameRoom({
     if (!game || (game.game_type !== "alt_shot" && game.game_type !== "scramble") || !Array.isArray(game.foursomes)) return FG.computeFinishGaps(scope, game?.holes_meta || []);
     // 212.11: a scramble's scores are its TEAMS' (players' own cards are always empty) — it said "no scores entered"
     // for every player of a fully scored scramble
-    if (game.game_type === "scramble") return scrambleFinishGaps(game, altShotScores, new Set(scope.map((p) => pkey(p))));
+    if (game.game_type === "scramble") return scrambleFinishGaps(game, altShotScores, new Set(scope.map((p) => pkey(p))), players);
     const scopeGroups = new Set(scope.map((p) => p.tee_group).filter((g): g is number => g != null));
     const gaps: FinishGap[] = [];
     for (const f of game.foursomes) {
@@ -4486,7 +4486,7 @@ function GameRoom({
                       </div>
                     ))}
                   </div>
-                  <div style={{ color: C.sage, fontSize: 12.5, marginTop: 12, lineHeight: 1.5 }}>{lockMsg} You can finish anyway — missing scores just won't count.</div>
+                  <div style={{ color: C.sage, fontSize: 12.5, marginTop: 12, lineHeight: 1.5 }}>{lockMsg} You can finish anyway. {game ? FG.missingScoreEffect(game as never) : ""}</div>
                 </>
               )}
               <div style={{ display: "flex", gap: 10, marginTop: 16, justifyContent: "flex-end" }}>
@@ -4940,8 +4940,7 @@ function GameRoom({
                 const oppP = players.find((p) => pkey(p) === oppId);
                 if (!oppP) return undefined;
                 // Compute from MY perspective: me = A.
-                const prog = matchProgress(
-                  game.holes_meta,
+                const prog = matchProgress(resultHoles(game),
                   me.scores || [],
                   oppP.scores || [],
                   chBasis(me, game.course_par, game.holes_meta?.length),
@@ -4962,7 +4961,7 @@ function GameRoom({
                   const p = players.find((pp) => pkey(pp) === uid);
                   return { id: uid, gross: p?.scores || [], ch: p ? chBasis(p, game.course_par, game.holes_meta?.length) : null, noShow: !!p?.no_show };
                 });
-                const prog = fourballProgress(game.holes_meta, members, myIds, oppIds, game.allowance_pct ?? 100, game.team_score_mode === "aggregate" ? "aggregate" : "best_ball");
+                const prog = fourballProgress(resultHoles(game), members, myIds, oppIds, game.allowance_pct ?? 100, game.team_score_mode === "aggregate" ? "aggregate" : "best_ball");
                 return prog.map((lead) => matchLeadLabel(lead));
               }
               if (game.game_type === "trifecta" && Array.isArray(game.foursomes)) {
@@ -4979,7 +4978,7 @@ function GameRoom({
                 // Same engine call as Results (scoring-views) and the Cup tally (competition.ts). Until 183.0 a
                 // second per-hole path existed and the card fell into it, disagreeing with Results from the 14th
                 // on (Architects, Jul 5 2026 — lib/trifecta-card-scoring.test.ts). One rule now.
-                const res = computeTrifecta(game.holes_meta, members, f.a, f.b, game.allowance_pct ?? 100, game.team_score_mode === "aggregate" ? "aggregate" : "best_ball", !!(f as any).swap);
+                const res = computeTrifecta(resultHoles(game), members, f.a, f.b, game.allowance_pct ?? 100, game.team_score_mode === "aggregate" ? "aggregate" : "best_ball", !!(f as any).swap);
                 const mine = res.contests.find((c) => c.kind === "single" && (c.aIds[0] === myKey || c.bIds[0] === myKey));
                 if (!mine) return undefined;
                 const iAmA = mine.aIds[0] === myKey;

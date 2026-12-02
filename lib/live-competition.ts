@@ -68,7 +68,7 @@ export function liveCupSessionScore(s: LiveCupSession): LiveCupSessionScore {
   const legs: LiveLeg[] = liveLegs(
     // 212.6: a scramble's settings must reach the engine — without them every Cup scramble was scored as USGA
     // with the standard percentages on the live page (agreed handicaps and custom percentages ignored).
-    { game_type: s.game.game_type, allowance_pct: s.game.allowance_pct, team_score_mode: s.game.team_score_mode, course_par: s.game.course_par, teams: (s.game as { teams?: unknown }).teams ?? null,
+    { game_type: s.game.game_type, status: (s.game as { status?: string | null }).status ?? null, allowance_pct: s.game.allowance_pct, team_score_mode: s.game.team_score_mode, course_par: s.game.course_par, teams: (s.game as { teams?: unknown }).teams ?? null,
       scramble_handicap: (s.game as { scramble_handicap?: string | null }).scramble_handicap, scramble_team_size: (s.game as { scramble_team_size?: number | null }).scramble_team_size,
       scramble_allowance: (s.game as { scramble_allowance?: unknown }).scramble_allowance,
       // 212.141: a Lowdown session's scores that count and rotation

@@ -55,8 +55,10 @@ export function scrambleTeeAssignments(game: G, players: Player[], groups: Scram
   // 212.141: a Lowdown's teams map to tee groups the same way (a team never splits; teams of 2 pair up into foursomes).
   // 212.142: a Ryder Cup Lowdown — 2 v 2 shares a foursome, 3 v 3 and 4 v 4 put each team in its own group
   // (lib/scramble-teams cupLowdownTeeGroups); a Cup scramble keeps one group per match
-  const lowdownCup = game.game_type === "lowdown" && Array.isArray(game.teams) && game.teams.length === 2;
-  if (lowdownCup) {
+  // (212.143's cold review: a Ryder Cup SCRAMBLE stays one group per match for now — its group card and Setup → Groups
+  // assume both teams on one card; splitting it is on the to-do list)
+  const cupTeams = game.game_type === "lowdown" && Array.isArray(game.teams) && game.teams.length === 2;
+  if (cupTeams) {
     const tee = cupLowdownTeeGroups(groups);
     return players.map((p) => {
       const gr = groups.find((x) => x.a.includes(pkey(p)) || x.b.includes(pkey(p)));

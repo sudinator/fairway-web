@@ -48,8 +48,7 @@ import {
   type BetPlayer,
   type BetSplit,
   markerOwnsMyRow,
-  mergeBackupRow,
-} from "@/lib/golf";
+  mergeBackupRow, resultHoles } from "@/lib/golf";
 import { pkey, chBasis, hasCourseHandicap, shapeOf, dotStrokes, fullStrokes, altShotSides, skinsTieOf, strokeSets } from "@/lib/game-shape";
 import { readAltShotSideScores } from "@/lib/alt-shot-scores";
 import { canonicalAltShotGross, type AltShotScoreRow } from "@/lib/alt-shot-side-scores";
@@ -184,7 +183,7 @@ export function SkinsView({ game, players, user, isCreator, mode, onChanged }: {
         const p = playerOf(uid);
         return { id: uid, gross: p?.scores || [], ch: p ? chBasis(p, game.course_par, game.holes_meta?.length) : null, noShow: !!p?.no_show };
       });
-      const result = computeTeamBestBallSkins(game.holes_meta, members, f.a, f.b, game.allowance_pct ?? 100, game.team_score_mode === "aggregate" ? "aggregate" : "best_ball", skinsTieOf(game));
+      const result = computeTeamBestBallSkins(resultHoles(game), members, f.a, f.b, game.allowance_pct ?? 100, game.team_score_mode === "aggregate" ? "aggregate" : "best_ball", skinsTieOf(game));
       return { f, result };
     });
     const carrying = cards.reduce((s, c) => s + c.result.carryAtEnd, 0);
@@ -261,7 +260,7 @@ export function SkinsView({ game, players, user, isCreator, mode, onChanged }: {
     const matchCards = game.pairings.map((pr, idx) => {
       const pa = skinPlayerOf(pr.a), pb = skinPlayerOf(pr.b);
       if (!pa || !pb) return null;
-      return { idx, pr, pa, pb, result: computeHeadToHeadSkins(game.holes_meta, pa, pb, game.allowance_pct ?? 100, skinsTieOf(game)) };
+      return { idx, pr, pa, pb, result: computeHeadToHeadSkins(resultHoles(game), pa, pb, game.allowance_pct ?? 100, skinsTieOf(game)) };
     }).filter(Boolean) as { idx: number; pr: { a: string; b: string }; pa: SkinPlayer; pb: SkinPlayer; result: ReturnType<typeof computeHeadToHeadSkins> }[];
     const totals: Record<string, number> = {};
     matchCards.forEach(({ result }) => Object.entries(result.skinsBySide).forEach(([id, n]) => { totals[id] = (totals[id] || 0) + n; }));
@@ -708,8 +707,7 @@ export function MatchView({
         const pa = reverseTeamDisplay ? rawB : rawA;
         const pb = reverseTeamDisplay ? rawA : rawB;
 
-        const st = matchStatus(
-          game.holes_meta,
+        const st = matchStatus(resultHoles(game),
           pa.scores || [],
           pb.scores || [],
           chBasis(pa, game.course_par, game.holes_meta?.length),
@@ -802,7 +800,7 @@ export function MatchView({
                     const sideOf = (p: typeof pa) => ({ name: p.display_name, gross: game.holes_meta.map((_, h) => p.scores?.[h] ?? null), strokes: game.holes_meta.map((x) => strokeSets(game, p, x.si, players).find((set) => set.key === "opponent")?.strokes ?? 0) });
                     const give = Math.round(aL) - Math.round(aR);
                     const stakes = `${give > 0 ? `${iAmIn ? "You get" : `${L.display_name} gets`} ${give}` : give < 0 ? `${R.display_name} gets ${-give}` : "Level"} · strokes off the difference`;
-                    return <HeadToHeadCard holes={game.holes_meta} a={sideOf(L)} b={sideOf(R)} basis="opponent" aIsViewer={iAmIn} stakes={stakes} host="greenLight" />;
+                    return <HeadToHeadCard holes={resultHoles(game)} a={sideOf(L)} b={sideOf(R)} basis="opponent" aIsViewer={iAmIn} stakes={stakes} host="greenLight" />;
                   })()}
                 </div>
               )}
@@ -1165,7 +1163,7 @@ export function FourballView({
       if (!f.a.length || !f.b.length) return;
       const ta = playerOf(f.a[0])?.team, tb = playerOf(f.b[0])?.team;
       if (!ta || !tb || ta === tb) return;
-      const r = computeTrifecta(game.holes_meta, members4(f), f.a, f.b, game.allowance_pct ?? 100, teamScoreMode, !!f.swap);
+      const r = computeTrifecta(resultHoles(game), members4(f), f.a, f.b, game.allowance_pct ?? 100, teamScoreMode, !!f.swap);
       r.contests.forEach((c) => {
         const aLive = c.aIds.some((id) => !playerOf(id)?.no_show);
         const bLive = c.bIds.some((id) => !playerOf(id)?.no_show);
@@ -1335,13 +1333,13 @@ export function FourballView({
         const alt = full ? altShotInputs(f) : null;
         const st = full
           ? (isAltShot
-            ? (alt ? altShotStatus(game.holes_meta, alt.a as never, alt.b as never) : null)
-            : fourballStatus(game.holes_meta, ms, f.a, f.b, game.allowance_pct ?? 100, game.team_score_mode === "aggregate" ? "aggregate" : "best_ball"))
+            ? (alt ? altShotStatus(resultHoles(game), alt.a as never, alt.b as never) : null)
+            : fourballStatus(resultHoles(game), ms, f.a, f.b, game.allowance_pct ?? 100, game.team_score_mode === "aggregate" ? "aggregate" : "best_ball"))
           : null;
         const myKey = players.find((p) => p.user_id === user.id)?.user_id ?? user.id;
         const mine = f.a.includes(myKey) || f.b.includes(myKey);
         const matchDecided = !!st && st.thru > 0 && (st.thru === game.holes_meta.length || Math.abs(st.lead) > game.holes_meta.length - st.thru);
-        const tri = isTrifecta && full ? computeTrifecta(game.holes_meta, ms, f.a, f.b, game.allowance_pct ?? 100, teamScoreMode, !!f.swap) : null;
+        const tri = isTrifecta && full ? computeTrifecta(resultHoles(game), ms, f.a, f.b, game.allowance_pct ?? 100, teamScoreMode, !!f.swap) : null;
         // Show the LIVE provisional match tally (who currently leads each contest) rather than
         // 0–0 until matches settle.
         const triTally = tri
@@ -1399,8 +1397,8 @@ export function FourballView({
               const key = `${f.id}-${isAltShot ? "as" : "fb"}`;
               const isOpen = openKey === key;
               const detail = isAltShot && alt
-                ? altShotHoleDetail(game.holes_meta, alt.a as never, alt.b as never)
-                : fourballHoleDetail(game.holes_meta, ms, f.a, f.b, game.allowance_pct ?? 100);
+                ? altShotHoleDetail(resultHoles(game), alt.a as never, alt.b as never)
+                : fourballHoleDetail(resultHoles(game), ms, f.a, f.b, game.allowance_pct ?? 100);
               return (
                 <div style={{ marginTop: 6 }}>
                   <TrifectaContestRow

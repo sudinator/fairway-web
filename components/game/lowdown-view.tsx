@@ -25,6 +25,9 @@ import type { Game, Player } from "@/lib/game-types";
 
 const toPar = (n: number) => (n === 0 ? "E" : n > 0 ? `+${n}` : String(n));
 const clip: React.CSSProperties = { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
+const wrap: React.CSSProperties = { whiteSpace: "normal", overflowWrap: "anywhere" };
+/** 212.143: a team's name where space is tight — "Sud +3" for 3–4 players, the full name for a pair or a nickname */
+const tight = (t: { name: string; short?: string; members: string[] }) => (t.members.length >= 3 && t.short ? t.short : t.name);
 const th: React.CSSProperties = { color: C.sage, fontSize: 11, fontWeight: 700, textAlign: "right", padding: "8px 0" };
 const td: React.CSSProperties = { borderTop: `1px solid ${C.borderGreen}`, padding: "8px 0", textAlign: "right", fontSize: 13, color: C.cream, fontVariantNumeric: "tabular-nums" };
 
@@ -64,7 +67,8 @@ export function LowdownView({ game, players, user, embedded = false }: { game: G
             {r.board.map((c) => (
               <tr key={c.key} data-lowdown-row={c.key} onClick={() => setOpen(c.key)} style={{ cursor: "pointer", background: mine?.key === c.key ? C.greenLight : undefined }}>
                 <td style={{ ...td, textAlign: "left", color: mine?.key === c.key ? C.cream : C.gold, fontFamily: "Georgia, serif", fontWeight: 800 }}>{c.pos}</td>
-                <td style={{ ...td, textAlign: "left", ...clip }}><b>{c.name}</b><span style={{ display: "block", color: C.sage, fontSize: 11, ...clip }}>{members(c)}</span></td>
+                {/* 212.143: the team is its players — the name wraps rather than "…"; a nicknamed team shows its players under it */}
+                <td style={{ ...td, textAlign: "left", ...wrap }}><b>{c.name}</b>{c.nick ? <span style={{ display: "block", color: C.sage, fontSize: 11, ...wrap }}>{members(c)}</span> : null}</td>
                 <td style={td}>{c.thru || "—"}</td>
                 <td style={{ ...td, fontWeight: 800 }}>{c.thru ? toPar(c.toPar) : "—"}</td>
               </tr>
@@ -111,14 +115,15 @@ function MatchRow({ m, cards, mineKey, members, onOpen }: { m: LowdownMatch; car
       {/* gold never on greenLight (DISPLAY_RULES 7): the match name in sage */}
       {m.name ? <div style={{ color: C.sage, fontSize: 11, fontWeight: 800, letterSpacing: 1 }}>{m.name.toUpperCase()}</div> : null}
       <div data-lowdown-match-open onClick={() => onOpen(left.key)} style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "baseline", cursor: "pointer", padding: "8px 0" }}>
-        <span style={{ color: C.cream, fontWeight: 800, fontSize: 14, flex: 1, minWidth: 0, ...clip }}>{left.name} v {right.name}</span>
+        {/* 212.143: two teams of 3–4 don't fit side by side — "Sud +3 v Patel +3", the full line-ups below */}
+        <span style={{ color: C.cream, fontWeight: 800, fontSize: 14, flex: 1, minWidth: 0, ...wrap }}>{tight(left)} v {tight(right)}</span>
         <span style={{ color: C.cream, fontWeight: 800, fontSize: 14, whiteSpace: "nowrap" }}>{state}{!m.status.decided && m.status.thru ? <span style={{ color: C.sage, fontWeight: 500, fontSize: 12 }}> thru {m.status.thru}</span> : null}</span>
       </div>
-      <div style={{ color: C.sage, fontSize: 11, ...clip }}>{members(left)} v {members(right)}</div>
+      <div style={{ color: C.sage, fontSize: 11, ...wrap }}>{(left as { nick?: boolean }).nick ? members(left) : left.name} v {(right as { nick?: boolean }).nick ? members(right) : right.name}</div>
       {/* 212.142: at 3 v 3 / 4 v 4 the teams play as separate groups, so one can be a hole or two ahead — the match
           counts the holes both have finished, and says where each team is */}
       {!m.status.decided && left.thru !== right.thru ? (
-        <div data-lowdown-match-thru style={{ color: C.sage, fontSize: 11, marginTop: 2, ...clip }}>{left.name} thru {left.thru} · {right.name} thru {right.thru}</div>
+        <div data-lowdown-match-thru style={{ color: C.sage, fontSize: 11, marginTop: 2, ...clip }}>{tight(left)} thru {left.thru} · {tight(right)} thru {right.thru}</div>
       ) : null}
     </div>
   );

@@ -114,7 +114,7 @@ const T = (id: string, a: string[], b: string[] = []) => ({ id, name: id.startsW
   eq([r3.mode, r3.standings.length, r3.matches.length, r3.board.map((x) => x.key)], ["stroke", 0, 0, ["t1:a", "t2:a", "t3:a"]], "three teams in match play: one leaderboard (212.142)");
   // legend names: a stored name is the team's own; "Team N" reads positionally
   const named = lowdownTeamsOf(G({ foursomes: [{ id: "x", name: "Team Hogan", a: ["a", "b"], b: [] }, { id: "y", name: "Team 7", a: ["c", "d"], b: [] }] }) as never);
-  eq(named.map((t) => t.name), ["Team Hogan", "Team 2"], "a legend name is kept; an older \"Team N\" is numbered in order");
+  eq(named.map((t) => t.name), ["Team 1", "Team 2"], "212.143: a legend name (212.142's default) and \"Team N\" are defaults — no players to hand, so Team N");
 }
 
 // 212.142: who counted — the credit line, net birdies among the counted, and the ★ (shared on a tie)
@@ -170,9 +170,9 @@ const T = (id: string, a: string[], b: string[] = []) => ({ id, name: id.startsW
   const game = G({ lowdown_count: 1, holes_meta: holes(2), foursomes: [T("t1", ["a", "b"]), T("t2", ["c", "d"])] });
   const o = lowdownOutcome(game, lowdownResults(game, ps as never));
   // teams are named "Team 1", "Team 2" in line-up order, as a scramble's (lib/scramble-teams)
-  eq([o.headline, o.place["t1:a"], o.teamOf.c, o.teamLine["t2:a"]], ["Team 1 won the Lowdown at E net (Best 1 of 2)", "1st of 2", "t2:a", "Team 2: 2nd of 2 — +2 net"], "stroke play in words");
+  eq([o.headline, o.place["t1:a"], o.teamOf.c, o.teamLine["t2:a"]], ["A/B won the Lowdown at E net (Best 1 of 2)", "1st of 2", "t2:a", "C/D: 2nd of 2 — +2 net"], "stroke play in words (212.143: teams named after their players)");
   const mg = G({ lowdown_count: 1, lowdown_mode: "match", holes_meta: holes(2), foursomes: [T("t1", ["a", "b"]), T("t2", ["c", "d"])] });
-  eq(lowdownOutcome(mg, lowdownResults(mg, ps as never)).headline, "Team 1 beat Team 2 2 UP", "one match in words");
+  eq(lowdownOutcome(mg, lowdownResults(mg, ps as never)).headline, "A/B beat C/D 2 UP", "one match in words");
 }
 
 // 212.141 cold review: a player marked OUT mid-round — the team counts the others on the holes left (it used to freeze)

@@ -2,7 +2,7 @@ import type { Game, Player } from "./game-types";
 import { scrambleMatchProgress } from "./scramble";
 import { colosseumMatches } from "./colosseum";
 import { lowdownCards, lowdownMatches } from "./lowdown";
-import { altShotProgress, computeTrifecta, fourballProgress, matchCloseoutStatus, matchProgress, type FourballMember } from "./golf";
+import { altShotProgress, computeTrifecta, fourballProgress, matchCloseoutStatus, matchProgress, type FourballMember, resultHoles } from "./golf";
 import { pkey, chBasis, altShotSides, scrambleTeamHandicapFor } from "./game-shape";
 import { readAltShotSideScores } from "./alt-shot-scores";
 import { canonicalAltShotGross, type AltShotScoreRow } from "./alt-shot-side-scores";
@@ -189,7 +189,7 @@ export function scoreCompetitionGame(game: Game, players: Player[], altShotScore
       const pa = playerOf(pr.a), pb = playerOf(pr.b);
       const ta = teamOf(pr.a), tb = teamOf(pr.b);
       if (!pa || !pb || !ta || !tb || ta === tb) continue;
-      const st = matchCloseoutStatus(matchProgress(game.holes_meta, pa.scores || [], pb.scores || [], chBasis(pa, game.course_par, holesCount), chBasis(pb, game.course_par, holesCount), game.allowance_pct ?? 100), holesCount);
+      const st = matchCloseoutStatus(matchProgress(resultHoles(game), pa.scores || [], pb.scores || [], chBasis(pa, game.course_par, holesCount), chBasis(pb, game.course_par, holesCount), game.allowance_pct ?? 100), holesCount);
       const started = st.thru > 0;
       const decided = st.decided;
       const reversed = ta === "B" && tb === "A";
@@ -250,7 +250,7 @@ export function scoreCompetitionGame(game: Game, players: Player[], altShotScore
       // team scores, and the scramble engine's running lead through the shared closeout, as every other session.
       const aH = scrambleTeamHandicapFor(game as never, players as never, f.a[0]) ?? 0;
       const bH = scrambleTeamHandicapFor(game as never, players as never, f.b[0]) ?? 0;
-      st = matchCloseoutStatus(scrambleMatchProgress((game.holes_meta || []) as never,
+      st = matchCloseoutStatus(scrambleMatchProgress(resultHoles(game) as never,   // 212.143: closed once ended
         { scores: canonicalAltShotGross(altShotScores, f.id, "a", holesCount, null), handicap: aH },
         { scores: canonicalAltShotGross(altShotScores, f.id, "b", holesCount, null), handicap: bH }), holesCount);
     } else if (game.game_type === "alt_shot") {
@@ -262,7 +262,7 @@ export function scoreCompetitionGame(game: Game, players: Player[], altShotScore
       const bLegacy = readAltShotSideScores(bRows[0]!.scores, bRows[1]!.scores, holesCount);
       const aGross = canonicalAltShotGross(altShotScores, f.id, "a", holesCount, aLegacy.gross);
       const bGross = canonicalAltShotGross(altShotScores, f.id, "b", holesCount, bLegacy.gross);
-      st = matchCloseoutStatus(altShotProgress(game.holes_meta, { ids: f.a, chs: [sides.aCh, 0], gross: aGross } as never, { ids: f.b, chs: [sides.bCh, 0], gross: bGross } as never), holesCount);
+      st = matchCloseoutStatus(altShotProgress(resultHoles(game), { ids: f.a, chs: [sides.aCh, 0], gross: aGross } as never, { ids: f.b, chs: [sides.bCh, 0], gross: bGross } as never), holesCount);
     } else {
       const members: FourballMember[] = [...f.a, ...f.b].map((id) => {
         const p = playerOf(id);
@@ -270,7 +270,7 @@ export function scoreCompetitionGame(game: Game, players: Player[], altShotScore
       });
       if (game.game_type === "trifecta") {
         if (f.a.length !== 2 || f.b.length !== 2) continue;
-        const tri = computeTrifecta(game.holes_meta, members, f.a, f.b, game.allowance_pct ?? 100, "best_ball", !!f.swap);
+        const tri = computeTrifecta(resultHoles(game), members, f.a, f.b, game.allowance_pct ?? 100, "best_ball", !!f.swap);
         for (let contestIndex = 0; contestIndex < tri.contests.length; contestIndex++) {
           const contest = tri.contests[contestIndex];
           let runningLead = 0;
@@ -300,7 +300,7 @@ export function scoreCompetitionGame(game: Game, players: Player[], altShotScore
         }
         continue;
       }
-      st = matchCloseoutStatus(fourballProgress(game.holes_meta, members, f.a, f.b, game.allowance_pct ?? 100, game.team_score_mode === "aggregate" ? "aggregate" : "best_ball"), holesCount);
+      st = matchCloseoutStatus(fourballProgress(resultHoles(game), members, f.a, f.b, game.allowance_pct ?? 100, game.team_score_mode === "aggregate" ? "aggregate" : "best_ball"), holesCount);
     }
     const started = st.thru > 0;
     const decided = st.decided;

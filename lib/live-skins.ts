@@ -9,7 +9,7 @@
  * shapeOf). So an EMPTY live list means "no foursomes".
  */
 import { skinsTotals, membersOf } from "./game-results";
-import { computeTeamBestBallSkins } from "./golf";
+import { computeTeamBestBallSkins, resultHoles } from "./golf";
 import { shapeOf, skinsTieOf } from "./game-shape";
 import type { Game, Player } from "./game-types";
 
@@ -48,7 +48,7 @@ export function liveSkins(game: LiveSkinsGame, players: LiveSkinsPlayer[], pairi
     byPlayer = {};
     for (const f of g.foursomes || []) {
       if (!f.a.length || !f.b.length) continue;
-      const r = computeTeamBestBallSkins(g.holes_meta as never, membersOf(g, ps, f), f.a, f.b, g.allowance_pct ?? 100, g.team_score_mode === "aggregate" ? "aggregate" : "best_ball", skinsTieOf(g));
+      const r = computeTeamBestBallSkins(resultHoles(g as never) as never, membersOf(g, ps, f), f.a, f.b, g.allowance_pct ?? 100, g.team_score_mode === "aggregate" ? "aggregate" : "best_ball", skinsTieOf(g));
       f.a.forEach((k) => { byPlayer[k] = (byPlayer[k] || 0) + (r.skinsBySide.a || 0); });
       f.b.forEach((k) => { byPlayer[k] = (byPlayer[k] || 0) + (r.skinsBySide.b || 0); });
     }

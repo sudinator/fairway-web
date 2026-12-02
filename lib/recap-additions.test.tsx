@@ -27,7 +27,7 @@ ok(!!h.frontBackNet && Math.abs(h.frontBackNet.front + h.frontBackNet.back - (h.
 let t = renderScreen(<RecapBody game={game} recap={r} mode="share" contests={contests} netBirdiesTop={3} />);
 const share = t.el.textContent || "";
 ok(share.includes("Field avg (net)") && /out [0-9.]+ \((E|[+−][0-9.]+)\) · in [0-9.]+ \((E|[+−][0-9.]+)\)/.test(share), `share: "Field avg (net) 70.8 (−1.3) · out 35.3 (−0.8) · in 35.5 (−0.5)" (got "${share.match(/Field avg[^T]*/)?.[0]}")`);
-ok((t.el.querySelector("[data-recap-field]") as HTMLElement)?.style.whiteSpace === "nowrap" && (t.el.querySelector("[data-recap-field]") as HTMLElement)?.style.textOverflow !== "ellipsis", "share: the field line stays on one line, never an ellipsis (212.74)");
+ok((t.el.querySelector("[data-recap-field]") as HTMLElement)?.style.whiteSpace !== "nowrap" && (t.el.querySelector("[data-recap-field]") as HTMLElement)?.style.textOverflow !== "ellipsis", "share: the field line wraps on a small phone rather than running off it, never an ellipsis (212.143; was one line, 212.74)");
 ok(/Toughest hole \d+ \(par \d, avg [0-9.]+, [+−]?[0-9.]+; (nobody made par|\d+ made par or better)/.test(share), "share: the toughest hole says who made par or better");
 ok(!!t.el.querySelector("[data-recap-segments]") && !t.el.querySelector("[data-recap-segments-box]"), "share: segments as a line; no box");
 ok(share.includes("Closest to the pin #12") && share.includes("Long drive #16"), "share: the side contests line");

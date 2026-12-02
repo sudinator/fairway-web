@@ -11,7 +11,7 @@
 //
 // A scramble score belongs to the team: it is never an individual round (no handicap posting, no personal stats —
 // lib/round-rules countsForIndividualStats).
-import { allocateStrokes } from "./golf";
+import { allocateStrokes, holeOutcome, closedMask } from "./golf";
 import { holeScore } from "./round-rules";
 
 export type ScrambleTeamSize = 2 | 3 | 4;
@@ -90,10 +90,13 @@ export type ScrambleMatch = { lead: number; thru: number; holesLeft: number; dec
 export function scrambleMatch(holesMeta: Hole[], a: { scores: unknown[]; handicap: number }, b: { scores: unknown[]; handicap: number }): ScrambleMatch {
   const ca = scrambleCard(holesMeta, a.scores, a.handicap), cb = scrambleCard(holesMeta, b.scores, b.handicap);
   let lead = 0, thru = 0;
+  const closed = closedMask(holesMeta as { closed?: boolean }[], [a.scores as (number | null)[]], [b.scores as (number | null)[]]);
   for (let i = 0; i < holesMeta.length; i++) {
     const x = ca.holes[i].net, y = cb.holes[i].net;
-    if (x == null || y == null) break;          // holes are played in order; stop at the first one not both scored
-    thru++; if (x < y) lead++; else if (y < x) lead--;
+    // 212.143: once the game has ended a missing team score loses the hole (lib/golf holeOutcome)
+    const r = holeOutcome(x, y, closed[i]);
+    if (r == null) break;          // holes are played in order; stop at the first one not both scored
+    thru++; lead += r;
     if (Math.abs(lead) > holesMeta.length - thru) break;
   }
   const holesLeft = holesMeta.length - thru;
@@ -134,10 +137,11 @@ export function customAllowanceFor(allowance: unknown, n: number): number[] | nu
 export function scrambleMatchProgress(holesMeta: Hole[], a: { scores: unknown[]; handicap: number }, b: { scores: unknown[]; handicap: number }): (number | null)[] {
   const ca = scrambleCard(holesMeta, a.scores, a.handicap), cb = scrambleCard(holesMeta, b.scores, b.handicap);
   let lead = 0;
-  return holesMeta.map((_, i) => {
-    const x = ca.holes[i].net, y = cb.holes[i].net;
-    if (x == null || y == null) return null;
-    if (x < y) lead++; else if (y < x) lead--;
+  const closed = closedMask(holesMeta as { closed?: boolean }[], [a.scores as (number | null)[]], [b.scores as (number | null)[]]);
+  return holesMeta.map((h, i) => {
+    const r = holeOutcome(ca.holes[i].net, cb.holes[i].net, closed[i]);   // 212.143
+    if (r == null) return null;
+    lead += r;
     return lead;
   });
 }

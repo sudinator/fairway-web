@@ -9,6 +9,7 @@ import { LowdownSettings, lowdownAllowanceNote } from "@/components/game/lowdown
 import { ScrambleTeamsBuilder } from "@/components/game/scramble-teams-builder";
 import { RecapBody } from "@/components/game/recap-body";
 import { buildRecap } from "@/lib/game-recap";
+import { recapEmailHtml } from "@/lib/recap-email";
 import type { Game, Player } from "@/lib/game-types";
 
 const holes = Array.from({ length: 18 }, (_, i) => ({ n: i + 1, par: 4, si: i + 1 }));
@@ -35,7 +36,7 @@ async function main() {
   ok((el.textContent || "").includes("LOWDOWN · ALL 2 COUNT · NET"), `the eyebrow names the format (${(el.textContent || "").slice(0, 60)})`);
   // hole 1: Team 1 — Amit sits out (rotation, line-up order) so his birdie doesn't count: Raj 4 + Dev 4 = E; Team 2: 5 + 4 = +1
   const rows = Array.from(el.querySelectorAll("[data-lowdown-row]"));
-  ok((rows[0]?.textContent || "").includes("Team 1") && (rows[0]?.textContent || "").includes("E"), `Team 1 leads at E (${rows[0]?.textContent})`);
+  ok((rows[0]?.textContent || "").includes("Sud/Mehta/Kapoor") && (rows[0]?.textContent || "").includes("E"), `Sud/Mehta/Kapoor (Team 1, named after its players — 212.143) leads at E (${rows[0]?.textContent})`);
   ok((rows[1]?.textContent || "").includes("+1"), `Team 2 at +1 (${rows[1]?.textContent})`);
   ok(el.querySelector("[data-lowdown-board]")?.getAttribute("style")?.includes("table-layout: fixed") === true, "the board is a fixed-layout table (fits the phone)");
   // tap Team 1 → its card: hole 1 shows Amit "out", Raj and Dev counted
@@ -80,6 +81,9 @@ async function main() {
     const share = renderScreen(<RecapBody game={ended} recap={rc} mode="share" />);
     await tick();
     ok(!!share.el.querySelector("[data-recap-lowdown-star]") && !share.el.querySelector("[data-recap-credit]"), "the share image keeps only the ★ line");
+    // 212.143: the share image's ★ line names a team of 3+ short ("Sud +2"); the recap email carries the ★ line too
+    ok(/★ .+ carried Sud \+2/.test(share.el.querySelector("[data-recap-lowdown-star]")?.textContent || ""), `★ line: the team short (${share.el.querySelector("[data-recap-lowdown-star]")?.textContent})`);
+    ok(recapEmailHtml(rc).includes("carried Sud/Mehta/Kapoor"), "the recap email carries the ★ line");
     const all = buildRecap(game({ status: "ended", lowdown_count: 2, lowdown_rotation: false, foursomes: [{ id: "t2", name: "Team 2", a: ["u-d", "u-e"], b: [] }] }), players, []);
     ok((all.sections.lowdown?.credits ?? []).length === 0, "all 2 count: nothing to credit, no ★ for everyone");
   }
@@ -118,7 +122,7 @@ async function main() {
   // ── the recap ──
   const ended = game({ status: "ended" });
   const recap = buildRecap(ended, players, []);
-  ok(recap.headline === "Team 1 won the Lowdown at E net (All 2 count)", `the recap headline (got ${recap.headline})`);
+  ok(recap.headline === "Sud/Mehta/Kapoor won the Lowdown at E net (All 2 count)", `the recap headline (got ${recap.headline})`);
   const rb = renderScreen(<RecapBody recap={recap} game={ended} mode="app" />);
   await tick();
   ok(!!rb.el.querySelector("[data-recap-lowdown]") && rb.el.querySelectorAll("[data-recap-lowdown-row]").length === 2, "the recap shows the Lowdown's leaderboard");

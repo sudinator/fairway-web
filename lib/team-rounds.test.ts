@@ -29,7 +29,7 @@ const teams = teamRoundsFrom([
 ], "me");
 ok(teams.length === 3, `three team rounds — a 5-hole team and a game still in play don't count (got ${teams.map((t) => t.gameId)})`);
 const f = teams.find((t) => t.gameId === "g1")!, m = teams.find((t) => t.gameId === "g2")!, a = teams.find((t) => t.gameId === "g3")!;
-ok(f.team === "Team 1" && f.result === "1st of 2" && f.holes === 18, `leaderboard scramble: Team 1, 1st of 2 (got ${f.team}, ${f.result})`);
+ok(f.team === "ME/X" && f.result === "1st of 2" && f.holes === 18, `leaderboard scramble: ME/X (named after its players, 212.143), 1st of 2 (got ${f.team}, ${f.result})`);
 ok(m.team === "Reds" && (m.result || "").startsWith("Reds won"), `Cup scramble: Reds, the match line (got ${m.team}, ${m.result})`);
 ok(a.team === "with Raj" && a.holes === 10 && a.format === "alt_shot", `older alternate shot: the card on the player's row, partner named (got ${a.team}, ${a.holes})`);
 
