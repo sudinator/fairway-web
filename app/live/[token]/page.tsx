@@ -23,7 +23,7 @@ import { canonicalAltShotGross } from "@/lib/alt-shot-side-scores";
 import { scrambleLeaderboard, scrambleMatch } from "@/lib/scramble";
 import { colosseumStandings } from "@/lib/colosseum";
 import { liveScrambleTeamHandicap } from "@/lib/live-scramble";
-import { cupSideNames } from "@/lib/scramble-teams";
+import { cupSideNames, scrambleTeamName } from "@/lib/scramble-teams";
 import { scrambleMethodOf } from "@/lib/game-shape";
 import type { TrifectaRowSide } from "@/lib/golf";
 
@@ -786,6 +786,12 @@ function LiveColosseum({ data }: { data: LiveData }) {
   return (
     <>
       <SectionTitle>{`Colosseum${game.teams && game.teams.length === 2 ? " · side v side" : ""} · ${st.rows.length} players · ${decided} of ${st.matchCount} matches decided`}</SectionTitle>
+      {/* 212.142: once the game is over, the top of the table is named — "Champion of the Colosseum" */}
+      {game.status === "ended" && st.rows[0]?.played ? (
+        <div data-live-colosseum-champion style={{ color: C.cream, fontSize: 14, fontWeight: 800, margin: "4px 0 8px" }}>
+          {(() => { const lead = st.rows.filter((r) => r.rank === st.rows[0].rank); return lead.length > 1 ? `${lead.map((r) => r.name).join(" and ")} share the Colosseum crown` : `${lead[0].name} is Champion of the Colosseum`; })()}
+        </div>
+      ) : null}
       <div style={{ background: C.card, borderRadius: 14, color: C.ink, padding: "8px 12px" }} data-live-colosseum>
         <table style={{ width: "100%", borderCollapse: "collapse" }}>
           <thead><tr><th style={{ ...th, textAlign: "left" }}>Pos</th><th style={{ ...th, textAlign: "left" }}>Player</th><th style={th}>W</th><th style={th}>L</th><th style={th}>H</th><th style={th}>Pts</th><th style={th}>Holes</th></tr></thead>
@@ -880,7 +886,7 @@ function liveScrambleTeams(data: LiveData) {
     // 212.3: the shared live rule (lib/live-scramble) — the Cup live page uses the same one
     const handicap = liveScrambleTeamHandicap(game as never, ids.map((id) => byId[id]?.ch ?? 0), f[side === "a" ? "a_hcp" : "b_hcp"]);
     const cup = cupSideNames(game as never);   // 212.5: a Ryder Cup scramble's sides are the Cup's teams
-    return [{ key: `${f.id}:${side}`, groupId: f.id, side, name: cup ? cup[side === "a" ? 0 : 1] : `Team ${n}`, members: ids.map((id) => byId[id]?.display_name ?? "?"), handicap,
+    return [{ key: `${f.id}:${side}`, groupId: f.id, side, name: scrambleTeamName(f as never, side, n, cup), members: ids.map((id) => byId[id]?.display_name ?? "?"), handicap,
       scores: canonicalAltShotGross((data.alt_shot_scores || []) as never, f.id, side, meta.length, null) }];
   }));
 }

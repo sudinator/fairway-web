@@ -7,7 +7,37 @@
 // exactly as they do for alternate shot.
 
 // 211.8: a_hcp / b_hcp — a team handicap the organizer entered (null / absent = calculated from its players).
-export type ScrambleGroup = { id: string; name: string; a: string[]; b: string[]; a_hcp?: number | null; b_hcp?: number | null; tee?: number | null };
+// 212.142: a_name / b_name — a team v team game's two team names (a one-leaderboard team's name is `name`).
+export type ScrambleGroup = { id: string; name: string; a: string[]; b: string[]; a_hcp?: number | null; b_hcp?: number | null; tee?: number | null; a_name?: string | null; b_name?: string | null };
+
+/** 212.142 (owner, Dec 2: "call the team names after the greatest players of all time … with the ability to rename"):
+ *  fifty men's and women's greats, surnames only, in a fixed order. No two teams in a game share one. */
+export const GOLF_LEGENDS = [
+  "Hogan", "Nicklaus", "Palmer", "Snead", "Jones", "Hagen", "Sarazen", "Nelson", "Vardon", "Watson",
+  "Trevino", "Ballesteros", "Faldo", "Woods", "Mickelson", "Els", "Norman", "Casper", "Floyd", "Miller",
+  "Irwin", "Stewart", "Langer", "Woosnam", "Olazabal", "McIlroy", "Spieth", "Scheffler", "Rahm", "Couples",
+  "Singh", "Price", "Thomson", "Locke", "Morris", "Zaharias", "Wright", "Rawls", "Berg", "Whitworth",
+  "Suggs", "Lopez", "Sorenstam", "Webb", "Pak", "Ochoa", "Inkster", "Davies", "Ko", "Korda",
+] as const;
+
+/** `n` legend team names ("Team Hogan"), none already in `taken`; `seed` turns the list so games don't all start at
+ *  Hogan (the same seed — the same players — gives the same names, so a re-suggested draft keeps them). */
+export function legendTeamNames(n: number, taken: Iterable<string> = [], seed = 0): string[] {
+  const used = new Set(Array.from(taken, (x) => x.trim().toLowerCase()));
+  const L = GOLF_LEGENDS.length, start = ((seed % L) + L) % L;
+  const out: string[] = [];
+  for (let i = 0; i < L && out.length < n; i++) {
+    const name = `Team ${GOLF_LEGENDS[(start + i) % L]}`;
+    if (!used.has(name.toLowerCase())) { out.push(name); used.add(name.toLowerCase()); }
+  }
+  for (let k = out.length; k < n; k++) out.push(`Team ${k + 1}`);   // more than fifty teams: never in practice
+  return out;
+}
+/** A stable seed from the players (so the names follow the field, not the clock). */
+export const legendSeed = (keys: string[]) => [...keys].sort().join("|").split("").reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+
+/** A stored team name, or null when it is the positional default ("Team 3", "Match 1") — older games keep "Team N". */
+const storedName = (x: string | null | undefined) => { const t = (x ?? "").trim(); return t && !/^(Team|Match) \d+$/.test(t) ? t : null; };
 export type TeamPlayer = { key: string; ch: number | null };
 
 /** Team sizes as even as possible within 2–4 (e.g. 10 players in teams of 4 → 4, 3, 3). null = can't (fewer than 2).
@@ -39,9 +69,24 @@ export function balanceScrambleTeams(players: TeamPlayer[], size: 1 | 2 | 3 | 4,
     t += dir;
     if (t < 0 || t >= teams.length) { dir = -dir; t += dir; }
   }
-  if (mode === "field") return teams.map((a, i) => ({ id: `team-${i + 1}`, name: `Team ${i + 1}`, a, b: [] }));
+  // 212.142: each team gets a legend's name (renameable on the Teams step)
+  const names = legendTeamNames(teams.length, [], legendSeed(players.map((p) => p.key)));
+  if (mode === "field") {
+    const out: ScrambleGroup[] = teams.map((a, i) => ({ id: `team-${i + 1}`, name: names[i], a, b: [] }));
+    // 212.142 (item 9): pairs share foursomes — balanced, the strongest pair (lowest combined course handicap) with
+    // the weakest, the next with the next; an odd pair plays as a twosome. Teams of 3–4 play alone (no tee set: the
+    // tee-group rules give them a group each). Saved as each pair's tee group, which the organizer can still move.
+    const chOf = new Map(players.map((p) => [p.key, p.ch ?? 99]));
+    const pairs = out.filter((g) => g.a.length === 2).map((g) => ({ g, sum: g.a.reduce((t, k) => t + (chOf.get(k) ?? 99), 0) }))
+      .sort((x, y) => x.sum - y.sum || x.g.id.localeCompare(y.g.id));
+    if (size === 2 || pairs.length >= 2) {
+      let lo = 0, hi = pairs.length - 1, tee = 1;
+      while (lo <= hi) { pairs[lo].g.tee = tee; if (hi !== lo) pairs[hi].g.tee = tee; tee++; lo++; hi--; }
+    }
+    return out;
+  }
   const out: ScrambleGroup[] = [];
-  for (let i = 0; i < teams.length; i += 2) out.push({ id: `match-${i / 2 + 1}`, name: `Match ${i / 2 + 1}`, a: teams[i], b: teams[i + 1] ?? [] });
+  for (let i = 0; i < teams.length; i += 2) out.push(versusNamed({ id: `match-${i / 2 + 1}`, name: `Match ${i / 2 + 1}`, a: teams[i], b: teams[i + 1] ?? [] }, names[i], teams[i + 1] ? names[i + 1] : null));
   return out;
 }
 
@@ -55,9 +100,28 @@ export function scrambleTeamsOf(groups: ScrambleGroup[] | null | undefined, side
     n++;
     const h = g[side === "a" ? "a_hcp" : "b_hcp"];
     // 212.5: a Ryder Cup scramble's sides are the Cup's teams ("Reds", "Blues") — each group is one match
-    out.push({ groupId: g.id, side, name: sideNames ? sideNames[side === "a" ? 0 : 1] : `Team ${n}`, members, hcp: typeof h === "number" && Number.isFinite(h) ? h : null });
+    out.push({ groupId: g.id, side, name: scrambleTeamName(g, side, n, sideNames), members, hcp: typeof h === "number" && Number.isFinite(h) ? h : null });
   }
   return out;
+}
+
+/** 212.142: a team v team match's two names — kept as a_name / b_name and in the match's own name ("Team Hogan v
+ *  Team Nicklaus"), which every feed already carries (the live page reads the names from it — no migration). */
+export function versusNamed(g: ScrambleGroup, aName: string | null, bName: string | null): ScrambleGroup {
+  return { ...g, a_name: aName, b_name: bName, name: aName && bName ? `${aName} v ${bName}` : g.name };
+}
+const fromVersusName = (name: string | null | undefined, side: "a" | "b") => {
+  const parts = (name ?? "").split(" v ");
+  return parts.length === 2 ? storedName(parts[side === "a" ? 0 : 1]) : null;
+};
+
+/** 212.142: one team's name — the Cup's side; else the stored name (a legend, or the organizer's own); else "Team N"
+ *  (every game saved before 212.142). A one-leaderboard team's name is the group's `name`; a team v team side's is
+ *  a_name / b_name. */
+export function scrambleTeamName(g: Pick<ScrambleGroup, "name" | "a" | "b" | "a_name" | "b_name">, side: "a" | "b", n: number, sideNames?: [string, string] | null): string {
+  if (sideNames) return sideNames[side === "a" ? 0 : 1];
+  const own = side === "a" && !(g.b || []).length ? storedName(g.name) : (storedName(side === "a" ? g.a_name : g.b_name) ?? fromVersusName(g.name, side));
+  return own ?? `Team ${n}`;
 }
 
 /** Setup is complete: every player on exactly one team of 2–4 (or 1 in a "teammates outside the app" game, where
@@ -78,6 +142,9 @@ export function scrambleSetupProblem(groups: ScrambleGroup[] | null | undefined,
   const missing = playerKeys.filter((k) => !placed.includes(k)).length;
   if (missing) return `${missing} player${missing === 1 ? " isn't" : "s aren't"} on a team yet.`;
   if (mode === "field" && gs.some((g) => !g.a.length && !g.b.length)) return "A team has no players — add players to it or remove it.";
+  // 212.142 (cold review): one leaderboard keeps one team per group — a match-shaped line-up left over from team v team
+  // would hide its second team
+  if (mode === "field" && !solo && gs.some((g) => g.b.length)) return "These teams were made for team v team — balance them again for one leaderboard.";
   // 212.3 (checked before the general size rule, so a Cup reads it by match and side): a Ryder Cup scramble — every team in every match has exactly the session's number of players
   if (opts.exact) for (const g of gs) for (const side of ["a", "b"] as const) {
     if (g[side].length !== opts.exact) return `${g.name}: ${opts.sideNames?.[side === "a" ? 0 : 1] ?? (side === "a" ? "Team A" : "Team B")} have ${g[side].length} of ${opts.exact} players.`;
@@ -146,5 +213,21 @@ export function scrambleTeeGroups(groups: ScrambleGroup[] | null | undefined, mo
   // 3. number the groups 1..n in the order their first team appears
   const num = new Map<string, number>();
   for (const g of gs) { const k = label.get(g.id)!; if (!num.has(k)) num.set(k, num.size + 1); out.set(g.id, num.get(k)!); }
+  return out;
+}
+
+/** 212.142 (owner: "the groups still remain, it is typically a max of 4 people playing a hole at a time"): a Ryder Cup
+ *  Lowdown's tee groups. A match of 2 v 2 shares one foursome; at 3 v 3 or 4 v 4 each team plays as its own group and
+ *  the match is scored across the two cards. Returns "<match id>:a" / "<match id>:b" → group number 1..n, in match order. */
+export function cupLowdownTeeGroups(matches: ScrambleGroup[] | null | undefined): Map<string, number> {
+  const out = new Map<string, number>();
+  let n = 0;
+  for (const m of matches || []) {
+    const a = m.a?.length ?? 0, b = m.b?.length ?? 0;
+    if (!a && !b) continue;
+    if (a + b <= SCRAMBLE_GROUP_MAX) { n++; if (a) out.set(`${m.id}:a`, n); if (b) out.set(`${m.id}:b`, n); continue; }
+    if (a) out.set(`${m.id}:a`, ++n);
+    if (b) out.set(`${m.id}:b`, ++n);
+  }
   return out;
 }

@@ -22,6 +22,8 @@ export function ScrambleSettings({ game, locked, onSave }: { game: Game; locked:
   const hcp = scrambleMethodOf(game) as ScrambleMethod;
   const drives = game.scramble_min_drives ?? null;
   const hasTeams = Array.isArray(game.foursomes) && game.foursomes.length > 0;
+  const cup = Array.isArray(game.teams) && game.teams.length === 2;
+  const teamCount = (Array.isArray(game.foursomes) ? game.foursomes as { a?: string[]; b?: string[] }[] : []).reduce((n, g) => n + ((g.a?.length ?? 0) ? 1 : 0) + ((g.b?.length ?? 0) ? 1 : 0), 0);
   const save = async (patch: ScramblePatch, clears: boolean) => {
     if (locked || busy) return;
     if (clears && hasTeams && typeof window !== "undefined" && !(await askConfirm("This clears the teams — you'll make them again in Setup → Teams. Continue?"))) return;
@@ -37,11 +39,15 @@ export function ScrambleSettings({ game, locked, onSave }: { game: Game; locked:
         <button disabled={locked || busy} onClick={() => captains && save({ scramble_team_size: null }, true)} style={{ ...btn(!captains), flex: 1, fontSize: 13 }}>Every player</button>
         <button disabled={locked || busy} onClick={() => !captains && save({ scramble_team_size: 1, scramble_handicap: "agreed" }, true)} style={{ ...btn(captains), flex: 1, fontSize: 13 }}>Captains only</button>
       </div>
+      {/* 212.142: team v team is for exactly two teams (owner: "otherwise it would always be one leaderboard") */}
+      {cup ? null : (<>
       <div style={label}>HOW TEAMS COMPETE</div>
       <div style={{ display: "flex", gap: 8, marginTop: 6 }}>
         <button disabled={locked || busy} onClick={() => mode !== "field" && save({ scramble_mode: "field" }, true)} style={{ ...btn(mode === "field"), flex: 1, fontSize: 13 }}>One leaderboard</button>
-        <button disabled={locked || busy} onClick={() => mode !== "match" && save({ scramble_mode: "match" }, true)} style={{ ...btn(mode === "match"), flex: 1, fontSize: 13 }}>Team v team</button>
+        <button disabled={locked || busy || (mode !== "match" && teamCount !== 2)} title={mode !== "match" && teamCount !== 2 ? "Team v team needs exactly two teams" : undefined} onClick={() => mode !== "match" && save({ scramble_mode: "match" }, true)} style={{ ...btn(mode === "match"), flex: 1, fontSize: 13, opacity: mode !== "match" && teamCount !== 2 ? 0.45 : 1 }}>Team v team</button>
       </div>
+      {mode !== "match" && teamCount !== 2 ? <div style={{ color: C.sage, fontSize: 11, marginTop: 4 }}>Team v team needs exactly two teams{teamCount ? ` (this game has ${teamCount})` : ""}.</div> : null}
+      </>)}
       <div style={label}>HANDICAPS</div>
       <div style={{ display: "flex", gap: 8, marginTop: 6, flexWrap: "wrap" }}>
         {OFFERED_METHODS.map((m) => <button key={m} disabled={locked || busy || (m === "usga" && captains)} onClick={() => hcp !== m && save({ scramble_handicap: m }, false)} style={{ ...btn(hcp === m), flex: 1, minWidth: 100, fontSize: 13, opacity: m === "usga" && captains ? 0.5 : 1 }}>{SCRAMBLE_METHOD_LABEL[m]}</button>)}

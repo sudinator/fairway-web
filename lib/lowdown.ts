@@ -40,8 +40,12 @@ export type LowdownPlayer = ShapePlayer & { display_name?: string | null; scores
 
 /** Two Cup sides: a Ryder Cup Lowdown session (each group is one match, side A's team v side B's). */
 export const isCupLowdown = (game: { game_type: string; teams?: unknown }) => game.game_type === "lowdown" && Array.isArray(game.teams) && (game.teams as unknown[]).length === 2;
-export const lowdownModeOf = (game: { lowdown_mode?: string | null; teams?: unknown; game_type?: string }): LowdownMode =>
-  isCupLowdown({ game_type: "lowdown", teams: game.teams }) || game.lowdown_mode === "match" ? "match" : "stroke";
+// 212.142 (owner: "team v team only really applies to the Ryder Cup … otherwise it would always be one leaderboard"):
+// team v team is a Ryder Cup session, or a club game of EXACTLY two teams that chose it. The round robin (three or more
+// teams in match play) is no longer offered; an older game saved that way reads as one leaderboard.
+export const lowdownModeOf = (game: { lowdown_mode?: string | null; teams?: unknown; game_type?: string; foursomes?: unknown }): LowdownMode =>
+  isCupLowdown({ game_type: "lowdown", teams: game.teams }) ? "match"
+    : game.lowdown_mode === "match" && (!Array.isArray(game.foursomes) || lowdownTeamsOf(game as never).length === 2) ? "match" : "stroke";
 /** How many scores count on a hole — 1 to 4; absent = 2 (the "Best 2" the owner's examples use). */
 export const lowdownCountOf = (game: { lowdown_count?: number | null }) => {
   const n = Number(game.lowdown_count);
@@ -223,6 +227,35 @@ export function lowdownMatches(game: LowdownGame, cards: LowdownTeamCard[]): Low
   return out;
 }
 
+/** 212.142 (owner: "who carried the team is often obvious but stated in a positive way can be a nice way to recognize
+ *  the contributor"): each member's credit — the holes their net counted for the team, of the completed holes they
+ *  played (the rotation's sit-outs aren't held against them), and the net birdies (or better) among the counted ones.
+ *  ★ "carried the team" goes to the most holes counted; a tie shares it. Positive framing only — nobody's "worst". */
+export type LowdownCredit = { key: string; counted: number; played: number; netBirdies: number; star: boolean };
+export function lowdownCredits(card: LowdownTeamCard, holesMeta: { par: number }[]): LowdownCredit[] {
+  const rows = card.members.map((k) => {
+    let counted = 0, played = 0, netBirdies = 0;
+    card.holes.forEach((h, i) => {
+      if (!h.complete || !h.playing.includes(k)) return;
+      played++;
+      if (h.counted.includes(k)) {
+        counted++;
+        const n = h.nets[k];
+        if (n != null && n < (holesMeta[i]?.par ?? 0)) netBirdies++;
+      }
+    });
+    return { key: k, counted, played, netBirdies, star: false };
+  });
+  const top = Math.max(0, ...rows.map((r) => r.counted));
+  if (top > 0) rows.forEach((r) => { r.star = r.counted === top; });
+  return rows;
+}
+/** "counted on 15 of 18 holes, 3 net birdies" — with the rotation, "of 16 holes played". */
+export function lowdownCreditLine(c: LowdownCredit, holes: number, rotation: boolean): string {
+  const of = rotation || c.played < holes ? `${c.played} hole${c.played === 1 ? "" : "s"} played` : `${holes} holes`;
+  return `counted on ${c.counted} of ${of}${c.netBirdies ? `, ${c.netBirdies} net birdie${c.netBirdies === 1 ? "" : "s"}` : ""}`;
+}
+
 export type LowdownStandingRow = { key: string; name: string; members: string[]; won: number; lost: number; halved: number; points: number; holes: number; played: number; decided: number; rank: number; pos: string };
 /** Round robin (three or more teams): the table — the Colosseum's rule (lib/round-robin). */
 export function lowdownStandings(cards: LowdownTeamCard[], matches: LowdownMatch[]): LowdownStandingRow[] {
@@ -264,7 +297,7 @@ export function lowdownResults(game: LowdownGame, players: LowdownPlayer[]) {
     mode, cup: isCupLowdown(game), count: lowdownCountOf(game),
     pool: lowdownPoolSize(game, teams, players), rotation: rotationApplies(game, teams, players),
     cards, board: mode === "stroke" ? lowdownLeaderboard(cards) : [],
-    matches, standings: mode === "match" && !isCupLowdown(game) && cards.length > 2 ? lowdownStandings(cards, matches) : [],
+    matches, standings: [] as LowdownStandingRow[],   // 212.142: the round robin is retired (lowdownModeOf)
   };
 }
 export type LowdownResults = ReturnType<typeof lowdownResults>;

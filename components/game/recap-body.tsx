@@ -9,6 +9,8 @@ import { fmtSkins } from "@/lib/skins-format";
 import type { CupLine } from "@/lib/cup-standing";
 import React from "react";
 import { C } from "@/lib/golf";
+import { shortNamer } from "@/lib/short-names";
+import { CountedMark } from "@/components/game/counted-mark";
 import { fmtHalf } from "@/lib/colosseum";
 import { teamAccent, teamColour } from "@/lib/game-colors";
 import { fmtMatchDate } from "@/lib/lineup-meta";
@@ -191,6 +193,53 @@ export function RecapBody({ game, recap, mode, contests = [], myLine, myScore, c
               <div style={{ color: C.sage, fontSize: 12 }}>{m.b}</div>
             </div>
           ))}
+          {/* 212.142 (owner): who counted — positive framing only. The share image keeps just the ★ line. */}
+          {(s.lowdown.credits ?? []).map((t, ti) => {
+            const stars = t.members.filter((x) => x.star);
+            const starLine = stars.length ? `★ ${andList(stars.map((x) => x.name))} carried ${t.team}` : null;
+            if (share) return starLine ? <div key={ti} data-recap-lowdown-star style={{ borderTop: `1px solid ${C.borderGreen}`, paddingTop: 6, paddingBottom: 6, color: C.cream, fontSize: 13 }}><span aria-hidden>★</span>{starLine.slice(1)}</div> : null;
+            return (
+              <div key={ti} data-recap-lowdown-credits={t.team} style={{ borderTop: `1px solid ${C.borderGreen}`, paddingTop: 8, paddingBottom: 8 }}>
+                <div style={{ color: C.cream, fontSize: 14, fontWeight: 800 }}>{t.team} · who counted</div>
+                {t.members.map((m, mi) => (
+                  <div key={mi} data-recap-credit={m.name} style={{ marginTop: 6 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 13 }}>
+                      <span style={{ color: C.cream, fontWeight: 700, overflowWrap: "anywhere" }}>{m.star ? <span aria-hidden>★ </span> : null}{m.name}{m.star ? <span style={{ color: C.sage, fontWeight: 500 }}> · carried the team</span> : null}</span>
+                    </div>
+                    <div style={{ color: C.sage, fontSize: 12 }}>{m.line}</div>
+                    <div aria-hidden style={{ height: 6, borderRadius: 999, background: C.green, marginTop: 4, overflow: "hidden" }}>
+                      <div style={{ width: `${Math.round(m.share * 100)}%`, height: "100%", background: C.countedRing, borderRadius: 999 }} />
+                    </div>
+                  </div>
+                ))}
+                <details data-recap-every-hole style={{ marginTop: 8 }}>
+                  <summary style={{ color: C.sage, fontSize: 12, cursor: "pointer" }}>Show every hole</summary>
+                  <table style={{ width: "100%", tableLayout: "fixed", borderCollapse: "collapse", marginTop: 6, background: C.card, color: C.ink, borderRadius: 10 }}>
+                    <thead><tr>
+                      <th style={{ color: C.faint, fontSize: 11, padding: "8px 0", textAlign: "center" }}>HOLE</th>
+                      {(() => { const short = shortNamer(t.members.map((m) => m.name)); return t.members.map((m, mi) => <th key={mi} style={{ color: C.faint, fontSize: 11, padding: "8px 0", textAlign: "center", overflowWrap: "anywhere", lineHeight: 1.25 }}>{short(m.name, "?")}</th>); })()}
+                      <th style={{ color: C.faint, fontSize: 11, padding: "8px 0", textAlign: "center" }}>TEAM</th>
+                    </tr></thead>
+                    <tbody>
+                      {t.holes.map((h) => (
+                        <tr key={h.n} data-recap-hole={h.n} style={{ borderTop: `1px solid ${C.line}` }}>
+                          <td style={{ textAlign: "center", fontSize: 12, padding: "8px 0" }}><b>{h.n}</b></td>
+                          {h.cells.map((c, ci) => <td key={ci} style={{ textAlign: "center", fontSize: 12, padding: "8px 0", color: c.out ? C.faint : C.ink }}>{c.out ? "out" : c.net == null ? "·" : c.counted ? <CountedMark>{c.net}</CountedMark> : c.net}</td>)}
+                          <td style={{ textAlign: "center", fontSize: 12, padding: "8px 0", fontWeight: 800 }}>{h.toPar == null ? "·" : h.toPar === 0 ? "E" : h.toPar > 0 ? `+${h.toPar}` : h.toPar}</td>
+                        </tr>
+                      ))}
+                      <tr style={{ borderTop: `1px solid ${C.line}`, background: C.cellChip }}>
+                        <td style={{ textAlign: "center", fontSize: 11, fontWeight: 800, padding: "8px 0" }}>TOT</td>
+                        {t.holes[0]?.cells.map((_, ci) => <td key={ci} style={{ textAlign: "center", fontSize: 11, padding: "8px 0" }}>{t.holes.filter((h) => h.cells[ci]?.counted).length}</td>)}
+                        <td style={{ textAlign: "center", fontSize: 12, fontWeight: 800, padding: "8px 0" }}>{t.toPar == null ? "·" : t.toPar === 0 ? "E" : t.toPar > 0 ? `+${t.toPar}` : t.toPar}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                  <div style={{ color: C.sage, fontSize: 11, marginTop: 4 }}>Green = the score counted. TOT under a player = holes counted.</div>
+                </details>
+              </div>
+            );
+          })}
         </div>
       ) : null}
       {s.colosseum ? (

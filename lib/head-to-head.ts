@@ -5,7 +5,7 @@
  * strokes per hole for each side), so a Colosseum match (strokes off each player's own card) and a singles match
  * (strokes off the difference) read identically; the running state is the one closeout rule (lib/golf).
  */
-import { matchCloseoutStatus, type MatchCloseoutStatus, type MatchHoleMeta } from "./golf";
+import { matchCloseoutStatus, matchLeadLabel, type MatchCloseoutStatus, type MatchHoleMeta } from "./golf";
 
 export type H2HSide = { name: string; gross: (number | null)[]; strokes: number[] };
 export type H2HRow = {
@@ -81,7 +81,9 @@ export function matchStateLabel(status: MatchCloseoutStatus, lead: number): stri
   return lead === 0 ? "A/S" : `${Math.abs(lead)} ${lead > 0 ? "up" : "down"}`;
 }
 /** The running state after a hole, short: "1 up", "2 down", "A/S"; "·" when not yet played by both. */
-export const runningLabel = (lead: number | null) => (lead == null ? "·" : lead === 0 ? "A/S" : `${Math.abs(lead)} ${lead > 0 ? "up" : "down"}`);
+/** 212.142 (owner: "save space by using DN and UP and AS … see how we show this with other scorecards"): the running
+ *  state after a hole — the app's one short printer (lib/golf matchLeadLabel: "2UP", "1DN", "AS"); "·" before it starts. */
+export const runningLabel = (lead: number | null) => (lead == null ? "·" : matchLeadLabel(lead));
 export function h2hStateLabel(h: H2H): string {
   return h.status.thru === 0 ? "Not started" : matchStateLabel(h.status, h.status.lead);
 }

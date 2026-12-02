@@ -157,12 +157,14 @@ export function lowdownCreateSettings(i: { gameType: GameTypeOpt; cupSize: numbe
 export function scrambleCreateSettings(i: {
   gameType: GameTypeOpt; cupScrambleSize: 2 | 3 | 4 | null; scrambleTeamSize: 1 | 2 | 3 | 4;
   scrambleHandicap: "usga" | "gross" | "agreed"; scrambleMinDrives: number | null;
-  scrambleAllowance: NonNullable<GamePayloadOpts["scramble"]>["allowance"]; fmtFamily: "stroke" | "match";
+  scrambleAllowance: NonNullable<GamePayloadOpts["scramble"]>["allowance"];
+  /** 212.142: team v team (two teams) — was "under Match play" (fmtFamily) before both formats moved there */
+  versus: boolean;
 }): GamePayloadOpts["scramble"] {
   return i.gameType === "scramble" ? {
     cupTeams: !!i.cupScrambleSize, teamSize: i.cupScrambleSize ?? (i.scrambleTeamSize === 1 ? 1 : null),
     handicap: i.scrambleTeamSize === 1 && !i.cupScrambleSize ? "agreed" : i.scrambleHandicap, minDrives: i.scrambleMinDrives,
-    mode: i.cupScrambleSize || i.fmtFamily === "match" ? "match" : "field", allowance: i.scrambleHandicap === "usga" ? i.scrambleAllowance : null,
+    mode: i.cupScrambleSize || i.versus ? "match" : "field", allowance: i.scrambleHandicap === "usga" ? i.scrambleAllowance : null,
   } : undefined;
 }
 

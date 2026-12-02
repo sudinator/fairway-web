@@ -6,7 +6,7 @@
 import {
   lowdownDefaultAllowance, lowdownSubtitle, sittersFor, lowdownCards, lowdownLeaderboard, lowdownMatches, lowdownStandings,
   lowdownSidePoints, lowdownSitOuts, lowdownSetupProblem, lowdownResults, lowdownOutcome, rotationApplies, lowdownTeamsOf,
-  lowdownCountOf, lowdownModeOf, isCupLowdown,
+  lowdownCountOf, lowdownModeOf, isCupLowdown, lowdownCredits, lowdownCreditLine,
 } from "./lowdown";
 import { colosseumStandings } from "./colosseum";
 
@@ -45,7 +45,8 @@ const holes = (n: number) => Array.from({ length: n }, (_, i) => ({ n: i + 1, pa
 const P = (id: string, ch: number, scores: (number | null)[], extra: Record<string, unknown> = {}) =>
   ({ id, user_id: id, display_name: id.toUpperCase(), course_handicap: ch, course_handicap_source: "manual", scores, ...extra });
 const G = (o: Record<string, unknown>) => ({ game_type: "lowdown", course_par: 72, allowance_pct: 100, pairings: [], holes_meta: holes(18), teams: null, lowdown_count: 2, lowdown_mode: "stroke", lowdown_rotation: true, ...o }) as never;
-const T = (id: string, a: string[], b: string[] = []) => ({ id, name: id, a, b });
+// stored "Team N"-style names read positionally (a game saved before 212.142's legend names)
+const T = (id: string, a: string[], b: string[] = []) => ({ id, name: id.startsWith("t") ? `Team ${id.replace(/\D/g, "") || "1"}` : id, a, b });
 
 // Two teams of 2, best 1 (four-ball stroke play), scratch players, two holes played.
 {
@@ -108,8 +109,26 @@ const T = (id: string, a: string[], b: string[] = []) => ({ id, name: id, a, b }
   const three = G({ lowdown_count: 1, lowdown_mode: "match", holes_meta: holes(3), foursomes: [T("t1", ["a", "b"]), T("t2", ["c", "d"]), T("t3", ["e", "f"])] });
   const r3 = lowdownResults(three, ps as never);
   // t3 best: 3,6,6. t1 v t3: L W W → 1 up t1. t2 v t3: L W W → 1 up t2. t1 v t2: 1 up t1. t1 2-0, t2 1-1, t3 0-2
-  eq(r3.standings.map((s) => [s.key, s.won, s.lost, s.points, s.pos]), [["t1:a", 2, 0, 2, "1"], ["t2:a", 1, 1, 1, "2"], ["t3:a", 0, 2, 0, "3"]], "three teams: the round robin");
-  ok(r3.matches.length === 3, "three teams play three matches");
+  // 212.142: the round robin is retired — three teams saved in match play read as one leaderboard
+  // t1 best 4,4,4 = 0; t2 best 5,3,5 = 0... per hole par 4: t1 E, t2 (+1 −1 +1) +1, t3 (−1 +2 +2) +3
+  eq([r3.mode, r3.standings.length, r3.matches.length, r3.board.map((x) => x.key)], ["stroke", 0, 0, ["t1:a", "t2:a", "t3:a"]], "three teams in match play: one leaderboard (212.142)");
+  // legend names: a stored name is the team's own; "Team N" reads positionally
+  const named = lowdownTeamsOf(G({ foursomes: [{ id: "x", name: "Team Hogan", a: ["a", "b"], b: [] }, { id: "y", name: "Team 7", a: ["c", "d"], b: [] }] }) as never);
+  eq(named.map((t) => t.name), ["Team Hogan", "Team 2"], "a legend name is kept; an older \"Team N\" is numbered in order");
+}
+
+// 212.142: who counted — the credit line, net birdies among the counted, and the ★ (shared on a tie)
+{
+  const ps = [P("a", 0, [4, 4, 3]), P("b", 0, [5, 3, 5])];
+  const g = G({ lowdown_count: 1, holes_meta: holes(3), foursomes: [T("t1", ["a", "b"])] });
+  const card = lowdownCards(g, ps as never)[0];
+  const cr = lowdownCredits(card, holes(3));
+  // h1 a 4 v b 5 → a; h2 a 4 v b 3 → b (a net birdie); h3 a 3 v b 5 → a (a net birdie)
+  eq(cr.map((x) => [x.key, x.counted, x.played, x.netBirdies, x.star]), [["a", 2, 3, 1, true], ["b", 1, 3, 1, false]], "credits: a counted on 2 of 3, b on 1; the ★ to a");
+  eq(lowdownCreditLine(cr[0], 3, false), "counted on 2 of 3 holes, 1 net birdie", "the credit line");
+  eq(lowdownCreditLine({ ...cr[0], played: 2 }, 3, true), "counted on 2 of 2 holes played, 1 net birdie", "with the rotation: of the holes played");
+  const tie = lowdownCredits(lowdownCards(G({ lowdown_count: 1, holes_meta: holes(2), foursomes: [T("t1", ["a", "b"])] }), [P("a", 0, [3, 5]), P("b", 0, [5, 3])] as never)[0], holes(2));
+  ok(tie.every((x) => x.star), "a tie shares the ★");
 }
 
 // The round-robin ordering is the Colosseum's: the shared helper ranks a Colosseum exactly as before.

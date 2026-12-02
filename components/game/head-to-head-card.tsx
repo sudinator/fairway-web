@@ -31,9 +31,13 @@ export function HeadToHeadCard({ holes, a, b, aIsViewer = true, basis, stakes, o
   const color = h.status.thru === 0 ? C.sage : h.status.lead > 0 ? C.underDark : h.status.lead < 0 ? C.overRedDark : C.cream;
   const box: React.CSSProperties = { background: host === "greenLight" ? C.green : C.greenLight, borderRadius: 12, padding: "8px 12px", marginTop: 10, fontSize: 12 };
   // cells carry vertical padding only (the scale's "8px 0"); the fixed columns do the horizontal spacing
-  const th: React.CSSProperties = { color: C.faint, fontSize: 11, padding: "8px 0", textAlign: "center", borderBottom: `1px solid ${C.line}`, fontWeight: 700 };
+  // 212.142 (owner: "see how we show this with other scorecards"): four-ball's hole detail convention — uppercase faint
+  // headers, the hole winner's net in bold green, the running state as the app's short "2UP" / "1DN" / "AS"
+  const th: React.CSSProperties = { color: C.faint, fontSize: 11, padding: "8px 0", textAlign: "center", borderBottom: `1px solid ${C.line}`, fontWeight: 700, letterSpacing: 0.5 };
   const td: React.CSSProperties = { padding: "8px 0", textAlign: "center", borderBottom: `1px solid ${C.line}`, fontVariantNumeric: "tabular-nums", fontSize: 12 };
-  const clip: React.CSSProperties = { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
+  // a long name takes two lines rather than an ellipsis (owner: "instead of cutting off Chris' name display it on 2 lines")
+  const wrap: React.CSSProperties = { whiteSpace: "normal", overflowWrap: "anywhere", lineHeight: 1.25, verticalAlign: "bottom" };
+  const WIN = "#1A7A3C";
   const mine: React.CSSProperties = { background: C.cellChip };
   const glyphColor = basis === "opponent" ? C.basisOpponent : C.basisCourse;
   const dash = <span style={{ color: C.faint }}>–</span>;
@@ -44,8 +48,17 @@ export function HeadToHeadCard({ holes, a, b, aIsViewer = true, basis, stakes, o
       {strokes > 0 ? <span style={{ display: "inline-flex", gap: 1, marginTop: 2 }}>{Array.from({ length: Math.min(strokes, 3) }).map((_, i) => strokeGlyph(basis, glyphColor, false, i))}</span> : null}
     </span>
   );
-  const out = (i: number) => h.rows.slice(0, i).reduce((acc, r) => ({ ag: acc.ag + (r.aGross || 0), an: acc.an + (r.aNet || 0), bg: acc.bg + (r.bGross || 0), bn: acc.bn + (r.bNet || 0) }), { ag: 0, an: 0, bg: 0, bn: 0 });
-  const nine = holes.length === 18 ? out(9) : null;
+  const sum = (rows: typeof h.rows) => rows.reduce((acc, r) => ({ ag: acc.ag + (r.aGross || 0), an: acc.an + (r.aNet || 0), bg: acc.bg + (r.bGross || 0), bn: acc.bn + (r.bNet || 0) }), { ag: 0, an: 0, bg: 0, bn: 0 });
+  const nine = holes.length === 18 ? sum(h.rows.slice(0, 9)) : null;
+  const back = holes.length === 18 ? sum(h.rows.slice(9)) : null;
+  const tot = sum(h.rows);
+  const lastLead = (rows: typeof h.rows) => { for (let k = rows.length - 1; k >= 0; k--) if (rows[k].lead != null) return rows[k].lead; return null; };
+  const totalRow = (key: string, name: string, t: typeof tot, lead: number | null) => (
+    <tr {...{ [key]: "" }}><td style={{ ...td, textAlign: "left", paddingLeft: 12, fontWeight: 800, background: C.cellChip, fontSize: 11, letterSpacing: 0.5 }}>{name}</td>
+      <td style={{ ...td, fontWeight: 800, background: C.cellChip }}>{t.ag || ""}</td><td style={{ ...td, fontWeight: 800, background: C.cellChip }}>{t.an || ""}</td>
+      <td style={{ ...td, fontWeight: 800, background: C.cellChip }}>{t.bg || ""}</td><td style={{ ...td, fontWeight: 800, background: C.cellChip }}>{t.bn || ""}</td>
+      <td style={{ ...td, background: C.cellChip }} /><td style={{ ...td, textAlign: "right", paddingRight: 12, fontWeight: 800, background: C.cellChip, color: C.faint }}>{runningLabel(lead)}</td></tr>
+  );
   return (
     <div data-h2h-card style={{ marginTop: 10 }}>
       {onBack && <button type="button" data-h2h-back onClick={onBack} style={{ ...btn(false), fontSize: 12 }}>{backLabel}</button>}
@@ -73,21 +86,21 @@ export function HeadToHeadCard({ holes, a, b, aIsViewer = true, basis, stakes, o
       <div style={{ background: C.card, color: C.ink, borderRadius: 12, padding: "8px 0", marginTop: 6 }}>
         <table data-h2h-table style={{ width: "100%", tableLayout: "fixed", borderCollapse: "collapse" }}>
           <colgroup>
-            <col style={{ width: "16%" }} /><col style={{ width: "14%" }} /><col style={{ width: "11%" }} />
-            <col style={{ width: "14%" }} /><col style={{ width: "11%" }} /><col style={{ width: "10%" }} /><col style={{ width: "24%" }} />
+            <col style={{ width: "17%" }} /><col style={{ width: "16%" }} /><col style={{ width: "12%" }} />
+            <col style={{ width: "16%" }} /><col style={{ width: "12%" }} /><col style={{ width: "11%" }} /><col style={{ width: "16%" }} />
           </colgroup>
           <thead>
             <tr>
               <th style={th} />
-              <th colSpan={2} style={{ ...th, ...(aIsViewer ? mine : {}), ...clip }}>{a.name}</th>
-              <th colSpan={2} style={{ ...th, ...clip }}>{b.name}</th>
+              <th colSpan={2} data-h2h-name="a" style={{ ...th, ...(aIsViewer ? mine : {}), ...wrap, letterSpacing: 0 }}>{a.name}</th>
+              <th colSpan={2} data-h2h-name="b" style={{ ...th, ...wrap, letterSpacing: 0 }}>{b.name}</th>
               <th style={th} /><th style={th} />
             </tr>
             <tr>
-              <th style={{ ...th, textAlign: "left", paddingLeft: 12 }}>Hole</th>
-              <th style={{ ...th, ...(aIsViewer ? mine : {}) }}>gross</th><th style={{ ...th, ...(aIsViewer ? mine : {}) }}>net</th>
-              <th style={th}>gross</th><th style={th}>net</th>
-              <th style={th} /><th style={{ ...th, textAlign: "right", paddingRight: 12 }}>Match</th>
+              <th style={{ ...th, textAlign: "left", paddingLeft: 10, letterSpacing: 0 }}>HOLE</th>
+              <th style={{ ...th, ...(aIsViewer ? mine : {}), letterSpacing: 0 }}>GROSS</th><th style={{ ...th, ...(aIsViewer ? mine : {}), letterSpacing: 0 }}>NET</th>
+              <th style={{ ...th, letterSpacing: 0 }}>GROSS</th><th style={{ ...th, letterSpacing: 0 }}>NET</th>
+              <th style={{ ...th, letterSpacing: 0 }}>WON</th><th style={{ ...th, textAlign: "right", paddingRight: 10, letterSpacing: 0 }}>MATCH</th>
             </tr>
           </thead>
           <tbody>
@@ -98,18 +111,15 @@ export function HeadToHeadCard({ holes, a, b, aIsViewer = true, basis, stakes, o
                     <div style={{ color: C.ink, fontWeight: 800, fontSize: 12 }}>{r.hole}</div>
                     <div style={{ color: C.faint, fontSize: 11, whiteSpace: "nowrap" }}>{r.par}{r.si != null ? ` · ${r.si}` : ""}</div>
                   </td>
-                  <td style={{ ...td, ...(aIsViewer ? mine : {}) }}>{g(r.aGross, r.aStrokes)}</td><td style={{ ...td, ...(aIsViewer ? mine : {}), fontWeight: 700 }}>{r.aNet ?? dash}</td>
-                  <td style={td}>{g(r.bGross, r.bStrokes)}</td><td style={{ ...td, fontWeight: 700 }}>{r.bNet ?? dash}</td>
+                  <td style={{ ...td, ...(aIsViewer ? mine : {}) }}>{g(r.aGross, r.aStrokes)}</td><td style={{ ...td, ...(aIsViewer ? mine : {}), fontWeight: r.result === "a" ? 800 : 400, color: r.result === "a" ? WIN : C.ink }}>{r.aNet ?? dash}</td>
+                  <td style={td}>{g(r.bGross, r.bStrokes)}</td><td style={{ ...td, fontWeight: r.result === "b" ? 800 : 400, color: r.result === "b" ? WIN : C.ink }}>{r.bNet ?? dash}</td>
                   {/* won = green, lost = ink (never the scorecard's under-par red), halved = faint */}
-                  <td style={{ ...td, fontWeight: 800, color: r.result === "a" ? C.green : r.result === "b" ? C.ink : C.faint }}>{r.result === "a" ? "W" : r.result === "b" ? "L" : r.result === "half" ? "½" : ""}</td>
-                  <td style={{ ...td, textAlign: "right", paddingRight: 12, fontWeight: 800, whiteSpace: "nowrap", color: r.lead == null ? C.faint : r.lead > 0 ? C.green : C.ink }}>{runningLabel(r.lead)}</td>
+                  <td style={{ ...td, fontWeight: 800, color: r.result === "a" ? WIN : r.result === "b" ? C.ink : C.faint }}>{r.result === "a" ? "W" : r.result === "b" ? "L" : r.result === "half" ? "½" : ""}</td>
+                  <td style={{ ...td, textAlign: "right", paddingRight: 12, fontWeight: 800, whiteSpace: "nowrap", color: r.lead == null || r.lead === 0 ? C.faint : r.lead > 0 ? WIN : C.ink }}>{runningLabel(r.lead)}</td>
                 </tr>
-                {nine && i === 8 && (
-                  <tr data-h2h-out><td style={{ ...td, textAlign: "left", paddingLeft: 12, fontWeight: 800, background: C.cellChip }}>Out</td>
-                    <td style={{ ...td, fontWeight: 800, background: C.cellChip }}>{nine.ag || ""}</td><td style={{ ...td, fontWeight: 800, background: C.cellChip }}>{nine.an || ""}</td>
-                    <td style={{ ...td, fontWeight: 800, background: C.cellChip }}>{nine.bg || ""}</td><td style={{ ...td, fontWeight: 800, background: C.cellChip }}>{nine.bn || ""}</td>
-                    <td style={{ ...td, background: C.cellChip }} /><td style={{ ...td, textAlign: "right", paddingRight: 12, fontWeight: 800, background: C.cellChip }}>{runningLabel(h.rows[8].lead)}</td></tr>
-                )}
+                {nine && i === 8 && totalRow("data-h2h-out", "OUT", nine, lastLead(h.rows.slice(0, 9)))}
+                {back && i === 17 && totalRow("data-h2h-in", "IN", back, lastLead(h.rows))}
+                {i === h.rows.length - 1 && totalRow("data-h2h-tot", "TOT", tot, lastLead(h.rows))}
               </React.Fragment>
             ))}
           </tbody>
@@ -125,7 +135,7 @@ export function HeadToHeadCard({ holes, a, b, aIsViewer = true, basis, stakes, o
           ) : null}
         </div>
       ) : null}
-      <div style={{ color: C.sage, fontSize: 11, marginTop: 8, lineHeight: 1.5 }}>Net scores drive the running match position. {basis === "opponent" ? "Triangles are strokes off your opponent" : "Circles are each player's own strokes"}; W / L / ½ is who won each hole on net, "Match" the state after it.</div>
+      <div style={{ color: C.sage, fontSize: 11, marginTop: 8, lineHeight: 1.5 }}>Net scores drive the running match position. {basis === "opponent" ? "Triangles are strokes off your opponent" : "Circles are each player's own strokes"}; "Won" is who took each hole on net (W / L / ½), "Match" the state after it — UP, DN or AS (all square).</div>
     </div>
   );
 }

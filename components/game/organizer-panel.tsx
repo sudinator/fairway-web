@@ -123,7 +123,7 @@ export type OrganizerPanelProps = {
   /** 211.7: a scramble's own settings (Setup → Format); clearTeams when the change no longer fits the teams. */
   onSetScrambleSettings?: (patch: ScramblePatch, clearTeams: boolean) => Promise<void>;
   /** 212.141: a Lowdown's settings (Setup → Format) — scores that count, rotation, team size — and the allowance that follows. */
-  onSetLowdownSettings?: (patch: { lowdown_count?: number; lowdown_rotation?: boolean; lowdown_team_size?: number; allowance_pct?: number }) => Promise<void>;
+  onSetLowdownSettings?: (patch: { lowdown_count?: number; lowdown_rotation?: boolean; lowdown_team_size?: number; allowance_pct?: number; lowdown_mode?: "stroke" | "match" }) => Promise<void>;
   courseHoles?: { n?: number | null; hole_number?: number | null; par?: number | null; si?: number | null }[];
   onSetMatchLength?: (length: MatchLength) => Promise<void>;
   onSetTeamScoreMode?: (m: "best_ball" | "aggregate") => Promise<void>;
@@ -696,6 +696,16 @@ export function OrganizerPanel({
                       void onSetLowdownSettings({ ...(p.teamSize ? { lowdown_team_size: p.teamSize } : {}), lowdown_count: count, ...(p.rotation != null ? { lowdown_rotation: p.rotation } : {}),
                         ...(resetAllowance ? { allowance_pct: lowdownDefaultAllowance(count, scoresFrom, mode).pct } : {}) });
                     }} />
+                  {/* 212.142: two teams — one leaderboard or team v team (never a round robin); a Cup is always team v team */}
+                  {!cup && lowdownTeamsOf(game).length === 2 ? (
+                    <div data-team-versus style={{ marginTop: 10 }}>
+                      <div style={{ color: C.sage, fontSize: 11, fontWeight: 800, letterSpacing: 1 }}>TWO TEAMS · HOW THEY&apos;RE SCORED</div>
+                      <div style={{ display: "flex", gap: 8, marginTop: 6 }}>
+                        <button data-team-versus-opt="board" disabled={anyScores} onClick={() => mode !== "stroke" && void onSetLowdownSettings({ lowdown_mode: "stroke", allowance_pct: lowdownDefaultAllowance(lowdownCountOf(game), pool ?? stored, "stroke").pct })} style={{ ...btn(mode === "stroke"), flex: 1, fontSize: 13 }}>One leaderboard</button>
+                        <button data-team-versus-opt="versus" disabled={anyScores} onClick={() => mode !== "match" && void onSetLowdownSettings({ lowdown_mode: "match", allowance_pct: lowdownDefaultAllowance(lowdownCountOf(game), pool ?? stored, "match").pct })} style={{ ...btn(mode === "match"), flex: 1, fontSize: 13 }}>Team v team</button>
+                      </div>
+                    </div>
+                  ) : null}
                   {anyScores ? <div style={{ color: C.sage, fontSize: 11, marginTop: 4 }}>Scores are in — the Lowdown&apos;s settings are locked.</div> : cup ? <div style={{ color: C.sage, fontSize: 11, marginTop: 4 }}>Set by the Ryder Cup session.</div> : null}
                 </div>
               );
@@ -712,6 +722,7 @@ export function OrganizerPanel({
                 <FormatPicker
                   family={manageFormatFamily}
                   current={game.game_type}
+                  teamSingles={game.game_type === "match" && shapeOf(game).usesTeams}
                   onPick={(t) => onSetFormat(t)}
                   verdictFor={(t) => {
                     const d = policy({ type: "set_format", target: t });
@@ -764,7 +775,7 @@ export function OrganizerPanel({
                   <div style={{ color: C.sage, fontSize: 12 }}>Players</div>
                   <div style={{ display: "flex", gap: 8, marginTop: 6, flexWrap: "wrap" }}>
                     <button onClick={() => onSetMatchTeam(false)} disabled={blocked({ type: "set_match_team", on: false })} title={reasonFor({ type: "set_match_team", on: false })} style={{ ...btn(!isTeam), fontSize: 13, padding: "7px 12px", opacity: blocked({ type: "set_match_team", on: false }) ? .45 : 1 }}>{col ? "Everyone plays everyone" : "Individual"}</button>
-                    <button onClick={() => onSetMatchTeam(true)} disabled={blocked({ type: "set_match_team", on: true })} title={reasonFor({ type: "set_match_team", on: true })} style={{ ...btn(isTeam), fontSize: 13, padding: "7px 12px", opacity: blocked({ type: "set_match_team", on: true }) ? .45 : 1 }}>{col ? "Side v side" : "Team (e.g. 4 v 4)"}</button>
+                    <button onClick={() => onSetMatchTeam(true)} disabled={blocked({ type: "set_match_team", on: true })} title={reasonFor({ type: "set_match_team", on: true })} style={{ ...btn(isTeam), fontSize: 13, padding: "7px 12px", opacity: blocked({ type: "set_match_team", on: true }) ? .45 : 1 }}>{col ? "Side v side" : "Team Singles · Ryder Cup style"}</button>
                   </div>
                   <div style={{ color: C.sage, fontSize: 11, marginTop: 4 }}>
                     {col ? (isTeam ? "Side v side — two sides; everyone on one side plays everyone on the other (only cross-side matches count)." : "Everyone plays everyone — every pair in the field is a match.") : isTeam ? "Team match — assign two teams, then pair players 1:1 across them in Matchups." : "Individual — 1:1 pairings, each match stands alone."}

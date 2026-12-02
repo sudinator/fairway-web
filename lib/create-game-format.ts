@@ -27,6 +27,9 @@ export type CreateFormatState = {
 export type GuidedFormatState = CreateFormatState & {
   fmtFamily: "stroke" | "match";
   matchKind: "ind" | "team";
+  /** 212.142: a Scramble or Lowdown of exactly two teams played team v team (win holes) rather than on one leaderboard.
+   *  Optional — absent = one leaderboard (every older draft). Both formats now live under Match play → Team. */
+  teamVersus?: boolean;
 };
 
 export type CreateFormatPatch = Partial<GuidedFormatState>;
@@ -36,13 +39,11 @@ export type CreateFormatPatch = Partial<GuidedFormatState>;
 // inventing a second flat format model. The React caller owns state setters and
 // allowance defaults; these helpers own which format-state fields each click changes.
 export function selectGuidedFamily(state: GuidedFormatState, family: "stroke" | "match"): CreateFormatPatch {
-  // 211.1: a scramble stays a scramble — under stroke play its teams share one leaderboard, under match play
-  // they play team v team.
-  if (state.gameType === "scramble") return family === "match" ? { fmtFamily: "match", matchKind: "team" } : { fmtFamily: "stroke" };
-  // 212.141: so does a Lowdown — one leaderboard under stroke play, team v team (or a round robin) under match play
-  if (state.gameType === "lowdown") return family === "match" ? { fmtFamily: "match", matchKind: "team" } : { fmtFamily: "stroke" };
+  // 212.142 (owner: "Scramble and Lowdown belong under Match play"): both are Match play → Team formats now; leaving
+  // for Stroke play goes to Stableford, as every other match format does
+  if (family === "match" && (state.gameType === "scramble" || state.gameType === "lowdown")) return { fmtFamily: "match", matchKind: "team" };
   if (family === "stroke") {
-    if (state.gameType === "match" || state.gameType === "fourball" || state.gameType === "trifecta" || state.gameType === "colosseum") {
+    if (state.gameType === "match" || state.gameType === "fourball" || state.gameType === "trifecta" || state.gameType === "colosseum" || state.gameType === "alt_shot" || state.gameType === "scramble" || state.gameType === "lowdown") {
       return { fmtFamily: "stroke", gameType: "stableford" };
     }
     if (state.gameType === "skins") {
@@ -58,15 +59,15 @@ export function selectGuidedFamily(state: GuidedFormatState, family: "stroke" | 
   return { fmtFamily: "match" };
 }
 
-export function selectGuidedStrokeFormat(gameType: "stableford" | "stroke" | "skins" | "scramble" | "lowdown"): CreateFormatPatch {
-  if (gameType === "lowdown") return { gameType, teamMode: true };
+export function selectGuidedStrokeFormat(gameType: "stableford" | "stroke" | "skins"): CreateFormatPatch {
   if (gameType === "skins") return { gameType, teamMode: false, skinsTeamStyle: "head_to_head" };
   return { gameType };
 }
 
 export function selectGuidedMatchKind(state: GuidedFormatState, kind: "ind" | "team"): CreateFormatPatch {
   // 212.136: Individual keeps a Colosseum already chosen; otherwise it is a singles match
-  if (kind === "ind") return state.gameType === "colosseum" ? { matchKind: "ind" } : { matchKind: "ind", gameType: "match" };
+  // 212.142: Individual's Singles is every player for themselves (teamMode off); the team version is Team Singles
+  if (kind === "ind") return state.gameType === "colosseum" ? { matchKind: "ind" } : { matchKind: "ind", gameType: "match", teamMode: false };
   return state.gameType === "fourball" || state.gameType === "trifecta"
     ? { matchKind: "team" }
     : { matchKind: "team", gameType: "fourball" };
@@ -74,13 +75,17 @@ export function selectGuidedMatchKind(state: GuidedFormatState, kind: "ind" | "t
 
 /** 212.136: the Individual match formats — a singles match (pairings) or the Colosseum (everyone plays everyone). */
 export function selectGuidedIndividualFormat(gameType: "match" | "colosseum"): CreateFormatPatch {
-  return { gameType };   // teamMode is the Team tile's (a team Colosseum: side v side, as a team singles match)
+  // a Colosseum keeps its side-v-side setting (the toggle under it); Singles is every player for themselves
+  return gameType === "match" ? { gameType, teamMode: false } : { gameType };
 }
 
+/** 212.142: the Match play → Team list. "team_singles" is Team Singles · Ryder Cup style — a singles match (gameType
+ *  "match") with teams on. Scramble and Lowdown start on one leaderboard (teamVersus off). */
 export function selectGuidedTeamFormat(
-  gameType: "fourball" | "trifecta" | "skins" | "alt_shot" | "scramble" | "lowdown",
+  gameType: "team_singles" | "fourball" | "trifecta" | "skins" | "alt_shot" | "scramble" | "lowdown",
 ): CreateFormatPatch {
-  if (gameType === "scramble" || gameType === "lowdown") return { gameType, teamMode: true };
+  if (gameType === "team_singles") return { gameType: "match", teamMode: true };
+  if (gameType === "scramble" || gameType === "lowdown") return { gameType, teamMode: true, teamVersus: false };
   if (gameType === "skins") return { gameType, teamMode: true, skinsTeamStyle: "best_ball" };
   if (gameType === "fourball") return { gameType, teamMode: true };
   if (gameType === "alt_shot") {
@@ -100,6 +105,11 @@ export function setGuidedTeamMode(enabled: boolean): CreateFormatPatch {
   return { teamMode: enabled };
 }
 
+/** 212.142: two teams only — "One leaderboard (lowest total)" or "Team v team (win holes)". */
+export function setGuidedTeamVersus(versus: boolean): CreateFormatPatch {
+  return { teamVersus: versus };
+}
+
 export function skinsStyleFromState(state: Pick<CreateFormatState, "teamMode" | "skinsTeamStyle">): "individual" | "team_11" | "team_2v2" {
   if (!state.teamMode) return "individual";
   return state.skinsTeamStyle === "best_ball" ? "team_2v2" : "team_11";
@@ -109,7 +119,7 @@ export function formatReviewLabel(state: CreateFormatState): string {
   switch (state.gameType) {
     case "stableford": return "Stableford";
     case "stroke": return `Stroke Play · ${state.strokeBasis === "gross" ? "Gross" : "Net"}`;
-    case "match": return `Match Play · ${state.teamMode ? "Team" : "Individual"}`;
+    case "match": return state.teamMode ? "Team Singles · Ryder Cup style" : "Singles · Match Play";
     case "colosseum": return state.teamMode ? "Colosseum · Side v side · everyone plays the other side · net vs net" : "Colosseum · Everyone plays everyone · net vs net";
     case "fourball": return `Four-ball · Team vs Team · ${state.teamScoreMode === "aggregate" ? "Shootout" : "Best ball"}`;
     case "trifecta": return `Trifecta · ${state.teamScoreMode === "aggregate" ? "Shootout" : "Best ball"} · 2 singles + team, 1 pt each`;
@@ -122,13 +132,13 @@ export function formatReviewLabel(state: CreateFormatState): string {
       const size = state.scrambleTeamSize ?? 4;
       const drives = state.scrambleMinDrives ? ` · each drive ×${state.scrambleMinDrives}` : "";
       const method = size === 1 || state.scrambleHandicap === "agreed" ? "Agreed handicaps" : state.scrambleHandicap === "gross" ? "Gross" : "USGA handicaps";
-      return `Scramble · ${size === 1 ? "Captains only · " : ""}${(state as Partial<GuidedFormatState>).fmtFamily === "match" ? "Team v team" : "Leaderboard"} · ${method}${drives}`;
+      return `Scramble · ${size === 1 ? "Captains only · " : ""}${(state as Partial<GuidedFormatState>).teamVersus ? "Team v team" : "Leaderboard"} · ${method}${drives}`;
     }
     case "lowdown": {
       // 212.141: "Lowdown · Best 2 of 3 · Leaderboard · sit-outs rotate"
       const size = state.lowdownTeamSize ?? 3, count = state.lowdownCount ?? 2;
       const best = count >= size ? `All ${size} count` : `Best ${count} of ${size}`;
-      return `Lowdown · ${best} · ${(state as Partial<GuidedFormatState>).fmtFamily === "match" ? "Team v team" : "Leaderboard"} · own ball, net${state.lowdownRotation === false ? "" : " · uneven teams rotate"}`;
+      return `Lowdown · ${best} · ${(state as Partial<GuidedFormatState>).teamVersus ? "Team v team" : "Leaderboard"} · own ball, net${state.lowdownRotation === false ? "" : " · uneven teams rotate"}`;
     }
     case "skins": {
       const style = skinsStyleFromState(state);
@@ -150,9 +160,9 @@ export function reachableFormatKeys(): string[] {
     out.push(`skins:team_11:${ties}`);
     for (const score of ["best_ball", "aggregate"] as const) out.push(`skins:team_2v2:${score}:${ties}`);
   }
-  // 211.1: scramble — one leaderboard (created under stroke play) or team v team (under match play).
+  // 211.1: scramble — one leaderboard or team v team (212.142: both under Match play → Team; two teams only).
   out.push("scramble:field", "scramble:match");
-  // 212.141: the Lowdown — one leaderboard (stroke play) or team v team (match play)
+  // 212.141: the Lowdown — one leaderboard or team v team
   out.push("lowdown:stroke", "lowdown:match");
   return out;
 }
@@ -180,6 +190,7 @@ export function applyCreateFormatPatch(s: ReplayedFormat, patch: CreateFormatPat
   if (patch.teamScoreMode) n.teamScoreMode = patch.teamScoreMode;
   if (patch.strokeBasis) n.strokeBasis = patch.strokeBasis;
   if (patch.skinsMode) n.skinsMode = patch.skinsMode;
+  if (patch.teamVersus !== undefined) n.teamVersus = patch.teamVersus;
   return n;
 }
 /** The format state Create holds after the clicks for one reachable key (plus optional scramble size / nine). */
@@ -192,8 +203,10 @@ export function replayFormatKey(key: string, extra: { matchLength?: MatchLength;
     family("stroke"); click(() => selectGuidedStrokeFormat(type));
     if (type === "stroke") click(() => ({ strokeBasis: a as "net" | "gross" }));
   } else if (type === "match") {
-    family("match"); click((st) => selectGuidedMatchKind(st, "ind"));
-    if (a === "team") click(() => setGuidedTeamMode(true));
+    // 212.142: Team Singles · Ryder Cup style is its own row in the Team list
+    family("match");
+    if (a === "team") { click((st) => selectGuidedMatchKind(st, "team")); click(() => selectGuidedTeamFormat("team_singles")); }
+    else { click((st) => selectGuidedMatchKind(st, "ind")); click(() => selectGuidedIndividualFormat("match")); }
   } else if (type === "fourball" || type === "trifecta") {
     family("match"); click((st) => selectGuidedMatchKind(st, "team")); click(() => selectGuidedTeamFormat(type));
     click(() => ({ teamScoreMode: (type === "fourball" ? b : a) as "best_ball" | "aggregate" }));
@@ -211,12 +224,10 @@ export function replayFormatKey(key: string, extra: { matchLength?: MatchLength;
       if (a === "team_11") click(() => setGuidedTeamMode(true));
       click(() => ({ skinsMode: b as "carryover" | "split" }));
     }
-  } else if (type === "scramble") {
-    if (a === "match") { family("match"); click((st) => selectGuidedMatchKind(st, "team")); click(() => selectGuidedTeamFormat("scramble")); }
-    else { family("stroke"); click(() => selectGuidedStrokeFormat("scramble")); }
-  } else if (type === "lowdown") {
-    if (a === "match") { family("match"); click((st) => selectGuidedMatchKind(st, "team")); click(() => selectGuidedTeamFormat("lowdown")); }
-    else { family("stroke"); click(() => selectGuidedStrokeFormat("lowdown")); }
+  } else if (type === "scramble" || type === "lowdown") {
+    // 212.142: Match play → Team → Scramble / Lowdown; "Team v team" is the extra tap (two teams only)
+    family("match"); click((st) => selectGuidedMatchKind(st, "team")); click(() => selectGuidedTeamFormat(type));
+    if (a === "match") click(() => setGuidedTeamVersus(true));
   } else throw new Error(`unknown format key ${key}`);
   if (extra.matchLength) s.matchLength = extra.matchLength;
   if (extra.scrambleTeamSize) s.scrambleTeamSize = extra.scrambleTeamSize;

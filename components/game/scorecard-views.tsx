@@ -51,7 +51,7 @@ import {
   markerOwnsMyRow,
   mergeBackupRow,
 } from "@/lib/golf";
-import { lowdownSitOuts } from "@/lib/lowdown";
+import { lowdownSitOuts, lowdownCards, lowdownTeamsOf } from "@/lib/lowdown";
 import { pkey, chBasis, shapeOf, dotStrokes, fullStrokes, strokeSets, altShotSides, scrambleTeamHandicapFor } from "@/lib/game-shape";
 import { randomTeeGroups, teamGroupSlotChoices, type GPlayer, groupShapeOk, allowsOneShortGroup } from "@/lib/grouping";
 import { notifyError } from "@/components/toast";
@@ -260,6 +260,22 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
         return out.length ? out : ps.map((p) => ({ type: "player" as const, p }));
       }
     }
+    // 212.142 (owner: "Group scorecards — should show team names"): a Lowdown card's columns grouped by team, in the
+    // team's line-up order (also the sit-out rotation's), a divider between teams; the team names ride above them
+    if (gt === "lowdown") {
+      const out: Col[] = [];
+      const placed = new Set<string>();
+      for (const t of lowdownTeamsOf(game as never)) {
+        const mine = t.members.map((k) => ps.find((p) => pkey(p) === k)).filter((p): p is Player => !!p);
+        if (!mine.length) continue;
+        if (out.length) out.push({ type: "divider" });
+        mine.forEach((p) => { out.push({ type: "player", p }); placed.add(p.id); });
+      }
+      const rest = ps.filter((p) => !placed.has(p.id));
+      if (out.length && rest.length) out.push({ type: "divider" });
+      rest.forEach((p) => out.push({ type: "player", p }));
+      if (out.length) return out;
+    }
     // 212.111: every other format alphabetical — a stable order, never the order the rows happened to arrive in
     return [...ps].sort((a, b) => a.display_name.localeCompare(b.display_name)).map((p) => ({ type: "player" as const, p }));
   })();
@@ -293,6 +309,24 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
   const isStrokePlay = game.game_type === "stroke" || game.game_type === "lowdown";
   // 212.141: who sits out which hole (uneven Lowdown teams rotate) — the cell greys and says so; a score there still saves
   const sitOuts = game.game_type === "lowdown" ? lowdownSitOuts(game as never, (allPlayers ?? players) as never) : null;
+  // 212.142 (item 11): the scores that COUNTED for the team, once its hole is complete — the green highlight
+  const ldCards = game.game_type === "lowdown" ? lowdownCards(game as never, (allPlayers ?? players) as never) : null;
+  const countedAt = (p: Player, i: number) => !!ldCards?.some((c) => c.holes[i]?.complete && c.holes[i].counted.includes(pkey(p)));
+  // 212.142 (item 10): each team's name over its columns ("Team Hogan", or the Cup side) — one band above the holes
+  const ldBand = (() => {
+    if (game.game_type !== "lowdown") return null;
+    const teamOf = new Map<string, string>();
+    for (const t of lowdownTeamsOf(game as never)) for (const k of t.members) teamOf.set(k, t.name);
+    const segs: { name: string; n: number }[] = [];
+    let cur: { name: string; n: number } | null = null;
+    for (const c of cols) {
+      if (c.type === "divider") { cur = null; continue; }
+      const name = teamOf.get(pkey(c.p)) ?? "";
+      if (!cur) { cur = { name, n: 0 }; segs.push(cur); }
+      cur.n++;
+    }
+    return segs.some((x) => x.name) ? segs : null;
+  })();
   const sums = (p: Player, from: number, to: number) => {
     let g = 0, net = 0, mPts = 0, cPts = 0;
     for (let i = from; i <= to && i < meta.length; i++) {
@@ -511,7 +545,9 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
                       <span style={{ position: "absolute", bottom: 3, right: 3, minWidth: 16, height: 16, padding: "0 2px", border: `1.5px solid ${C.borderCard}`, borderRadius: 6, background: C.cellChip, color: C.ink, fontSize: 11, fontWeight: 800, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>{bPts ?? 0}</span>
                     </>
                   ) : (
-                    <span data-net-badge={isStrokePlay ? "" : undefined} style={{ position: "absolute", bottom: 3, right: 4, background: C.green, color: "#fff", fontSize: 11, fontWeight: 800, padding: "0 6px", borderRadius: 6 }}>{isStrokePlay ? `net ${gross - recv}` : (oPts ?? 0)}</span>
+                    // 212.142: a counted Lowdown score — the same badge in the green "counted" highlight
+                    <span data-net-badge={isStrokePlay ? "" : undefined} data-counted={countedAt(p, i) ? "" : undefined} style={{ position: "absolute", bottom: 3, right: 4, fontSize: 11, fontWeight: 800, padding: "0 6px", borderRadius: 6,
+                      ...(countedAt(p, i) ? { background: C.countedFill, boxShadow: `inset 0 0 0 1.5px ${C.countedRing}`, color: C.ink } : { background: C.green, color: "#fff" }) }}>{isStrokePlay ? `net ${gross - recv}` : (oPts ?? 0)}</span>
                   ))}
                 </div>
               </div>
@@ -716,6 +752,16 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
           })}
         </div>
       </div>
+      {ldBand ? (
+        <div data-team-band style={{ display: "flex", gap: 6, margin: "0 8px 6px" }}>
+          {ldBand.map((sg, k) => (
+            <React.Fragment key={k}>
+              {k ? <div style={{ width: 4 }} /> : null}
+              <div data-team-band-name={sg.name} style={{ flex: sg.n, minWidth: 0, color: C.sage, fontSize: 11, fontWeight: 800, letterSpacing: 1, textAlign: "center", borderBottom: `1px solid ${C.borderGreen}`, paddingBottom: 2, overflowWrap: "anywhere" }}>{sg.name.toUpperCase()}</div>
+            </React.Fragment>
+          ))}
+        </div>
+      ) : null}
       {(() => {
         const nodes: React.ReactNode[] = [];
         meta.forEach((_, i) => {

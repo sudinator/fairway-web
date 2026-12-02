@@ -47,16 +47,42 @@ async function main() {
   ok(JSON.stringify(cells) === JSON.stringify(["out", "counted", "counted"]), `hole 1: Amit sits out, Raj and Dev count (${cells})`);
   const h2 = Array.from(card?.querySelector("[data-lowdown-hole='2']")?.querySelectorAll("[data-lowdown-cell]") ?? []).map((c) => c.getAttribute("data-lowdown-cell"));
   ok(JSON.stringify(h2) === JSON.stringify(["counted", "out", "counted"]), `hole 2: Raj sits out (${h2})`);
+  // 212.142: the counted scores carry the green highlight (not bold + underline)
+  const countedCell = card?.querySelector("[data-lowdown-hole='1'] [data-lowdown-cell='counted'] [data-counted]") as HTMLElement | null;
+  ok(!!countedCell && /214, 237, 217|#D6EDD9/i.test(countedCell.style.background) && !(card?.innerHTML || "").includes("underline"), "a counted score sits in the green highlight; no underline");
   await click(Array.from(card?.querySelectorAll("button") ?? []).find((b) => (b.textContent || "").includes("Lowdown")));
   ok(!!el.querySelector("[data-lowdown-board]"), "back to the leaderboard");
 
-  // ── match play, three teams: the round robin ──
+  // ── 212.142: three teams saved in match play read as one leaderboard (the round robin is retired) ──
   const three = [...teams, { id: "t3", name: "Team 3", a: ["u-f", "u-g"], b: [] }];
   const more = [...players, mk("f", "Kai Ito", 0, par, 3), mk("g", "Lee Ho", 0, par, 3)];
   const r3 = renderScreen(<LowdownView game={game({ lowdown_mode: "match", foursomes: three, lowdown_count: 1 })} players={more} user={{ id: "u-a" }} />);
   await tick();
-  ok(!!r3.el.querySelector("[data-lowdown-table]") && r3.el.querySelectorAll("[data-lowdown-table] tbody tr").length === 3, "three teams: the round-robin table");
-  ok(r3.el.querySelectorAll("[data-lowdown-match]").length === 3, "and its three matches");
+  ok(!r3.el.querySelector("[data-lowdown-table]") && r3.el.querySelectorAll("[data-lowdown-row]").length === 3, "three teams in match play: one leaderboard, no round robin");
+
+  // ── 212.142: a Ryder Cup Lowdown at 3 v 3 — each team its own group, so one can be ahead: "Reds thru 9 · Blues thru 8" ──
+  const reds = [mk("r1", "Ann Red", 0, par.slice(0, 9).concat(Array(9).fill(null)), 1), mk("r2", "Ben Red", 0, par.slice(0, 9).concat(Array(9).fill(null)), 1), mk("r3", "Cal Red", 0, par.slice(0, 9).concat(Array(9).fill(null)), 1)];
+  const blues = [mk("b1", "Dee Blue", 0, par.slice(0, 8).concat(Array(10).fill(null)), 2), mk("b2", "Eve Blue", 0, par.slice(0, 8).concat(Array(10).fill(null)), 2), mk("b3", "Fay Blue", 0, par.slice(0, 8).concat(Array(10).fill(null)), 2)];
+  const cupGame = game({ teams: [{ key: "A", name: "Reds" }, { key: "B", name: "Blues" }], lowdown_mode: "match", lowdown_team_size: 3, foursomes: [{ id: "m1", name: "Match 1", a: ["u-r1", "u-r2", "u-r3"], b: ["u-b1", "u-b2", "u-b3"] }] });
+  const rc = renderScreen(<LowdownView game={cupGame} players={[...reds, ...blues]} user={{ id: "u-r1" }} />);
+  await tick();
+  ok((rc.el.querySelector("[data-lowdown-match-thru]")?.textContent || "") === "Reds thru 9 · Blues thru 8", `each team's own progress (${rc.el.querySelector("[data-lowdown-match-thru]")?.textContent})`);
+
+  // ── 212.142: the recap's "who counted" — credits, the ★, every hole; none when every score counts ──
+  {
+    const ended = game({ status: "ended", lowdown_count: 1, lowdown_rotation: false });
+    const rc = buildRecap(ended, players, []);
+    const cr = rc.sections.lowdown?.credits ?? [];
+    ok(cr.length >= 1 && cr.some((t) => t.members.some((m) => m.star)), `best 1: who counted, with a ★ (${JSON.stringify(cr.map((t) => t.members.map((m) => m.line)))})`);
+    const body = renderScreen(<RecapBody game={ended} recap={rc} mode="app" />);
+    await tick();
+    ok(!!body.el.querySelector("[data-recap-every-hole]") && !!body.el.querySelector("[data-recap-every-hole] [data-counted]"), "Show every hole: the counted nets highlighted green");
+    const share = renderScreen(<RecapBody game={ended} recap={rc} mode="share" />);
+    await tick();
+    ok(!!share.el.querySelector("[data-recap-lowdown-star]") && !share.el.querySelector("[data-recap-credit]"), "the share image keeps only the ★ line");
+    const all = buildRecap(game({ status: "ended", lowdown_count: 2, lowdown_rotation: false, foursomes: [{ id: "t2", name: "Team 2", a: ["u-d", "u-e"], b: [] }] }), players, []);
+    ok((all.sections.lowdown?.credits ?? []).length === 0, "all 2 count: nothing to credit, no ★ for everyone");
+  }
 
   // ── the Results tab: 1 · the teams above 2 · the individual scores ──
   const res = renderScreen(<LowdownResults game={game()} players={players} user={{ id: "u-a" }} />);

@@ -6,7 +6,7 @@
  * The handlers call these and still make the same calls to the server. No behaviour change.
  */
 import { deriveTeamFoursomesFromGroups, type Foursome } from "./game-structure";
-import { scrambleTeeGroups, type ScrambleGroup } from "./scramble-teams";
+import { scrambleTeeGroups, cupLowdownTeeGroups, type ScrambleGroup } from "./scramble-teams";
 import { pkey } from "./game-shape";
 import type { Game, Player } from "./game-types";
 
@@ -27,7 +27,9 @@ export function teamPlayFoursomesAfter(game: G, nextPlayers: Player[]): Foursome
   if (!Array.isArray(game.teams) || game.teams.length !== 2) return null;
   // 212.65: + best-ball team skins (teams, foursomes present) — a 2 v 2 game like four-ball
   const bestBallSkins = game.game_type === "skins" && Array.isArray(game.foursomes);
-  if (game.game_type !== "fourball" && game.game_type !== "alt_shot" && game.game_type !== "trifecta" && game.game_type !== "scramble" && game.game_type !== "lowdown" && !bestBallSkins) return null;   // 212.141: + a Ryder Cup Lowdown
+  if (game.game_type !== "fourball" && game.game_type !== "alt_shot" && game.game_type !== "trifecta" && game.game_type !== "scramble" && !bestBallSkins) return null;
+  // 212.142: not a Ryder Cup Lowdown (212.141 had it here) — its matches are saved by the Teams step and its tee groups
+  // follow them (3 v 3: each team its own group), so re-deriving matches from groups would split every match
   return deriveTeamFoursomesFromGroups(nextPlayers, game.teams, game.foursomes);
 }
 
@@ -50,10 +52,18 @@ export function balancedMatchupFoursomes(game: G, nextPlayers: Player[], ph: (p:
 
 /** setScrambleTeams: each player's tee group once the scramble teams are saved (set_tee_groups assignments). */
 export function scrambleTeeAssignments(game: G, players: Player[], groups: ScrambleGroup[]) {
-  // 212.141: a Lowdown's teams map to tee groups the same way (a team never splits; teams of 2 pair up into foursomes);
-  // a Ryder Cup Lowdown keeps one group per match, as a Cup scramble does
+  // 212.141: a Lowdown's teams map to tee groups the same way (a team never splits; teams of 2 pair up into foursomes).
+  // 212.142: a Ryder Cup Lowdown — 2 v 2 shares a foursome, 3 v 3 and 4 v 4 put each team in its own group
+  // (lib/scramble-teams cupLowdownTeeGroups); a Cup scramble keeps one group per match
   const lowdownCup = game.game_type === "lowdown" && Array.isArray(game.teams) && game.teams.length === 2;
-  const tee = scrambleTeeGroups(groups, game.scramble_mode === "match" || lowdownCup ? "match" : "field", game.game_type === "scramble" && game.scramble_team_size === 1);
+  if (lowdownCup) {
+    const tee = cupLowdownTeeGroups(groups);
+    return players.map((p) => {
+      const gr = groups.find((x) => x.a.includes(pkey(p)) || x.b.includes(pkey(p)));
+      return { player: p.id, group: gr ? tee.get(`${gr.id}:${gr.a.includes(pkey(p)) ? "a" : "b"}`) ?? null : null };
+    });
+  }
+  const tee = scrambleTeeGroups(groups, game.scramble_mode === "match" ? "match" : "field", game.game_type === "scramble" && game.scramble_team_size === 1);
   return players.map((p) => {
     const gr = groups.find((x) => x.a.includes(pkey(p)) || x.b.includes(pkey(p)));
     return { player: p.id, group: gr ? tee.get(gr.id) ?? null : null };

@@ -15,7 +15,7 @@ import type { Game, Player } from "@/lib/game-types";
 import { isFullCard } from "@/lib/round-rules";
 import { scrambleResults } from "@/lib/scramble-game";
 import { colosseumStandings } from "@/lib/colosseum";
-import { lowdownResults, lowdownSubtitle, lowdownScoreText } from "@/lib/lowdown";
+import { lowdownResults, lowdownSubtitle, lowdownScoreText, lowdownCredits, lowdownCreditLine } from "@/lib/lowdown";
 import { indivSegScheme, segRanges, segValues, segLeadersFor } from "@/lib/segments";
 
 export type MatchRow = { winners: string[]; losers: string[]; result: string; team: string | null; halved: boolean; lead: number; thru: number };
@@ -41,6 +41,13 @@ export type RecapSections = {
     board: { pos: string; name: string; members: string; score: string }[];
     table: { pos: string; name: string; members: string; won: number; lost: number; halved: number; points: number; holes: number }[];
     matches: { name: string; line: string; a: string; b: string }[];
+    /** 212.142: who counted — each team's members with their credit line and share, ★ for the one who carried it, and
+     *  every hole (each member's net, counted / out, the team's counted nets to par) for "Show every hole". */
+    credits: {
+      team: string; toPar: number | null;
+      members: { name: string; line: string; share: number; star: boolean }[];
+      holes: { n: number; par: number; cells: { net: number | null; counted: boolean; out: boolean }[]; toPar: number | null }[];
+    }[];
   };
   tiles: Tile[];
   /** 212.71: the game's segments (sixes / nines) — each segment's winner(s) and value — when the game had a scheme. */
@@ -144,8 +151,24 @@ export function buildRecapSections(game: Game, players: Player[], altShotScores:
         const line = st.thru === 0 ? "Not started" : st.decided ? (lead === 0 ? "Halved" : `${lead > 0 ? m.aName : m.bName} won ${st.result}`) : lead === 0 ? `All square thru ${st.thru}` : `${lead > 0 ? m.aName : m.bName} ${Math.abs(lead)} UP thru ${st.thru}`;
         return { name: m.name ?? `${m.aName} v ${m.bName}`, line, a: `${m.aName}: ${members(memOf(m.a))}`, b: `${m.bName}: ${members(memOf(m.b))}` };
       }),
+      // 212.142 (cold review): only where scores were chosen — when every score counts there is nothing to credit (and
+      // everyone would share the ★); a member who played no complete hole (a no-show) is left out
+      credits: r.cards.filter((c) => c.thru > 0).flatMap((c) => {
+        const cr = lowdownCredits(c, game.holes_meta ?? []).filter((x) => x.played > 0);
+        if (!cr.length || cr.every((x) => x.counted === x.played)) return [];
+        const allStar = cr.every((x) => x.star);
+        return [{
+          team: c.matchName && r.cup ? `${c.name} · ${c.matchName}` : c.name, toPar: c.thru ? c.toPar : null,
+          members: cr.map((x) => ({ name: nameOfP(x.key), line: lowdownCreditLine(x, nh, r.rotation), share: x.played ? x.counted / x.played : 0, star: x.star && !allStar })),
+          holes: (game.holes_meta ?? []).map((h, i) => {
+            const hole = c.holes[i];
+            return { n: h.n, par: h.par, toPar: hole?.complete && hole.net != null ? hole.net - hole.par : null,
+              cells: cr.map((x) => x.key).map((k) => ({ net: hole?.nets[k] ?? null, counted: !!hole?.complete && hole.counted.includes(k), out: !!hole?.sitting.includes(k) })) };
+          }),
+        }];
+      }),
     };
-    out.sub = `${r.cards.length} teams · ${best} · ${r.mode === "stroke" ? "net, one leaderboard" : r.cup ? "team v team" : r.cards.length > 2 ? "everyone plays everyone" : "team v team"}${r.rotation ? " · sit-outs rotated" : ""}`;
+    out.sub = `${r.cards.length} teams · ${best} · ${r.mode === "stroke" ? "net, one leaderboard" : "team v team"}${r.rotation ? " · sit-outs rotated" : ""}`;
   }
   // ---- Colosseum (212.136): the table, and the biggest win among the decided matches ----
   if (game.game_type === "colosseum") {

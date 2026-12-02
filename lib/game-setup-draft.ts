@@ -48,6 +48,7 @@ export type GameSetupDraft = {
     scrambleMinDrives?: number | null;
     scrambleAllowance?: Record<string, number[]> | null;
     lowdownTeamSize?: 2 | 3 | 4; lowdownCount?: 1 | 2 | 3 | 4; lowdownRotation?: boolean;   // 212.141
+    teamVersus?: boolean; scrambleSize?: 2 | 3 | 4 | null;   // 212.142
   };
   flights: {
     mode: "off" | "oneoff";
@@ -86,6 +87,7 @@ export type GameSetupDraftInput = {
   scrambleMinDrives?: number | null;
   scrambleAllowance?: Record<string, number[]> | null;
   lowdownTeamSize?: 2 | 3 | 4; lowdownCount?: 1 | 2 | 3 | 4; lowdownRotation?: boolean;   // 212.141
+  teamVersus?: boolean; scrambleSize?: 2 | 3 | 4 | null;   // 212.142
   flightMode: "off" | "oneoff";
   flightCount: number;
   flightTeeIdx: Record<string, number>;
@@ -119,7 +121,7 @@ export function buildGameSetupDraft(i: GameSetupDraftInput): GameSetupDraft {
       skinsTeamStyle: i.skinsTeamStyle,
       skinsMode: i.skinsMode,
     },
-    structure: { team1: i.team1, team2: i.team2, teamColors: i.teamColors ?? [null, null], scrambleTeamSize: i.scrambleTeamSize, scrambleHandicap: i.scrambleHandicap, scrambleMinDrives: i.scrambleMinDrives ?? null, scrambleAllowance: i.scrambleAllowance ?? null, lowdownTeamSize: i.lowdownTeamSize, lowdownCount: i.lowdownCount, lowdownRotation: i.lowdownRotation },
+    structure: { team1: i.team1, team2: i.team2, teamColors: i.teamColors ?? [null, null], scrambleTeamSize: i.scrambleTeamSize, scrambleHandicap: i.scrambleHandicap, scrambleMinDrives: i.scrambleMinDrives ?? null, scrambleAllowance: i.scrambleAllowance ?? null, lowdownTeamSize: i.lowdownTeamSize, lowdownCount: i.lowdownCount, lowdownRotation: i.lowdownRotation, teamVersus: i.teamVersus, scrambleSize: i.scrambleSize ?? null },
     flights: { mode: i.flightMode, count: i.flightCount, teeIdxByFlight: i.flightTeeIdx },
     tees: { playerOverrides: i.playerTeeOverrides },
   };
@@ -153,6 +155,9 @@ export function toLegacySetupData(d: GameSetupDraft): LegacySetupData {
     ...(d.structure.teamColors && (d.structure.teamColors[0] || d.structure.teamColors[1]) ? { teamColors: d.structure.teamColors } : {}),
     ...(d.format.gameType === "scramble" ? { scrambleTeamSize: d.structure.scrambleTeamSize, scrambleHandicap: d.structure.scrambleHandicap, scrambleMinDrives: d.structure.scrambleMinDrives ?? null, scrambleAllowance: d.structure.scrambleAllowance ?? null } : {}),
     ...(d.format.gameType === "lowdown" ? { lowdownTeamSize: d.structure.lowdownTeamSize, lowdownCount: d.structure.lowdownCount, lowdownRotation: d.structure.lowdownRotation } : {}),   // 212.141
+    // 212.142: only when set, so every other draft is stored exactly as before
+    ...((d.format.gameType === "scramble" || d.format.gameType === "lowdown") && d.structure.teamVersus ? { teamVersus: true } : {}),
+    ...(d.format.gameType === "scramble" && d.structure.scrambleSize ? { scrambleSize: d.structure.scrambleSize } : {}),
     flightMode: d.flights.mode,
     flightCount: d.flights.count,
     flightTeeIdx: d.flights.teeIdxByFlight,
@@ -187,6 +192,7 @@ export function fromLegacySetupDraft(d: SetupDraft): GameSetupDraft {
     teamColors: d.teamColors ?? [null, null],
     scrambleTeamSize: d.scrambleTeamSize, scrambleHandicap: d.scrambleHandicap, scrambleMinDrives: d.scrambleMinDrives ?? null, scrambleAllowance: d.scrambleAllowance ?? null,
     lowdownTeamSize: d.lowdownTeamSize, lowdownCount: d.lowdownCount, lowdownRotation: d.lowdownRotation,
+    teamVersus: d.teamVersus, scrambleSize: d.scrambleSize ?? null,
     flightMode: d.flightMode === "oneoff" ? "oneoff" : "off",
     flightCount: d.flightCount && d.flightCount >= 2 && d.flightCount <= 4 ? d.flightCount : 3,
     flightTeeIdx: d.flightTeeIdx || {},

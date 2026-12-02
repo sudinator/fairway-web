@@ -34,11 +34,18 @@ async function main() {
   ok(t.includes("Dormie — a half of any hole wins it") && t.includes("Mike can't win"), `what is needed from here: dormie (${(c.el.querySelector("[data-h2h-needed]")?.textContent || "").slice(0, 80)})`);
   ok(c.el.querySelectorAll("[data-h2h-row]").length === 18 && !!c.el.querySelector("[data-h2h-out]"), "18 rows and the Out line");
   const row1 = c.el.querySelector("[data-h2h-row='1']")?.textContent || "";
-  ok(row1.includes("W") && row1.includes("1 up"), `hole 1: won, 1 up (${row1})`);
+  ok(row1.includes("W") && row1.includes("1UP"), `hole 1: won, 1 up (${row1})`);
   const row6 = c.el.querySelector("[data-h2h-row='6']")?.textContent || "";
-  ok(row6.includes("L") && row6.includes("3 up"), `hole 6: lost, back to 3 up (${row6})`);
+  ok(row6.includes("L") && row6.includes("3UP"), `hole 6: lost, back to 3 up (${row6})`);
   ok(t.includes("Strokes to come") && t.includes("Amit: none") && t.includes("Mike: 12, 13, 14, 15, 16, 17, 18") && t.includes("The swing") && t.includes("Amit's best 7 up (after 11)"), "strokes to come and the swing");
   ok(t.includes("MATCH PROGRESSION"), "the progression eyebrow (the mobile contract's anchor)");
+  // 212.142 (owner: the BNN standard): names wrap (no ellipsis), uppercase headers, the short state, Out / In / Tot
+  const nameTh = c.el.querySelector("[data-h2h-name='a']") as HTMLElement | null;
+  ok(!!nameTh && nameTh.style.whiteSpace === "normal" && nameTh.style.textOverflow !== "ellipsis", "a long name wraps onto two lines rather than '…'");
+  ok(["HOLE", "GROSS", "NET", "WON", "MATCH"].every((x) => (c.el.querySelector("[data-h2h-table] thead")?.textContent || "").includes(x)), "uppercase headers like the other scorecards");
+  ok(!!c.el.querySelector("[data-h2h-in]") && !!c.el.querySelector("[data-h2h-tot]"), "In and Tot lines under the back nine");
+  ok((c.el.querySelector("[data-h2h-tot]")?.textContent || "").includes("7UP"), `Tot carries the latest state, 7UP (${c.el.querySelector("[data-h2h-tot]")?.textContent})`);
+  ok(!/\b\d+ (up|down)\b|A\/S/.test(c.el.querySelector("[data-h2h-table] tbody")?.textContent || ""), "no long-form 'up' / 'down' / 'A/S' inside the table");
 
   // 2. the leaderboard under the card: everyone, net to par, v you; a tap opens the card and back returns
   const lb = renderScreen(<IndividualLeaderboard game={game} players={players} user={{ id: "u-a" }} />);

@@ -10,6 +10,9 @@ export const C = {
   // Quiet chip on a scorecard cell — the Stableford points box. Named rather than a literal so the
   // palette stays closed (186.2); the same value already appears elsewhere as a legacy literal.
   cellChip: "#F4F0E1",
+  // 212.142 (owner, Dec 2: "the green highlights are fine keeping with the format"): a score that COUNTED for its team
+  // (the Lowdown) — a soft green tint with a green ring; the number stays in dark ink (C.ink on countedFill ~13:1).
+  countedFill: "#D6EDD9", countedRing: "#3D8B5A",
   faint: "#676253", line: "#D8D2BE",
   birdie: "#B83A2E", bogey: "#2E5AB8", gold: "#C9A227", sage: "#B2CBBD",
   dot: "#E8730C", parBlue: "#1E3A8A", indivDot: "#8FC4EE",

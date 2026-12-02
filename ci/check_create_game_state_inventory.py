@@ -14,7 +14,7 @@ actual_refs = set(re.findall(r'const\s+([A-Za-z0-9_]+)\s*=\s*React\.useRef', blo
 domain = {
   'name','matchDate','pickedFav','teeIdx','idxStr','gameType','allowancePct','matchLength','flightMode','flightCount',
   'hcpOverrides','teamScoreMode','strokeBasis','fmtFamily','matchKind','teamMode',
-  'skinsTeamStyle','skinsMode','team1','team2','teamColours','scrambleTeamSize','scrambleHandicap','scrambleMinDrives','scrambleAllowance','lowdownTeamSize','lowdownCount','lowdownRotation','selectedPlayers','guestPlayers','teeAssignments',
+  'skinsTeamStyle','skinsMode','team1','team2','teamColours','scrambleTeamSize','scrambleHandicap','scrambleMinDrives','scrambleAllowance','lowdownTeamSize','lowdownCount','lowdownRotation','teamVersus','scrambleSize','selectedPlayers','guestPlayers','teeAssignments',
   'draftGroups',   # 212.41: one-step teams — saved in the local draft (oneStepTeams)
   'draftLineup',   # 212.43: the four-ball family's line-up — saved in the local draft (oneStepLineup)
 

@@ -36,6 +36,9 @@ export type SetupDraft = {
   lowdownTeamSize?: 2 | 3 | 4;
   lowdownCount?: 1 | 2 | 3 | 4;
   lowdownRotation?: boolean;
+  /** 212.142: two teams playing team v team (absent = one leaderboard); a scramble's chosen team size (absent = suggested). */
+  teamVersus?: boolean;
+  scrambleSize?: 2 | 3 | 4 | null;
   flightMode?: string;
   flightCount?: number;
   // Create Game tee inheritance (177.50+). Optional so all older saved drafts still load.

@@ -10,29 +10,37 @@ import { C } from "@/lib/golf";
 import { btn, inputStyle } from "@/components/ui";
 import { chBasis, pkey, scrambleMethodOf } from "@/lib/game-shape";
 import { scrambleTeamHandicap, customAllowanceFor } from "@/lib/scramble";
-import { balanceScrambleTeams, scrambleSetupProblem, scrambleTeeGroups, SCRAMBLE_GROUP_MAX, type ScrambleGroup } from "@/lib/scramble-teams";
+import { balanceScrambleTeams, scrambleSetupProblem, scrambleTeeGroups, scrambleTeamName, legendTeamNames, legendSeed, versusNamed, cupScrambleMatches, cupSideNames, SCRAMBLE_GROUP_MAX, type ScrambleGroup } from "@/lib/scramble-teams";
+import { defaultScrambleSize } from "@/lib/one-step-create";
 import { SCRAMBLE_METHOD_LABEL, scrambleMethodText } from "@/lib/scramble-method";
 import type { Game, Player } from "@/lib/game-types";
-import { lowdownCountOf, lowdownSetupProblem, lowdownSubtitle, sittersFor } from "@/lib/lowdown";
+import { lowdownCountOf, lowdownSetupProblem, lowdownSubtitle, sittersFor, lowdownModeOf } from "@/lib/lowdown";
 
 type Slot = { groupId: string; side: "a" | "b"; name: string; members: string[]; hcp: number | null; matchName: string | null };
 
-/** Every team slot in order (team v team: both sides of every match). */
-function slotsOf(groups: ScrambleGroup[], mode: "field" | "match"): Slot[] {
+/** Every team slot in order (team v team: both sides of every match). 212.142: each team's own name (a legend, or the
+ *  organizer's), the Cup's side names in a Ryder Cup game, "Team N" for a game saved before names existed. */
+function slotsOf(groups: ScrambleGroup[], mode: "field" | "match", sideNames: [string, string] | null): Slot[] {
   const out: Slot[] = [];
   let n = 0;
   for (const g of groups) for (const side of mode === "match" ? (["a", "b"] as const) : (["a"] as const)) {
     n++;
     const h = g[side === "a" ? "a_hcp" : "b_hcp"];
-    out.push({ groupId: g.id, side, name: `Team ${n}`, members: (g[side] || []) as string[], hcp: typeof h === "number" ? h : null, matchName: mode === "match" && side === "a" ? g.name : null });
+    out.push({ groupId: g.id, side, name: scrambleTeamName(g, side, n, sideNames), members: (g[side] || []) as string[], hcp: typeof h === "number" ? h : null, matchName: mode === "match" && side === "a" && (sideNames || groups.length > 1) ? g.name : null });
   }
   return out;
 }
 
-export function ScrambleTeamsBuilder({ game, players, readOnly, onSave }: {
+export function ScrambleTeamsBuilder({ game, players, readOnly, onSave, teamSize: pickedSize }: {
   game: Game; players: Player[]; readOnly: boolean; onSave: (groups: ScrambleGroup[]) => Promise<void> | void;
+  /** 212.142: the team size picked on Format (Create's draft); Manage Game reads the game's own (or the teams') */
+  teamSize?: 1 | 2 | 3 | 4 | null;
 }) {
   const [busy, setBusy] = useState(false);
+  // 212.142 (owner: "Balanced by handicap" or "pick my own" — no re-sizing here): balanced shows the teams and a
+  // Rebalance at the same size; "Pick my own" adds each player's team selector
+  const [pickOwn, setPickOwn] = useState(false);
+  const [renaming, setRenaming] = useState<string | null>(null);
   // 212.141: the Lowdown builds its teams here too — own ball, so no team handicap: "Best 2 of 3", and each player's
   // sit-out holes when uneven teams rotate (the line-up order IS the rotation order)
   const lowdown = game.game_type === "lowdown";
@@ -49,7 +57,8 @@ export function ScrambleTeamsBuilder({ game, players, readOnly, onSave }: {
   const byKey = new Map(players.map((p) => [pkey(p), p]));
   const ch = (p: Player) => Number(chBasis(p, game.course_par, nh >= 18 ? undefined : nh) ?? 0);
   const groups = (Array.isArray(game.foursomes) ? game.foursomes : []) as unknown as ScrambleGroup[];
-  const slots = slotsOf(groups, mode);
+  const cup = Array.isArray(game.teams) && game.teams.length === 2 ? cupSideNames(game) : null;
+  const slots = slotsOf(groups, mode, mode === "match" ? cup : null);
   const slotOf = (key: string) => slots.findIndex((t) => t.members.includes(key));
   const noShows = out.map((p) => ({ key: pkey(p), name: p.display_name }));
   const problem = lowdown
@@ -75,7 +84,9 @@ export function ScrambleTeamsBuilder({ game, players, readOnly, onSave }: {
   const save = async (next: ScrambleGroup[]) => { setBusy(true); try { await onSave(next); } finally { setBusy(false); } };
   // empty teams disappear (a match only when both sides are empty)
   const tidy = (gs: ScrambleGroup[]) => gs.filter((g) => g.a.length || g.b.length);
-  const newGroup = (n: number): ScrambleGroup => (mode === "match" ? { id: `match-${Date.now()}-${n}`, name: `Match ${n}`, a: [], b: [] } : { id: `team-${Date.now()}-${n}`, name: `Team ${n}`, a: [], b: [] });
+  // 212.142: a new team gets a legend's name no other team has
+  const freshName = () => legendTeamNames(1, slots.map((t) => t.name), legendSeed(live.map(pkey)) + slots.length)[0];
+  const newGroup = (n: number): ScrambleGroup => (mode === "match" ? { id: `match-${Date.now()}-${n}`, name: `Match ${n}`, a: [], b: [] } : { id: `team-${Date.now()}-${n}`, name: freshName(), a: [], b: [] });
   /** place a player: "" = no team, "new" = a new team, else a slot index */
   const place = (key: string, choice: string) => {
     let next = groups.map((g) => ({ ...g, a: g.a.filter((k) => k !== key), b: g.b.filter((k) => k !== key) }));
@@ -90,7 +101,47 @@ export function ScrambleTeamsBuilder({ game, players, readOnly, onSave }: {
     }
     void save(tidy(next));
   };
-  const balance = (n: 1 | 2 | 3 | 4) => { const next = balanceScrambleTeams(live.map((p) => ({ key: pkey(p), ch: ch(p) })), n, mode); if (next) void save(next); };
+  // 212.142: the size is the game's — picked once on Format. Manage Game: a Lowdown's stored size; a scramble's teams
+  // as they are (their largest), or the suggested size for the field when there are none yet.
+  const currentMax = Math.max(0, ...slots.map((t) => t.members.length));
+  const size: 1 | 2 | 3 | 4 = captains ? 1 : (pickedSize && pickedSize !== 1 ? pickedSize
+    : lowdown ? ((Number(game.lowdown_team_size) || 3) as 2 | 3 | 4)
+    : mode === "match" && cup ? ((Number(game.scramble_team_size) || 2) as 2 | 3 | 4)
+    : currentMax >= 2 ? (Math.min(4, currentMax) as 2 | 3 | 4) : defaultScrambleSize(live.length));
+  const keep = (next: ScrambleGroup[]) => {
+    // the names the teams already have survive a rebalance, team by team in order; any further team takes a legend
+    // nobody has (212.142 cold review: a kept name and a fresh legend could collide)
+    const old = slotsOf(groups, mode, null).map((t) => t.name).filter((x) => !/^Team \d+$/.test(x));
+    if (!old.length || (mode === "match" && cup)) return next;
+    const count = mode === "match" ? next.reduce((n, g) => n + (g.a.length ? 1 : 0) + (g.b.length ? 1 : 0), 0) : next.length;
+    const names = [...old.slice(0, count), ...legendTeamNames(Math.max(0, count - old.length), old, legendSeed(live.map(pkey)))];
+    if (mode === "field") return next.map((g, i) => ({ ...g, name: names[i] }));
+    let k = 0;
+    return next.map((g) => versusNamed(g, g.a.length ? names[k++] : null, g.b.length ? names[k++] : null));
+  };
+  const balance = () => {
+    const tp = live.map((p) => ({ key: pkey(p), ch: ch(p) }));
+    // a Ryder Cup game: teams within each side, side v side, at the session's size
+    const next = cup && mode === "match"
+      ? cupScrambleMatches(live.filter((p) => p.team === game.teams![0].key).map((p) => ({ key: pkey(p), ch: ch(p) })), live.filter((p) => p.team === game.teams![1].key).map((p) => ({ key: pkey(p), ch: ch(p) })), size as 2 | 3 | 4)
+      // a club game's team v team is exactly two teams — split the field in two (212.142 cold review: at the suggested
+      // size 7 players made three teams and an unbalanceable match)
+      : balanceScrambleTeams(tp, mode === "match" ? (Math.min(4, Math.max(2, Math.ceil(live.length / 2))) as 2 | 3 | 4) : size, mode);
+    if (next) void save(keep(next));
+  };
+  const [renameNote, setRenameNote] = useState<string | null>(null);
+  const rename = (t: Slot, raw: string) => {
+    const name = raw.trim().replace(/\s+/g, " ").slice(0, 30);
+    setRenaming(null); setRenameNote(null);
+    if (!name || name === t.name) return;
+    const full = /^team\b/i.test(name) ? name : `Team ${name}`;
+    // no two teams alike, and not a bare number (that reads as the team's place, "Team 3")
+    if (slots.some((x) => x !== t && x.name.toLowerCase() === full.toLowerCase())) { setRenameNote(`Another team is already called ${full}.`); return; }
+    if (/^Team \d+$/i.test(full) || / v /.test(full)) { setRenameNote("Pick a name, not a number."); return; }
+    void save(groups.map((g) => (g.id !== t.groupId ? g : mode === "match"
+      ? versusNamed(g, t.side === "a" ? full : (g.a_name ?? slots.find((x) => x.groupId === g.id && x.side === "a")?.name ?? null), t.side === "b" ? full : (g.b_name ?? slots.find((x) => x.groupId === g.id && x.side === "b")?.name ?? null))
+      : { ...g, name: full })));
+  };
   // 212.34 (owner): GROUPS ON THE COURSE — small teams (2 players, or captains) can share a tee group, so one scorer
   // keeps one card for every team in it. Shown from the players' SAVED tee groups (what scoring uses); a change pins
   // every team's group (foursomes[].tee) so later team edits keep the plan; lib/scramble-teams applies the rules.
@@ -102,6 +153,7 @@ export function ScrambleTeamsBuilder({ game, players, readOnly, onSave }: {
     return saved.length ? Math.min(...saved) : plan.get(g.id) ?? 1;
   };
   const teamSize = (g: ScrambleGroup) => g.a.length + g.b.length;
+  const nameOfGroup = (g: ScrambleGroup) => slots.find((t) => t.groupId === g.id)?.name ?? g.name;
   const current = new Map(teams.map((g) => [g.id, groupOf(g)]));
   const groupNos = Array.from(new Set(current.values())).sort((x, y) => x - y);
   const loadOf = (n: number) => teams.filter((g) => current.get(g.id) === n).reduce((t, g) => t + teamSize(g), 0);
@@ -120,7 +172,7 @@ export function ScrambleTeamsBuilder({ game, players, readOnly, onSave }: {
       {lowdown ? (
         <>
           <div data-lowdown-teams-head style={{ color: C.cream, fontSize: 12.5, fontWeight: 700 }}>
-            Teams of 2 to 4 · {lowdownSubtitle(count, pool)} · {game.lowdown_mode === "match" ? "team v team" : "one leaderboard"}
+            Teams of 2 to 4 · {lowdownSubtitle(count, pool)} · {lowdownModeOf(game as never) === "match" ? "team v team" : "one leaderboard"}
           </div>
           <details data-lowdown-method style={{ color: C.sage, fontSize: 12, lineHeight: 1.45, marginTop: 4 }}>
             <summary style={{ cursor: "pointer" }}>Everyone plays their own ball; each hole a team counts its best {count} net score{count === 1 ? "" : "s"}. <span style={{ color: C.gold }}>Uneven teams?</span></summary>
@@ -141,19 +193,25 @@ export function ScrambleTeamsBuilder({ game, players, readOnly, onSave }: {
       </>)}
 
       {!readOnly ? (captains ? (
-        <button disabled={busy || !live.length} onClick={() => balance(1)} style={{ ...btn(!groups.length), width: "100%", marginTop: 10, fontSize: 13 }}>{groups.length ? "Remake: a team for each captain" : "A team for each captain"}</button>
+        <button disabled={busy || !live.length} onClick={() => balance()} style={{ ...btn(!groups.length), width: "100%", marginTop: 10, fontSize: 13 }}>{groups.length ? "Remake: a team for each captain" : "A team for each captain"}</button>
       ) : (
         <>
-          <div style={{ color: C.sage, fontSize: 11, fontWeight: 800, letterSpacing: 1, marginTop: 12 }}>{groups.length ? "REBALANCE AS TEAMS OF" : "MAKE BALANCED TEAMS OF"}</div>
-          <div style={{ display: "flex", gap: 8, marginTop: 6 }}>
-            {([2, 3, 4] as const).map((n) => <button key={n} disabled={busy || live.length < 2} onClick={() => balance(n)} style={{ ...btn(false), flex: 1, fontSize: 13 }}>{n} players</button>)}
+          {/* 212.142: the size was picked on Format — here only how the teams are made */}
+          <div style={{ color: C.sage, fontSize: 11, fontWeight: 800, letterSpacing: 1, marginTop: 12 }}>TEAMS OF {size}</div>
+          <div data-teams-method style={{ display: "flex", gap: 8, marginTop: 6 }}>
+            <button data-teams-method-opt="balanced" disabled={busy} onClick={() => { setPickOwn(false); if (!groups.length) balance(); }} style={{ ...btn(!pickOwn), flex: 1, fontSize: 13 }}>Balanced by handicap</button>
+            <button data-teams-method-opt="own" disabled={busy} onClick={() => setPickOwn(true)} style={{ ...btn(pickOwn), flex: 1, fontSize: 13 }}>Pick my own</button>
           </div>
-          <div style={{ color: C.sage, fontSize: 11.5, marginTop: 6 }}>…or choose each player&apos;s team below.</div>
+          {!pickOwn ? (
+            <button data-teams-rebalance disabled={busy || live.length < 2} onClick={() => balance()} style={{ ...btn(false), width: "100%", marginTop: 8, fontSize: 13 }}>{groups.length ? `Rebalance (teams of ${size})` : `Make balanced teams of ${size}`}</button>
+          ) : <div style={{ color: C.sage, fontSize: 11, marginTop: 6 }}>Choose each player&apos;s team below.</div>}
         </>
       )) : null}
+      {renameNote ? <div data-team-rename-note style={{ color: C.gold, fontSize: 12, marginTop: 8 }}>{renameNote}</div> : null}
       {problem ? <div data-scramble-problem style={{ color: C.gold, fontSize: 12.5, marginTop: 10 }}>{problem}</div> : null}
 
-      {/* PLAYERS — one column, a team selector on the right */}
+      {/* PLAYERS — one column, a team selector on the right (212.142: with "Pick my own", or when someone isn't on a team) */}
+      {pickOwn || captains || live.some((p) => slotOf(pkey(p)) < 0) || out.some((p) => slotOf(pkey(p)) >= 0) ? (<>
       <div style={{ color: C.gold, fontSize: 11, fontWeight: 800, letterSpacing: 1, marginTop: 14 }}>PLAYERS</div>
       <div data-scramble-players style={{ background: C.greenLight, borderRadius: 12, padding: "8px 12px", marginTop: 6 }}>
         {sortByName(live).map((p, i) => {   /* 212.48: alphabetical by first name */
@@ -195,6 +253,8 @@ export function ScrambleTeamsBuilder({ game, players, readOnly, onSave }: {
         })}
       </div>
 
+      </>) : null}
+
       {/* SUMMARY — the teams, below */}
       {slots.some((t) => t.members.length) ? <div style={{ color: C.gold, fontSize: 11, fontWeight: 800, letterSpacing: 1, marginTop: 16 }}>TEAMS</div> : null}
       {mixed ? <div data-scramble-mixed style={{ color: C.sage, fontSize: 11.5, marginTop: 4 }}>Teams of different sizes ({slots.filter((t) => t.members.length).map((t) => `${t.name}: ${t.members.length}`).join(", ")}) — {lowdown ? (rotate ? `the bigger teams sit players out in turn, so every team counts its best ${count} of ${pool}.` : `each team counts its best ${count} from all its players (rotation off).`) : "each uses the percentages for its own size."}</div> : null}
@@ -208,7 +268,16 @@ export function ScrambleTeamsBuilder({ game, players, readOnly, onSave }: {
             {t.matchName ? <div style={{ color: C.gold, fontSize: 11, fontWeight: 800, letterSpacing: 1, marginTop: 12 }}>{t.matchName.toUpperCase()}</div> : null}
             <div data-scramble-team={t.name} style={{ background: C.greenLight, borderRadius: 12, padding: "8px 12px", marginTop: 8 }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
-                <span style={{ color: C.cream, fontWeight: 800, fontSize: 14 }}>{t.name}{!captains ? <span style={{ color: C.sage, fontWeight: 500, fontSize: 12 }}> · {members.length} player{members.length === 1 ? "" : "s"}{members.length >= maxPer ? " (full)" : ""}</span> : null}</span>
+                <span style={{ color: C.cream, fontWeight: 800, fontSize: 14, flex: 1, minWidth: 0 }}>
+                  {/* 212.142: tap a team's name to rename it (a Ryder Cup side's name is the Cup's) */}
+                  {renaming === `${t.groupId}:${t.side}` ? (
+                    <input autoFocus aria-label={`Rename ${t.name}`} defaultValue={t.name} maxLength={30} data-team-rename-input
+                      onBlur={(e) => rename(t, e.currentTarget.value)} onKeyDown={(e) => { if (e.key === "Enter") (e.currentTarget as HTMLInputElement).blur(); if (e.key === "Escape") setRenaming(null); }}
+                      style={{ ...inputStyle, padding: "6px 12px", width: "100%" }} />
+                  ) : !readOnly && !(mode === "match" && cup) ? (
+                    <button type="button" data-team-rename={t.name} onClick={() => setRenaming(`${t.groupId}:${t.side}`)} style={{ background: "none", border: "none", padding: "8px 0", minHeight: 36, color: C.cream, fontWeight: 800, fontSize: 14, cursor: "pointer", textAlign: "left" }}>{t.name} <span aria-hidden style={{ color: C.sage, fontSize: 12, fontWeight: 500 }}>✎</span></button>
+                  ) : t.name}
+                  {!captains ? <span style={{ color: C.sage, fontWeight: 500, fontSize: 12 }}> · {members.length} player{members.length === 1 ? "" : "s"}{members.length >= maxPer ? " (full)" : ""}</span> : null}</span>
                 {!lowdown && method === "agreed" && !readOnly ? null : <span style={{ color: C.gold, fontWeight: 800, fontSize: 13 }}>{shown}</span>}
               </div>
               {members.map((p, i) => {
@@ -243,18 +312,18 @@ export function ScrambleTeamsBuilder({ game, players, readOnly, onSave }: {
             const inGroup = teams.filter((g) => current.get(g.id) === n);
             return (
               <div key={n} data-scramble-group={`Group ${n}`} style={{ background: C.greenLight, borderRadius: 12, padding: "8px 12px", marginTop: 8 }}>
-                <div style={{ color: C.cream, fontWeight: 800, fontSize: 14 }}>Group {n}<span style={{ color: C.sage, fontWeight: 500, fontSize: 12 }}> · {loadOf(n)} {captains ? "team" : "player"}{loadOf(n) === 1 ? "" : "s"}</span></div>
+                <div data-scramble-group-head style={{ color: C.cream, fontWeight: 800, fontSize: 14 }}>Group {n}: {inGroup.map((g) => nameOfGroup(g)).join(" + ")}<span style={{ color: C.sage, fontWeight: 500, fontSize: 12 }}> · {loadOf(n)} {captains ? "team" : "player"}{loadOf(n) === 1 ? "" : "s"}</span></div>
                 {inGroup.map((g) => {
                   const names = [...g.a, ...g.b].map((k) => byKey.get(k)?.display_name).filter(Boolean).join(", ");
                   const fits = groupNos.filter((m) => m === n || loadOf(m) + teamSize(g) <= SCRAMBLE_GROUP_MAX);
                   return (
-                    <div key={g.id} data-scramble-group-team={g.name} style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 6 }}>
+                    <div key={g.id} data-scramble-group-team={nameOfGroup(g)} style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 6 }}>
                       <span style={{ flex: 1, minWidth: 0, fontSize: 13 }}>
-                        <span style={{ display: "block", color: C.cream, fontWeight: 700 }}>{g.name}</span>
+                        <span style={{ display: "block", color: C.cream, fontWeight: 700 }}>{nameOfGroup(g)}</span>
                         <span style={{ display: "block", color: C.sage, fontSize: 11.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{names}</span>
                       </span>
                       {readOnly ? null : (
-                        <select aria-label={`Group for ${g.name}`} disabled={busy} value={String(n)} onChange={(e) => moveTeam(g.id, e.target.value)}
+                        <select aria-label={`Group for ${nameOfGroup(g)}`} disabled={busy} value={String(n)} onChange={(e) => moveTeam(g.id, e.target.value)}
                           style={{ ...inputStyle, width: 130, flexShrink: 0, padding: "8px 12px", fontSize: 13 }}>
                           {fits.map((m) => <option key={m} value={String(m)}>Group {m}</option>)}
                           {inGroup.length > 1 ? <option value="new">Own group</option> : null}

@@ -54,7 +54,9 @@ export function gameResultFor(game: Game, players: Player[], userId: string): Ga
     const row = st.rows.find((r) => r.key === pkey(meP));
     if (!row || !row.played) return { ...NONE, lines: [{ text: "No match was played" }] };
     const tied = st.rows.some((r) => r !== row && r.rank === row.rank);
-    return { result: `${tied ? "T" : ""}${ordinal(row.rank)} of ${st.rows.length}`, caption: null, lines: [{ text: `${row.won}-${row.lost}-${row.halved} W-L-H · ${fmtHalf(row.points)} pt${row.points === 1 ? "" : "s"}` }] };
+    // 212.142: the winner's line says so — "Champion of the Colosseum" (a shared first: "Shared the Colosseum crown")
+    const crown = game.status === "ended" && row.rank === 1 ? (tied ? "Shared the Colosseum crown" : "Champion of the Colosseum") : null;
+    return { result: `${tied ? "T" : ""}${ordinal(row.rank)} of ${st.rows.length}`, caption: null, lines: [...(crown ? [{ text: crown }] : []), { text: `${row.won}-${row.lost}-${row.halved} W-L-H · ${fmtHalf(row.points)} pt${row.points === 1 ? "" : "s"}` }] };
   }
   if (game.game_type === "lowdown") {   // 212.141: my TEAM's place and score (or match), from the same engine as the game screen
     if (!meP) return NONE;

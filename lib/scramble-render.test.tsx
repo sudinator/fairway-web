@@ -49,15 +49,26 @@ ok(m.matches.length === 1 && /^Team (1|2) (won|\\d+ UP)|All square|Halved/.test(
   const t = renderScreen(<ScrambleTeamsBuilder game={game()} players={players} readOnly={false} onSave={(g) => { saved = g; }} />);
   const txt = t.el.textContent || "";
   ok(txt.includes("Team handicap 7") && txt.includes("4.2 × 25% = 1.1") && txt.includes("7.44, rounded to 7"), `handicap breakdown shown (${txt.slice(0, 200)})`);
-  const btn = Array.from(t.el.querySelectorAll("button")).find((b) => b.textContent === "4 players") as HTMLButtonElement;
+  // 212.142: no re-sizing here — "Rebalance" at the teams' own size (4), and the size buttons are gone
+  ok(!Array.from(t.el.querySelectorAll("button")).some((b) => /^[234] players$/.test(b.textContent || "")), "no 2 / 3 / 4 size buttons on the Teams step");
+  const btn = t.el.querySelector("[data-teams-rebalance]") as HTMLButtonElement;
+  ok(!!btn && (btn.textContent || "").includes("teams of 4"), `Rebalance at the same size (${btn?.textContent})`);
   btn.click();
-  ok(Array.isArray(saved) && (saved as unknown[]).length === 2, "balanced teams of 4: two teams of four");
-  (Array.from(t.el.querySelectorAll("button")).find((b) => b.textContent === "2 players") as HTMLButtonElement).click();
-  ok(Array.isArray(saved) && (saved as any[]).length === 4 && (saved as any[]).every((g) => g.a.length === 2), `balanced teams of 2: four teams of two (got ${JSON.stringify(saved)?.slice(0, 120)})`);
-  ok((t.el.textContent || "").includes("Team 1 · 4 players (full)"), "each team shows its player count, full at 4");
+  ok(Array.isArray(saved) && (saved as unknown[]).length === 2 && (saved as any[]).every((g) => g.a.length === 4), "rebalanced: two teams of four");
+  ok((t.el.querySelector("[data-scramble-team='Team 1']")?.textContent || "").includes("· 4 players (full)"), "each team shows its player count, full at 4");
+  ok(!!t.el.querySelector("[data-teams-method-opt='balanced']") && !!t.el.querySelector("[data-teams-method-opt='own']"), "Balanced by handicap / Pick my own");
+  ok(!t.el.querySelector("[data-scramble-players]"), "balanced: the per-player selectors stay out of the way");
+  act(() => { (t.el.querySelector("[data-teams-method-opt='own']") as HTMLButtonElement).click(); });
+  ok(!!t.el.querySelector("[data-scramble-players]"), "Pick my own: each player's team selector");
+  // rename: tap the name, type, leave the field
+  act(() => { (t.el.querySelector("[data-team-rename]") as HTMLButtonElement).click(); });
+  const input = t.el.querySelector("[data-team-rename-input]") as HTMLInputElement;
+  ok(!!input, "tapping a team's name opens a field");
+  act(() => { input.value = "Eagles"; input.dispatchEvent(new Event("focusout", { bubbles: true })); });
+  ok(Array.isArray(saved) && (saved as any[])[0].name === "Team Eagles", `renamed: "Team Eagles" (got ${(saved as any[])?.[0]?.name})`);
   t.unmount();
   const empty = renderScreen(<ScrambleTeamsBuilder game={game({ foursomes: [] })} players={players} readOnly={false} onSave={() => {}} />);
-  ok((empty.el.textContent || "").includes("MAKE BALANCED TEAMS OF") && (empty.el.textContent || "").includes("Make the teams — Setup → Teams."), "no teams yet: says so, offers balanced teams of 2, 3 or 4");
+  ok((empty.el.textContent || "").includes("Make balanced teams of") && (empty.el.textContent || "").includes("Make the teams — Setup → Teams."), "no teams yet: says so, offers balanced teams at the size");
   empty.unmount();
 }
 // the recap

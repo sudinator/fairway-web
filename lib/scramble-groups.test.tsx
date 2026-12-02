@@ -5,7 +5,8 @@
 import { renderScreen, ok, report } from "./screen-harness";
 import * as React from "react";
 import { act } from "react";
-import { scrambleTeeGroups, type ScrambleGroup } from "@/lib/scramble-teams";
+import { scrambleTeeGroups, cupLowdownTeeGroups, type ScrambleGroup } from "@/lib/scramble-teams";
+import { scrambleTeeAssignments, teamPlayFoursomesAfter } from "@/lib/structure-ops";
 import { ScrambleTeamsBuilder } from "@/components/game/scramble-teams-builder";
 import { GroupScorecard } from "@/components/game/scorecard-views";
 import type { Game, Player } from "@/lib/game-types";
@@ -69,6 +70,22 @@ const game = (fs: ScrambleGroup[], extra: Record<string, unknown> = {}) => ({ id
   ok((w.el.querySelector('[data-scramble-group="Group 1"]')?.textContent || "").includes("1 team") && (w.el.textContent || "").includes("Up to 4 teams a group"), "captains: counted as teams, not players");
   eq([...(w.el.querySelector('[aria-label="Group for Team 2"]') as HTMLSelectElement).options].map((o) => o.textContent), ["Group 1", "Group 2", "Group 3"], "captains: any captain can join another");
   w.unmount();
+}
+
+// --- 212.142: a Ryder Cup Lowdown's tee groups (owner: "it is typically a max of 4 people playing a hole at a time") ---
+{
+  const M = (id: string, a: string[], b: string[]): ScrambleGroup => ({ id, name: id, a, b });
+  const g2 = cupLowdownTeeGroups([M("m1", ["a", "b"], ["c", "d"]), M("m2", ["e", "f"], ["g", "h"])]);
+  eq([g2.get("m1:a"), g2.get("m1:b"), g2.get("m2:a"), g2.get("m2:b")], [1, 1, 2, 2], "2 v 2: each match shares one foursome");
+  const g3 = cupLowdownTeeGroups([M("m1", ["a", "b", "c"], ["d", "e", "f"]), M("m2", ["g", "h", "i"], ["j", "k", "l"])]);
+  eq([g3.get("m1:a"), g3.get("m1:b"), g3.get("m2:a"), g3.get("m2:b")], [1, 2, 3, 4], "3 v 3: each team its own group");
+  const g4 = cupLowdownTeeGroups([M("m1", ["a", "b", "c", "d"], ["e", "f", "g", "h"])]);
+  eq([g4.get("m1:a"), g4.get("m1:b")], [1, 2], "4 v 4: each team its own group");
+  const cup = { game_type: "lowdown", teams: [{ key: "A", name: "Reds" }, { key: "B", name: "Blues" }], foursomes: null } as never;
+  const P = (k: string) => ({ id: `id-${k}`, user_id: k } as never);
+  const assign = scrambleTeeAssignments(cup, ["a", "b", "c", "d", "e", "f"].map(P), [M("m1", ["a", "b", "c"], ["d", "e", "f"])]);
+  eq(assign.map((x) => x.group), [1, 1, 1, 2, 2, 2], "saving a 3 v 3 Cup Lowdown: Reds in Group 1, Blues in Group 2");
+  ok(teamPlayFoursomesAfter(cup, []) === null, "a tee-group change never re-derives a Cup Lowdown's matches");
 }
 
 // --- one card for the whole group ---

@@ -134,6 +134,9 @@ function buildRecapCore(game: Game, players: Player[], altShotScores: AltShotSco
       const sp = colosseumSidePoints(st, (k) => st.rows.find((r) => r.key === k)?.team);
       const t = teamLine(teams, sp.A, sp.B);
       teamPersonal(t.winner);
+      // 212.142 (owner: "Champion of the Colosseum"): the Cup keeps the sides' headline and names the top player
+      const champ = colosseumChampionLine(st.rows);
+      if (champ) notes.unshift(champ);
       if (sp.open) notes.push(`${sp.open} match${sp.open === 1 ? "" : "es"} unfinished — counted as they stood`);
       return { headline: t.headline, endedEarly: sp.open > 0, notes, personal, signature: `colosseum-sides:${sp.A}:${sp.B}:${sp.open}`, winner: t.winner };
     }
@@ -147,7 +150,10 @@ function buildRecapCore(game: Game, players: Player[], altShotScores: AltShotSco
     if (never) notes.push(`${never} match${never === 1 ? "" : "es"} never started`);
     const top = st.rows[0];
     const leaders = top ? st.rows.filter((r) => r.rank === top.rank) : [];
-    const headline = !top || !top.played ? "Colosseum — no matches played" : leaders.length > 1 ? `${leaders.map((r) => r.name).join(" and ")} tied on ${pts(top.points)} point${top.points === 1 ? "" : "s"}` : `${top.name} won the Colosseum with ${pts(top.points)} point${top.points === 1 ? "" : "s"} (${top.won}-${top.lost}-${top.halved})`;
+    // 212.142 (owner: "XYZ won the Colosseum seems a bit odd … use Champion of the Colosseum instead")
+    const headline = !top || !top.played ? "Colosseum — no matches played" : leaders.length > 1
+      ? `${joinAnd(leaders.map((r) => r.name))} share the Colosseum crown on ${pts(top.points)} point${top.points === 1 ? "" : "s"}`
+      : `${top.name} is Champion of the Colosseum — ${pts(top.points)} point${top.points === 1 ? "" : "s"} (${top.won}-${top.lost}-${top.halved})`;
     return { headline, endedEarly: open > 0, notes, personal, winner: null, signature: `colosseum:${st.rows.map((r) => `${r.key}=${r.points}/${r.holes}`).join(",")}:${open}` };
   }
   // LOWDOWN (212.141): the same engine as the game screen — the team leaderboard, the round robin, the one match, or a
@@ -212,6 +218,16 @@ function buildRecapCore(game: Game, players: Player[], altShotScores: AltShotSco
 
 /** The recap: headline, personal lines and signature (core), plus the shared highlights and the format's
  *  own section. Flighted Stableford / stroke play name each flight's winner in the headline. */
+const joinAnd = (xs: string[]) => xs.length <= 2 ? xs.join(" and ") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
+/** 212.142: a Ryder Cup Colosseum's individual line — "Champion of the Colosseum: Raj (4-0)" (a tie shares it). */
+export function colosseumChampionLine(rows: { name: string; rank: number; played: number; won: number; lost: number; halved: number }[]): string | null {
+  const top = rows[0];
+  if (!top || !top.played) return null;
+  const leaders = rows.filter((r) => r.rank === top.rank);
+  const rec = (r: typeof top) => `${r.won}-${r.lost}${r.halved ? `-${r.halved}` : ""}`;
+  return leaders.length > 1 ? `Champions of the Colosseum: ${joinAnd(leaders.map((r) => r.name))} (${rec(top)})` : `Champion of the Colosseum: ${top.name} (${rec(top)})`;
+}
+
 export function buildRecap(game: Game, players: Player[], altShotScores: AltShotScoreRow[] = [], opts: RecapOptions = {}): Recap {
   const core = buildRecapCore(game, players, altShotScores, opts);
   const highlights = buildHighlights(game, players);

@@ -31,7 +31,7 @@ checks = [
      'HeadToHeadCard' in score and 'setOpenProgress' in score
      and 'onClick={toggleProgress}' in score and 'aria-expanded={openProgress === idx}' in score),
     # 212.137: the progression is the head-to-head card — both players' gross AND net, hole result, running state.
-    ('match progression shows both players\' gross and net', 'MATCH PROGRESSION' in card and 'Net scores drive the running match position' in card and '>net</th>' in card and 'gross</th>' in card),
+    ('match progression shows both players\' gross and net', 'MATCH PROGRESSION' in card and 'Net scores drive the running match position' in card and '>NET</th>' in card and 'GROSS</th>' in card),
 ]
 for label, ok in checks:
     need(ok, label)

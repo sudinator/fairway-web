@@ -76,6 +76,10 @@ export function structureCase(c: CreateCase, n: number): StructureCase | null {
     const chunks = (names: string[], k: number) => Array.from({ length: Math.ceil(names.length / k) }, (_, i) => names.slice(i * k, i * k + k));
     let groups: ScrambleGroup[];
     if (field) groups = chunks(ORDER, size).map((t, i) => ({ id: `team-${i + 1}`, name: `Team ${i + 1}`, a: t.map((nm) => key(P(nm))), b: [] }));
+    else if (!c.session) {   // 212.142: a club game's team v team is exactly two teams — the line-up in order, one match
+      const t = chunks(ORDER, size);
+      groups = [{ id: "match-1", name: "Match 1", a: t[0].map((nm) => key(P(nm))), b: (t[1] ?? []).map((nm) => key(P(nm))) }];
+    }
     else { const half = Math.min(Math.floor(RED.length / size), Math.floor(BLUE.length / size)) || 1; groups = Array.from({ length: Math.min(half, size === 4 ? 1 : 2) }, (_, i) => ({ id: `match-${i + 1}`, name: `Match ${i + 1}`, a: chunks(RED, size)[i].map((nm) => key(P(nm))), b: chunks(BLUE, size)[i].map((nm) => key(P(nm))) })); }
     setGame({ foursomes: groups }, "setScrambleTeams → games.foursomes");
     const assign = scrambleTeeAssignments(state.game, state.players, groups);

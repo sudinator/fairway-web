@@ -9,6 +9,7 @@
  *   * Ryder Cup: the standard BNN team score (TeamRunningScore) and each group's match.
  * Every table is fixed-layout at full width (212.140: nothing scrolls sideways on a phone).
  */
+import { CountedMark } from "@/components/game/counted-mark";
 import React, { useState } from "react";
 import { C } from "@/lib/golf";
 import { Eyebrow, btn } from "@/components/ui";
@@ -114,11 +115,16 @@ function MatchRow({ m, cards, mineKey, members, onOpen }: { m: LowdownMatch; car
         <span style={{ color: C.cream, fontWeight: 800, fontSize: 14, whiteSpace: "nowrap" }}>{state}{!m.status.decided && m.status.thru ? <span style={{ color: C.sage, fontWeight: 500, fontSize: 12 }}> thru {m.status.thru}</span> : null}</span>
       </div>
       <div style={{ color: C.sage, fontSize: 11, ...clip }}>{members(left)} v {members(right)}</div>
+      {/* 212.142: at 3 v 3 / 4 v 4 the teams play as separate groups, so one can be a hole or two ahead — the match
+          counts the holes both have finished, and says where each team is */}
+      {!m.status.decided && left.thru !== right.thru ? (
+        <div data-lowdown-match-thru style={{ color: C.sage, fontSize: 11, marginTop: 2, ...clip }}>{left.name} thru {left.thru} · {right.name} thru {right.thru}</div>
+      ) : null}
     </div>
   );
 }
 
-/** One team's card, hole by hole: each member's net (the counted ones bold), sit-outs marked, the team's hole total. */
+/** One team's card, hole by hole: each member's net (the counted ones highlighted green), sit-outs marked, the team's hole total. */
 function TeamCard({ game, card, nameOf, onBack }: { game: Game; card: LowdownTeamCard; nameOf: (k: string) => string; onBack: () => void }) {
   const holes = game.holes_meta || [];
   const memberW = Math.floor(60 / Math.max(1, card.members.length));
@@ -130,9 +136,10 @@ function TeamCard({ game, card, nameOf, onBack }: { game: Game; card: LowdownTea
         <table data-lowdown-card-table style={{ width: "100%", tableLayout: "fixed", borderCollapse: "collapse" }}>
           <colgroup><col style={{ width: "16%" }} />{card.members.map((k) => <col key={k} style={{ width: `${memberW}%` }} />)}<col style={{ width: `${84 - memberW * card.members.length}%` }} /></colgroup>
           <thead><tr>
-            <th style={{ ...th, color: C.faint, textAlign: "center" }}>Hole</th>
-            {card.members.map((k) => <th key={k} style={{ ...th, color: C.faint, textAlign: "center", ...clip }}>{nameOf(k)}</th>)}
-            <th style={{ ...th, color: C.faint, textAlign: "center" }}>Team</th>
+            {/* 212.142: the scorecards' conventions (item 1) — uppercase faint headers, names wrap rather than "…" */}
+            <th style={{ ...th, color: C.faint, textAlign: "center" }}>HOLE</th>
+            {card.members.map((k) => <th key={k} data-lowdown-member={k} style={{ ...th, color: C.faint, textAlign: "center", whiteSpace: "normal", overflowWrap: "anywhere", lineHeight: 1.25, verticalAlign: "bottom" }}>{nameOf(k)}</th>)}
+            <th style={{ ...th, color: C.faint, textAlign: "center" }}>TEAM</th>
           </tr></thead>
           <tbody>
             {holes.map((h, i) => {
@@ -144,7 +151,7 @@ function TeamCard({ game, card, nameOf, onBack }: { game: Game; card: LowdownTea
                     const out = hole?.sitting.includes(k);
                     const v = hole?.nets[k];
                     const counted = hole?.counted.includes(k);
-                    return <td key={k} data-lowdown-cell={counted ? "counted" : out ? "out" : "other"} style={{ padding: "8px 0", textAlign: "center", borderTop: `1px solid ${C.line}`, fontSize: 13, color: out ? C.faint : C.ink, fontWeight: counted ? 800 : 400, textDecoration: counted ? "underline" : "none", fontVariantNumeric: "tabular-nums" }}>{out ? "out" : v == null ? "·" : v}</td>;
+                    return <td key={k} data-lowdown-cell={counted ? "counted" : out ? "out" : "other"} style={{ padding: "8px 0", textAlign: "center", borderTop: `1px solid ${C.line}`, fontSize: 13, color: out ? C.faint : C.ink, fontVariantNumeric: "tabular-nums" }}>{out ? "out" : v == null ? "·" : counted ? <CountedMark>{v}</CountedMark> : v}</td>;
                   })}
                   <td style={{ padding: "8px 0", textAlign: "center", borderTop: `1px solid ${C.line}`, fontSize: 13, color: C.ink, fontWeight: 800, fontVariantNumeric: "tabular-nums" }}>{hole?.complete && hole.net != null ? toPar(hole.net - hole.par) : "·"}</td>
                 </tr>
@@ -153,7 +160,7 @@ function TeamCard({ game, card, nameOf, onBack }: { game: Game; card: LowdownTea
           </tbody>
         </table>
       </div>
-      <div style={{ color: C.sage, fontSize: 11, marginTop: 8, lineHeight: 1.5 }}>Net scores; the ones that counted are bold and underlined. &ldquo;out&rdquo; = sitting this hole out in the rotation. Team = the counted nets to par.</div>
+      <div style={{ color: C.sage, fontSize: 11, marginTop: 8, lineHeight: 1.5 }}>Net scores; the ones that counted are highlighted green. &ldquo;out&rdquo; = sitting this hole out in the rotation. Team = the counted nets to par.</div>
     </div>
   );
 }

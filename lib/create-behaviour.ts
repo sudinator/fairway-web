@@ -7,6 +7,8 @@
  */
 import { buildGamePayload, buildPlayerRows, postCreateDestination, splitSkinsTooBig, scrambleCreateSettings, lowdownCreateSettings, type RosterMember, type GuestEntry } from "./game-create";
 import { lowdownDefaultAllowance } from "./lowdown";
+import { scrambleTeamSizes } from "./scramble-teams";
+import { defaultScrambleSize } from "./one-step-create";
 import { replayFormatKey, formatReviewLabel, type ReplayedFormat } from "./create-game-format";
 import { holesForLength, type MatchLength } from "./match-length";
 import { shapeOf } from "./game-shape";
@@ -44,7 +46,13 @@ export function createBehaviour(c: CreateCase) {
   // 212.141: the Lowdown's settings as Create holds them (best 2 of 3 by default; a Cup session's size and count), and
   // the allowance that follows them (the Create screen's applyLowdown)
   const ldCup = ses?.format === "lowdown" ? (ses.scrambleTeamSize ?? 2) : null;
-  const ldSize = ldCup ?? 3, ldCount = Math.min(ses?.lowdownCount ?? 2, ldSize), ldMode = ses || f.fmtFamily === "match" ? "match" : "stroke";
+  // 212.142: "Team v team" is offered for exactly two teams (the Create screen's versusOffered) — a field that makes
+  // more plays on one leaderboard whatever was tapped
+  const ldSizeFor = ldCup ?? 3;
+  const scrSize = f.scrambleTeamSize === 1 ? 1 : (c.scrambleTeamSize && c.scrambleTeamSize !== 4 ? c.scrambleTeamSize : defaultScrambleSize(fieldCount));
+  const twoTeams = (scrambleTeamSizes(fieldCount, (f.gameType === "lowdown" ? ldSizeFor : scrSize) as 1 | 2 | 3 | 4)?.length ?? 0) === 2;
+  const versus = !!ses || (!!f.teamVersus && f.scrambleTeamSize !== 1 && twoTeams);
+  const ldSize = ldSizeFor, ldCount = Math.min(ses?.lowdownCount ?? 2, ldSize), ldMode = versus ? "match" : "stroke";
   const allowancePct = f.gameType === "lowdown" ? lowdownDefaultAllowance(ldCount, ldSize, ldMode).pct : f.allowancePct;
   const game = buildGamePayload({
     code: "000000", activeGroupId: "club-1", name: ses ? `${ses.cupName} · ${ses.sessionName}` : "", courseName: BEHAVIOUR_COURSE.name, courseHoles,
@@ -53,7 +61,7 @@ export function createBehaviour(c: CreateCase) {
     skinsTeamStyle: f.skinsTeamStyle, teamScoreMode: ses?.format === "trifecta" ? "best_ball" : f.teamScoreMode, strokeBasis: f.strokeBasis, skinsMode: f.skinsMode,
     flightsSupported: false, flightMode: "off", flightBands: null, sideContestsEnabled: !ses,
     scramble: scrambleCreateSettings({ gameType: f.gameType, cupScrambleSize: ses?.format === "scramble" ? (ses.scrambleTeamSize ?? 2) : null, scrambleTeamSize: f.scrambleTeamSize ?? 4,
-      scrambleHandicap: f.scrambleHandicap ?? "usga", scrambleMinDrives: f.scrambleMinDrives ?? null, scrambleAllowance: null, fmtFamily: ses ? "match" : f.fmtFamily }),
+      scrambleHandicap: f.scrambleHandicap ?? "usga", scrambleMinDrives: f.scrambleMinDrives ?? null, scrambleAllowance: null, versus }),
     lowdown: lowdownCreateSettings({ gameType: f.gameType, cupSize: ldCup, count: ldCount, mode: ldMode, rotation: true, teamSize: ldSize }),
   } as never);
   const players = buildPlayerRows({
@@ -89,7 +97,9 @@ export function behaviourCases(keys: string[]): CreateCase[] {
     { id: "skins:individual:split · 4 players", key: "skins:individual:split", members: 3, guests: 0 },
     { id: "scramble:field · teams of 2", key: "scramble:field", scrambleTeamSize: 2 },
     { id: "scramble:field · captains only", key: "scramble:field", scrambleTeamSize: 1 },
-    { id: "scramble:match · teams of 2", key: "scramble:match", scrambleTeamSize: 2 },
+    // 212.142: team v team is for exactly two teams — four players in pairs (eight would make four teams: a leaderboard)
+    { id: "scramble:match · teams of 2", key: "scramble:match", scrambleTeamSize: 2, members: 3, guests: 0 },
+    { id: "lowdown:match · two teams of 3", key: "lowdown:match", members: 5, guests: 0 },
   );
   // 212.67: Ryder Cup sessions — every session format the Cup offers
   const cup = BEHAVIOUR_CUP;
@@ -102,6 +112,8 @@ export function behaviourCases(keys: string[]): CreateCase[] {
     { id: "cup session · scramble teams of 2", key: "scramble:match", scrambleTeamSize: 2, session: { ...cup, format: "scramble", scrambleTeamSize: 2 } },
     { id: "cup session · scramble teams of 4", key: "scramble:match", scrambleTeamSize: 4, session: { ...cup, format: "scramble", scrambleTeamSize: 4 } },
     { id: "cup session · lowdown 2 v 2 best 1", key: "lowdown:match", session: { ...cup, format: "lowdown", scrambleTeamSize: 2, lowdownCount: 1 } },   // 212.141
+    // 212.142: a 4 v 4 Cup Lowdown — each team its own tee group of 4 (it was one group of 8); 3 v 3 is in lib/scramble-groups.test
+    { id: "cup session · lowdown 4 v 4 best 2", key: "lowdown:match", session: { ...cup, format: "lowdown", scrambleTeamSize: 4, lowdownCount: 2 } },
   );
   return cases;
 }

@@ -4,7 +4,7 @@ import * as React from "react";
 import { act } from "react";
 import { ColosseumView, ColosseumResults } from "@/components/game/colosseum-view";
 import { RecapBody } from "@/components/game/recap-body";
-import { buildRecap } from "@/lib/game-recap";
+import { buildRecap, colosseumChampionLine } from "@/lib/game-recap";
 import type { Game, Player } from "@/lib/game-types";
 
 const holes = Array.from({ length: 18 }, (_, i) => ({ n: i + 1, par: 4, si: i + 1 }));
@@ -61,7 +61,7 @@ async function main() {
   // the recap: table section, headline, and the Cup headline for a team Colosseum
   const ended = game({ status: "ended" });
   const recap = buildRecap(ended, players, []);
-  ok(recap.headline.startsWith("Raj won the Colosseum"), `recap headline (got ${recap.headline})`);
+  ok(recap.headline.startsWith("Raj is Champion of the Colosseum — "), `recap headline (got ${recap.headline})`);
   const sections = recap.sections;
   ok(!!sections.colosseum && sections.colosseum.rows.length === 4 && sections.colosseum.matches === 6, "the recap carries the table");
   const body = renderScreen(<RecapBody game={ended} recap={recap} mode="share" />);
@@ -69,6 +69,8 @@ async function main() {
   ok(!!body.el.querySelector("[data-recap-colosseum]") && (body.el.textContent || "").includes("COLOSSEUM · THE TABLE"), "the recap body renders the table block");
   const cupRecap = buildRecap(game({ status: "ended", teams: [{ key: "A", name: "Reds" }, { key: "B", name: "Blues" }] }), cupPlayers, []);
   ok(/Reds|Blues/.test(cupRecap.headline) && /beat|tied/.test(cupRecap.headline), `a team Colosseum's headline is the sides' score (got ${cupRecap.headline})`);
+  ok(cupRecap.notes.some((n: string) => /^Champions? of the Colosseum: /.test(n)), `a Cup Colosseum also names its champion (notes: ${cupRecap.notes.join(" | ")})`);
+  ok(colosseumChampionLine([{ name: "Raj", rank: 1, played: 4, won: 4, lost: 0, halved: 0 }, { name: "Dev", rank: 2, played: 4, won: 3, lost: 1, halved: 0 }]) === "Champion of the Colosseum: Raj (4-0)", "the champion line: Raj (4-0)");
   report("colosseum render");
 }
 main().catch((e) => { console.error(e); process.exit(1); });
