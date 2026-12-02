@@ -67,12 +67,16 @@ export function structureCase(c: CreateCase, n: number): StructureCase | null {
   const teamsPreset = c.session != null;   // v1.0: the Cup set the sides; the organizer never did
   const g = state.game, type = g.game_type, hasTeams = Array.isArray(g.teams) && g.teams.length === 2, has4 = Array.isArray(g.foursomes);
 
-  if (type === "scramble") {   // setScrambleTeams: the teams, then each player's group from scrambleTeeGroups
-    const size = c.scrambleTeamSize ?? 4, field = (g as { scramble_mode?: string }).scramble_mode !== "match";
+  if (type === "scramble" || type === "lowdown") {   // setScrambleTeams: the teams, then each player's group from scrambleTeeGroups
+    // 212.141: a Lowdown's teams are saved through the same handler — teams of 3 (Create's default), or a Ryder Cup
+    // session's matches (side A's team v side B's, the session's size)
+    const lowdown = type === "lowdown";
+    const size = lowdown ? Number((g as { lowdown_team_size?: number }).lowdown_team_size) || 3 : c.scrambleTeamSize ?? 4;
+    const field = lowdown ? !hasTeams : (g as { scramble_mode?: string }).scramble_mode !== "match";
     const chunks = (names: string[], k: number) => Array.from({ length: Math.ceil(names.length / k) }, (_, i) => names.slice(i * k, i * k + k));
     let groups: ScrambleGroup[];
     if (field) groups = chunks(ORDER, size).map((t, i) => ({ id: `team-${i + 1}`, name: `Team ${i + 1}`, a: t.map((nm) => key(P(nm))), b: [] }));
-    else { const half = size === 4 ? 1 : 2; groups = Array.from({ length: half }, (_, i) => ({ id: `match-${i + 1}`, name: `Match ${i + 1}`, a: chunks(RED, size)[i].map((nm) => key(P(nm))), b: chunks(BLUE, size)[i].map((nm) => key(P(nm))) })); }
+    else { const half = Math.min(Math.floor(RED.length / size), Math.floor(BLUE.length / size)) || 1; groups = Array.from({ length: Math.min(half, size === 4 ? 1 : 2) }, (_, i) => ({ id: `match-${i + 1}`, name: `Match ${i + 1}`, a: chunks(RED, size)[i].map((nm) => key(P(nm))), b: chunks(BLUE, size)[i].map((nm) => key(P(nm))) })); }
     setGame({ foursomes: groups }, "setScrambleTeams → games.foursomes");
     const assign = scrambleTeeAssignments(state.game, state.players, groups);
     ops.push({ route: "setScrambleTeams → set_tee_groups", sql: `perform public.set_tee_groups('${gid}'::uuid, ${q(assign)}::jsonb);` });

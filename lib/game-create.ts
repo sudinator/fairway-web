@@ -45,11 +45,14 @@ export type GamePayloadOpts = {
    *  (one leaderboard or team v team) follows the family it was created under. */
   scramble?: { cupTeams?: boolean; teamSize: 1 | 2 | 3 | 4 | null;   // 212.0: 1 = captains only; null = teams made in setup (any mix of 2–4)
  handicap: "usga" | "gross" | "agreed"; minDrives: number | null; mode: "field" | "match"; allowance?: Record<string, number[]> | null };
+  /** 212.141: the Lowdown — scores that count, stroke (one leaderboard) or match play, the sit-out rotation, the team
+   *  size the builder aims for; cupTeams = a Ryder Cup session (side A's team v side B's in every group). */
+  lowdown?: { cupTeams?: boolean; count: number; mode: "stroke" | "match"; rotation: boolean; teamSize: number };
 };
 
 // The auto-name label for a game type.
 export function gameTypeLabel(gameType: GameTypeOpt): string {
-  return gameType === "colosseum" ? "Colosseum" : gameType === "scramble" ? "Scramble" : gameType === "alt_shot" ? "Alternate Shot" : gameType === "match" ? "Match Play" : gameType === "fourball" ? "Four-Ball" : gameType === "skins" ? "Skins" : gameType === "trifecta" ? "Trifecta" : gameType === "stroke" ? "Stroke Play" : "Stableford";
+  return gameType === "lowdown" ? "Lowdown" : gameType === "colosseum" ? "Colosseum" : gameType === "scramble" ? "Scramble" : gameType === "alt_shot" ? "Alternate Shot" : gameType === "match" ? "Match Play" : gameType === "fourball" ? "Four-Ball" : gameType === "skins" ? "Skins" : gameType === "trifecta" ? "Trifecta" : gameType === "stroke" ? "Stroke Play" : "Stableford";
 }
 
 // The automatic game name, "Format / Course / Date", used when the organizer leaves the name blank.
@@ -103,22 +106,29 @@ export function buildGamePayload(o: GamePayloadOpts) {
     teams:
       ((o.gameType === "match" || o.gameType === "skins" || o.gameType === "colosseum") && o.teamMode) || o.gameType === "fourball" || o.gameType === "alt_shot" || o.gameType === "trifecta"
         || (o.gameType === "scramble" && !!o.scramble?.cupTeams)   // 212.3: a Ryder Cup scramble keeps the Cup's two teams
+        || (o.gameType === "lowdown" && !!o.lowdown?.cupTeams)     // 212.141: so does a Ryder Cup Lowdown
         ? [
             { key: "A", name: o.team1.trim() || "Team 1", ...(o.teamColors?.[0] ? { color: o.teamColors[0] } : {}) },
             { key: "B", name: o.team2.trim() || "Team 2", ...(o.teamColors?.[1] ? { color: o.teamColors[1] } : {}) },
           ]
         : null,
-    foursomes: o.gameType === "fourball" || o.gameType === "trifecta" || o.gameType === "alt_shot" || o.gameType === "scramble" || (o.gameType === "skins" && o.teamMode && o.skinsTeamStyle === "best_ball") ? [] : null,
+    foursomes: o.gameType === "fourball" || o.gameType === "trifecta" || o.gameType === "alt_shot" || o.gameType === "scramble" || o.gameType === "lowdown" || (o.gameType === "skins" && o.teamMode && o.skinsTeamStyle === "best_ball") ? [] : null,
     team_score_mode: o.gameType === "trifecta" || o.gameType === "fourball" || (o.gameType === "skins" && o.teamMode && o.skinsTeamStyle === "best_ball") ? o.teamScoreMode : "best_ball",
     trifecta_scoring: o.gameType === "trifecta" ? "match" : null, // one Trifecta rule (183.0)
     stroke_basis: o.gameType === "stroke" ? o.strokeBasis : null,
     skins_mode: o.gameType === "skins" ? o.skinsMode : null,
-    // 212.136: a Colosseum has no six-hole segments (every hole is already 28 matches); side contests stay available
-    leg_config: o.gameType === "alt_shot" || o.gameType === "scramble" || o.gameType === "colosseum" || o.sideContestsEnabled === false ? { scheme: "none", metric: "net", points: {} } : undefined,
+    // 212.136: a Colosseum has no six-hole segments (every hole is already 28 matches); side contests stay available.
+    // 212.141: nor does a Lowdown (the team result is the game; segments are individual sixes).
+    leg_config: o.gameType === "alt_shot" || o.gameType === "scramble" || o.gameType === "colosseum" || o.gameType === "lowdown" || o.sideContestsEnabled === false ? { scheme: "none", metric: "net", points: {} } : undefined,
     // 211.1: scramble settings (null for every other format)
     ...(o.gameType === "scramble" ? {
       scramble_team_size: o.scramble?.teamSize ?? null, scramble_handicap: o.scramble?.handicap ?? "usga",
       scramble_min_drives: o.scramble?.minDrives ?? null, scramble_mode: o.scramble?.mode ?? "field", scramble_allowance: o.scramble?.allowance ?? null,
+    } : {}),
+    // 212.141: the Lowdown's settings (null for every other format)
+    ...(o.gameType === "lowdown" ? {
+      lowdown_count: o.lowdown?.count ?? 2, lowdown_mode: o.lowdown?.cupTeams ? "match" : (o.lowdown?.mode ?? "stroke"),
+      lowdown_rotation: o.lowdown?.rotation ?? true, lowdown_team_size: o.lowdown?.teamSize ?? 3,
     } : {}),
     flight_mode: o.flightsSupported ? o.flightMode : "off",
     flights: o.flightMode === "oneoff" && o.flightsSupported ? o.flightBands : null,
@@ -133,7 +143,14 @@ export function buildGamePayload(o: GamePayloadOpts) {
  * handicaps — one ball in play, so half the strokes; four-ball and trifecta 85%; everything else 100%.
  */
 export function defaultAllowanceFor(gameType: GameTypeOpt): number {
-  return gameType === "alt_shot" ? 50 : gameType === "fourball" || gameType === "trifecta" ? 85 : 100;
+  // 212.141: a Lowdown's default is set from its scores-that-count and team size (lib/lowdown lowdownDefaultAllowance);
+  // 90 here is its starting point — best 2 of 3, the Create screen's default.
+  return gameType === "alt_shot" ? 50 : gameType === "fourball" || gameType === "trifecta" ? 85 : gameType === "lowdown" ? 90 : 100;
+}
+
+/** 212.141: the Lowdown settings Create saves (undefined for every other format). */
+export function lowdownCreateSettings(i: { gameType: GameTypeOpt; cupSize: number | null; count: number; mode: "stroke" | "match"; rotation: boolean; teamSize: number }): GamePayloadOpts["lowdown"] {
+  return i.gameType === "lowdown" ? { cupTeams: !!i.cupSize, count: i.count, mode: i.cupSize ? "match" : i.mode, rotation: i.rotation, teamSize: i.cupSize ?? i.teamSize } : undefined;
 }
 
 /** The scramble settings Create saves (null for every other format) — moved verbatim from the Create screen. */
@@ -167,6 +184,7 @@ export function postCreateDestination(gameType: GameTypeOpt, teamMode: boolean):
     return { roomTab: "setup", setupTab: "teams" };
   }
   if (gameType === "match") return { roomTab: "setup", setupTab: "matchups" };
+  if (gameType === "lowdown") return { roomTab: "setup", setupTab: "matchups" };   // 212.141: the Teams editor (the matchups slot), as a scramble's
   return { roomTab: "setup", setupTab: "groups" };
 }
 

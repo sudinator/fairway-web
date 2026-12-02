@@ -13,6 +13,7 @@ import { buildHighlights, type Highlights } from "@/lib/game-highlights";
 import { buildRecapSections, andList, type RecapSections } from "@/lib/game-recap-sections";
 import { scrambleResults, scrambleScoreText } from "@/lib/scramble-game";
 import { colosseumStandings, colosseumSidePoints, isCupColosseum } from "@/lib/colosseum";
+import { lowdownResults, lowdownOutcome, lowdownSidePoints } from "@/lib/lowdown";
 import { cupSideNames } from "@/lib/scramble-teams";
 import { scoreCompetitionGame } from "@/lib/competition";
 
@@ -148,6 +149,26 @@ function buildRecapCore(game: Game, players: Player[], altShotScores: AltShotSco
     const leaders = top ? st.rows.filter((r) => r.rank === top.rank) : [];
     const headline = !top || !top.played ? "Colosseum — no matches played" : leaders.length > 1 ? `${leaders.map((r) => r.name).join(" and ")} tied on ${pts(top.points)} point${top.points === 1 ? "" : "s"}` : `${top.name} won the Colosseum with ${pts(top.points)} point${top.points === 1 ? "" : "s"} (${top.won}-${top.lost}-${top.halved})`;
     return { headline, endedEarly: open > 0, notes, personal, winner: null, signature: `colosseum:${st.rows.map((r) => `${r.key}=${r.points}/${r.holes}`).join(",")}:${open}` };
+  }
+  // LOWDOWN (212.141): the same engine as the game screen — the team leaderboard, the round robin, the one match, or a
+  // Ryder Cup session's matches (the sides' score is the headline, as every Cup session). Each player's line is their
+  // TEAM's place and score.
+  if (game.game_type === "lowdown") {
+    const r = lowdownResults(game as never, players as never);
+    if (teams && r.cup) {
+      const sp = lowdownSidePoints(r.matches, r.cards);
+      const t = teamLine(teams, sp.A, sp.B);
+      teamPersonal(t.winner);
+      if (sp.open) notes.push(`${sp.open} match${sp.open === 1 ? "" : "es"} unfinished — counted as they stood`);
+      return { headline: t.headline, endedEarly: sp.open > 0, notes, personal, signature: `lowdown-sides:${sp.A}:${sp.B}:${sp.open}`, winner: t.winner };
+    }
+    const o = lowdownOutcome(game as never, r);
+    for (const [k, team] of Object.entries(o.teamOf)) {
+      const line = o.teamLine[team];
+      if (line) personal[k] = `your team — ${line}`;
+    }
+    if (o.open) notes.push(r.mode === "stroke" ? `${o.open} team${o.open === 1 ? "" : "s"} didn't complete every hole — ranked on the holes they did` : `${o.open} match${o.open === 1 ? "" : "es"} unfinished — counted as they stood`);
+    return { headline: o.headline, endedEarly: o.open > 0, notes, personal, signature: o.signature, winner: null };
   }
   if ((game.game_type === "fourball" || game.game_type === "alt_shot") && !teams) {
     const n = (game.foursomes || []).filter((f: any) => f.a?.length && f.b?.length).length;

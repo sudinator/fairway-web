@@ -8,6 +8,7 @@ import { membersOf, altShotInputsFor, playerLookup } from "@/lib/game-results";
 import type { AltShotScoreRow } from "@/lib/alt-shot-side-scores";
 import type { Game, Player } from "@/lib/game-types";
 import { colosseumMatches } from "@/lib/colosseum";
+import { lowdownCards, lowdownMatches, lowdownModeOf } from "@/lib/lowdown";
 
 export type Side = { key: string; userId: string | null; name: string }[];
 /** kind "singles" = one against one (head-to-head); "pairs" = two against two (partners). winner "a" | "b" | "halved". */
@@ -54,6 +55,16 @@ export function matchOutcomes(game: Game, players: Player[], altShotScores: AltS
       if (!m.status.decided) continue;   // the recap's decided rule
       add("singles", [m.a], [m.b], m.status.lead, m.status.result);
     }
+  } else if (game.game_type === "lowdown") {
+    // 212.141 (spec): match play writes each decided team match as a partners record, like four-ball; stroke play none
+    if (lowdownModeOf(game) === "match") {
+      const cards = lowdownCards(game as never, players as never);
+      const mem = (k: string) => cards.find((c) => c.key === k)?.members ?? [];
+      for (const m of lowdownMatches(game as never, cards)) {
+        if (!m.status.decided) continue;
+        add("pairs", mem(m.a), mem(m.b), m.status.lead, m.status.result);
+      }
+    }
   } else if (game.game_type === "trifecta") {
     for (const f of game.foursomes || []) {
       if (!f.a?.length || !f.b?.length) continue;
@@ -74,7 +85,7 @@ export type H2HRow = { userId: string; name: string; won: number; lost: number; 
 export type PartnerRow = { userId: string; name: string; played: number; won: number; halved: number; points: number; formats: string[]; matches: RecordMatch[] };
 /** Best partner needs at least this many matches together (owner-approved, Oct 20 2026). */
 export const BEST_PARTNER_MIN = 3;
-const FORMAT_NAME: Record<string, string> = { fourball: "four-ball", alt_shot: "alternate shot", trifecta: "Trifecta", colosseum: "Colosseum" };
+const FORMAT_NAME: Record<string, string> = { fourball: "four-ball", alt_shot: "alternate shot", trifecta: "Trifecta", colosseum: "Colosseum", lowdown: "Lowdown" };
 /** "four-ball and Trifecta" — the formats a partner record came from. */
 export const formatsLabel = (formats: string[]) => { const n = formats.map((f) => FORMAT_NAME[f] || f); return n.length <= 1 ? n.join("") : `${n.slice(0, -1).join(", ")} and ${n[n.length - 1]}`; };
 

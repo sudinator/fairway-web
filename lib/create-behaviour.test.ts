@@ -10,7 +10,7 @@ import { createBehaviour, behaviourCases } from "@/lib/create-behaviour";
 import { defaultAllowanceFor } from "@/lib/game-create";
 
 const keys = reachableFormatKeys();
-ok(keys.length === 22, `22 reachable combinations (got ${keys.length})`);   // 212.136: + the Colosseum (individual, team)
+ok(keys.length === 24, `24 reachable combinations (got ${keys.length})`);   // 212.136: + the Colosseum (individual, team); 212.141: + the Lowdown (leaderboard, team v team)
 const records = behaviourCases(keys).map(createBehaviour);
 
 // 1. the replayed clicks land on the combination each key names

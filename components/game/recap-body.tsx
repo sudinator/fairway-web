@@ -16,7 +16,7 @@ import type { Recap } from "@/lib/game-recap";
 import type { Game } from "@/lib/game-types";
 
 export type RecapContest = { label: string; hole: number; name: string; value: string };
-const FORMAT: Record<string, string> = { colosseum: "Colosseum", match: "Singles", fourball: "Four-ball", alt_shot: "Alternate shot", scramble: "Scramble", trifecta: "Trifecta", stableford: "Stableford", stroke: "Stroke play", skins: "Skins" };
+const FORMAT: Record<string, string> = { lowdown: "Lowdown", colosseum: "Colosseum", match: "Singles", fourball: "Four-ball", alt_shot: "Alternate shot", scramble: "Scramble", trifecta: "Trifecta", stableford: "Stableford", stroke: "Stroke play", skins: "Skins" };
 const SCR_COLS = "24px minmax(0, 1fr) 44px 44px 48px";   // 212.15: the scramble leaderboard's columns
 const S = {
   eye: { color: C.gold, fontSize: 11, letterSpacing: 2, fontWeight: 800 } as React.CSSProperties,
@@ -164,6 +164,33 @@ export function RecapBody({ game, recap, mode, contests = [], myLine, myScore, c
                 })}
               </div>
             )}
+        </div>
+      ) : null}
+      {s.lowdown ? (
+        // 212.141: the Lowdown — the team leaderboard (stroke play), the round-robin table, or the matches
+        <div style={S.box} data-recap-lowdown>
+          <div style={{ ...S.th, display: "flex", justifyContent: "space-between" }}><span>LOWDOWN · {s.lowdown.best.toUpperCase()}</span><span>{s.lowdown.mode === "stroke" ? "net" : "match play"}</span></div>
+          {s.lowdown.board.map((r, i) => (
+            <div key={i} data-recap-lowdown-row style={{ borderTop: `1px solid ${C.borderGreen}`, paddingTop: 8, paddingBottom: 8 }}>
+              <div style={{ display: "flex", gap: 8, alignItems: "baseline" }}><span style={S.pos}>{r.pos}</span><span style={{ ...S.name, fontWeight: 800 }}>{r.name}</span><span style={S.num}>{r.score}</span></div>
+              <div style={{ color: C.sage, fontSize: 12, marginTop: 2, marginLeft: 32, lineHeight: 1.4 }}>{r.members}</div>
+            </div>
+          ))}
+          {s.lowdown.table.map((r, i) => (
+            <div key={i} data-recap-lowdown-row style={{ borderTop: `1px solid ${C.borderGreen}`, paddingTop: 8, paddingBottom: 8 }}>
+              <div style={{ display: "flex", gap: 8, alignItems: "baseline" }}><span style={S.pos}>{r.pos}</span><span style={{ ...S.name, fontWeight: 800 }}>{r.name}</span>
+                <span style={{ color: C.sage, fontSize: 12, whiteSpace: "nowrap" }}>{r.won}-{r.lost}-{r.halved} · {r.holes > 0 ? `+${r.holes}` : r.holes}</span><span style={S.num}>{fmtHalf(r.points)}</span></div>
+              <div style={{ color: C.sage, fontSize: 12, marginTop: 2, marginLeft: 32, lineHeight: 1.4 }}>{r.members}</div>
+            </div>
+          ))}
+          {s.lowdown.matches.map((m, i) => (
+            <div key={i} data-recap-lowdown-match style={{ borderTop: `1px solid ${C.borderGreen}`, paddingTop: 8, paddingBottom: 8 }}>
+              <div style={{ color: C.gold, fontSize: 11, fontWeight: 800, letterSpacing: 1 }}>{m.name.toUpperCase()}</div>
+              <div style={{ color: C.cream, fontSize: 15, fontWeight: 800, marginTop: 2 }}>{m.line}</div>
+              <div style={{ color: C.sage, fontSize: 12, marginTop: 2 }}>{m.a}</div>
+              <div style={{ color: C.sage, fontSize: 12 }}>{m.b}</div>
+            </div>
+          ))}
         </div>
       ) : null}
       {s.colosseum ? (

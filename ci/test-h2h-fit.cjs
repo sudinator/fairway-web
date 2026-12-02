@@ -18,6 +18,7 @@ const root = path.resolve(__dirname, "..");
         import * as React from "react"; import { renderToStaticMarkup } from "react-dom/server";
         import { HeadToHeadCard } from "@/components/game/head-to-head-card";
         import { ColosseumResults } from "@/components/game/colosseum-view";
+        import { LowdownResults } from "@/components/game/lowdown-view";
         const h = React.createElement;
         const holes = Array.from({ length: 18 }, (_, i) => ({ n: i + 1, par: [4, 5, 3][i % 3], si: i + 1 }));
         const g = (d) => Array.from({ length: 18 }, (_, i) => [5, 6, 4, 7][i % 4] + d);
@@ -34,6 +35,11 @@ const root = path.resolve(__dirname, "..");
           card: renderToStaticMarkup(card),
           "card in singles panel": renderToStaticMarkup(h("div", { style: { padding: 12, border: "1px solid #2a5a48", borderRadius: 12 } }, card)),
           "Results tab": renderToStaticMarkup(h(ColosseumResults, { game, players, user: { id: "u-a" } })),
+          // 212.141: the Lowdown — stroke play (the team leaderboard) and three-team match play (the round-robin table + matches)
+          "Lowdown results": renderToStaticMarkup(h(LowdownResults, { game: { ...game, game_type: "lowdown", allowance_pct: 90, lowdown_count: 2, lowdown_mode: "stroke", lowdown_rotation: true, lowdown_team_size: 3,
+            foursomes: [{ id: "t1", name: "Team 1", a: ["u-a", "u-b", "u-c"], b: [] }, { id: "t2", name: "Team 2", a: ["u-d", "u-e"], b: [] }] }, players, user: { id: "u-a" } })),
+          "Lowdown round robin": renderToStaticMarkup(h(LowdownResults, { game: { ...game, game_type: "lowdown", allowance_pct: 90, lowdown_count: 1, lowdown_mode: "match", lowdown_rotation: true,
+            foursomes: [{ id: "t1", name: "Team 1", a: ["u-a", "u-b"], b: [] }, { id: "t2", name: "Team 2", a: ["u-c", "u-d"], b: [] }, { id: "t3", name: "Team 3", a: ["u-e"], b: [] }] }, players, user: { id: "u-a" } })),
         };
       `,
       resolveDir: root, loader: "tsx",
@@ -45,6 +51,7 @@ const root = path.resolve(__dirname, "..");
   const pages = globalThis.__pages;
   assert.ok(pages.card.includes("data-h2h-table"), "the card rendered");
   assert.ok(pages["Results tab"].includes("data-colosseum-board") && pages["Results tab"].includes("data-lb-table"), "the Results tab rendered both boards");
+  assert.ok(pages["Lowdown results"].includes("data-lowdown-board") && pages["Lowdown round robin"].includes("data-lowdown-table"), "the Lowdown's boards rendered");
   const browser = await launchUpdateChromium(require("playwright").chromium);
   try {
     for (const [name, html] of Object.entries(pages)) {
@@ -68,5 +75,5 @@ const root = path.resolve(__dirname, "..");
       }
     }
   } finally { await browser.close(); }
-  console.log("Colosseum phone fit: PASS (head-to-head card, card in the singles panel, Results tab; 320/360/390/430 px; longest names: no sideways scroll, no cell spills, the state on one line)");
+  console.log("Colosseum and Lowdown phone fit: PASS (head-to-head card, card in the singles panel, Colosseum Results, Lowdown leaderboard and round robin; 320/360/390/430 px; longest names: no sideways scroll, no cell spills, the state on one line)");
 })().catch((e) => { console.error(e.message || e); process.exit(1); });

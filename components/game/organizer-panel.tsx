@@ -1,6 +1,8 @@
 "use client";
 import { gameTeeOptions } from "@/lib/game-tee-options";
 import { ScrambleSettings, type ScramblePatch } from "@/components/game/scramble-settings";
+import { LowdownSettings } from "@/components/game/lowdown-settings";
+import { lowdownCountOf, lowdownModeOf, lowdownDefaultAllowance, isCupLowdown, lowdownPoolSize, lowdownTeamsOf } from "@/lib/lowdown";
 import { byName } from "@/lib/names";
 import { rpcAll } from "@/lib/fetch-all";
 import { TeamColourDot } from "@/components/team-colour-dot";
@@ -120,6 +122,8 @@ export type OrganizerPanelProps = {
   onSetFormat?: (f: GameType) => Promise<void>;
   /** 211.7: a scramble's own settings (Setup → Format); clearTeams when the change no longer fits the teams. */
   onSetScrambleSettings?: (patch: ScramblePatch, clearTeams: boolean) => Promise<void>;
+  /** 212.141: a Lowdown's settings (Setup → Format) — scores that count, rotation, team size — and the allowance that follows. */
+  onSetLowdownSettings?: (patch: { lowdown_count?: number; lowdown_rotation?: boolean; lowdown_team_size?: number; allowance_pct?: number }) => Promise<void>;
   courseHoles?: { n?: number | null; hole_number?: number | null; par?: number | null; si?: number | null }[];
   onSetMatchLength?: (length: MatchLength) => Promise<void>;
   onSetTeamScoreMode?: (m: "best_ball" | "aggregate") => Promise<void>;
@@ -153,6 +157,7 @@ export function OrganizerPanel({
   onSetAllowance,
   onSetFormat,
   onSetScrambleSettings,
+  onSetLowdownSettings,
   courseHoles = [],
   onSetMatchLength,
   onSetTeamScoreMode,
@@ -670,7 +675,32 @@ export function OrganizerPanel({
             {game.status !== "ended" && game.game_type === "scramble" && onSetScrambleSettings && (
               <ScrambleSettings game={game} locked={anyScores} onSave={onSetScrambleSettings} />
             )}
-            {game.status !== "ended" && onSetFormat && game.game_type !== "scramble" && (
+            {game.status !== "ended" && game.game_type === "lowdown" && onSetLowdownSettings && (() => {
+              // 212.141: the Lowdown's settings — locked once scoring starts (the server refuses them too, 0244). A Ryder Cup
+              // Lowdown's size and scores that count are the session's (read-only here).
+              const cup = isCupLowdown(game);
+              const stored = (Number(game.lowdown_team_size) || 3) as 2 | 3 | 4;
+              // once teams exist, the scores a team chooses from (the smallest team, with the rotation) set the allowance
+              const pool = lowdownPoolSize(game, lowdownTeamsOf(game), players as never);
+              const mode = lowdownModeOf(game);
+              return (
+                <div style={{ marginTop: 12 }}>
+                  <LowdownSettings value={{ teamSize: stored, count: lowdownCountOf(game) as 1 | 2 | 3 | 4, rotation: game.lowdown_rotation !== false }} mode={mode}
+                    allowancePct={game.allowance_pct} cupSize={cup ? stored : null} pool={pool} readOnly={anyScores || cup}
+                    onChange={(p) => {
+                      const nextSize = (p.teamSize ?? stored) as number;
+                      const scoresFrom = p.teamSize ? nextSize : (pool ?? nextSize);
+                      const count = Math.min(p.count ?? lowdownCountOf(game), scoresFrom);
+                      // the rotation alone leaves a typed allowance alone
+                      const resetAllowance = p.teamSize != null || p.count != null;
+                      void onSetLowdownSettings({ ...(p.teamSize ? { lowdown_team_size: p.teamSize } : {}), lowdown_count: count, ...(p.rotation != null ? { lowdown_rotation: p.rotation } : {}),
+                        ...(resetAllowance ? { allowance_pct: lowdownDefaultAllowance(count, scoresFrom, mode).pct } : {}) });
+                    }} />
+                  {anyScores ? <div style={{ color: C.sage, fontSize: 11, marginTop: 4 }}>Scores are in — the Lowdown&apos;s settings are locked.</div> : cup ? <div style={{ color: C.sage, fontSize: 11, marginTop: 4 }}>Set by the Ryder Cup session.</div> : null}
+                </div>
+              );
+            })()}
+            {game.status !== "ended" && onSetFormat && game.game_type !== "scramble" && game.game_type !== "lowdown" && (
               <div style={{ marginTop: 12 }}>
                 <div style={{ color: C.sage, fontSize: 12 }}>Format</div>
                 <FormatFamilySelector value={manageFormatFamily} onChange={setManageFormatFamily} />

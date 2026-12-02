@@ -115,7 +115,7 @@ export function ColosseumView({ game, players, user, embedded = false }: { game:
 }
 
 /** One section heading on the Colosseum's Results tab: "1 · MATCH PLAY" / "The Colosseum" and a short "what it measures". */
-function ResultsSection({ n, kind, title, what, children }: { n: number; kind: string; title: string; what: string; children: React.ReactNode }) {
+export function ResultsSection({ n, kind, title, what, children }: { n: number; kind: string; title: string; what: string; children: React.ReactNode }) {
   return (
     <section data-results-section={n} style={{ marginTop: n === 1 ? 18 : 0 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 8 }}>

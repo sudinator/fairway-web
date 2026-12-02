@@ -15,6 +15,7 @@ import type { Game, Player } from "@/lib/game-types";
 import { isFullCard } from "@/lib/round-rules";
 import { scrambleResults } from "@/lib/scramble-game";
 import { colosseumStandings } from "@/lib/colosseum";
+import { lowdownResults, lowdownSubtitle, lowdownScoreText } from "@/lib/lowdown";
 import { indivSegScheme, segRanges, segValues, segLeadersFor } from "@/lib/segments";
 
 export type MatchRow = { winners: string[]; losers: string[]; result: string; team: string | null; halved: boolean; lead: number; thru: number };
@@ -34,6 +35,13 @@ export type RecapSections = {
   scramble?: { mode: "field" | "match"; gross: boolean; rows: { pos: string; name: string; members: string; gross: number; handicap: number; net: number; toPar: number; thru: number; holes?: number }[]; matches: { name: string; line: string; a: string; b: string }[] };
   /** 212.136: the Colosseum's final table (every player) — pos, name, record, points, holes up. */
   colosseum?: { rows: { pos: string; name: string; won: number; lost: number; halved: number; points: number; holes: number }[]; matches: number };
+  /** 212.141: the Lowdown — the team leaderboard (stroke play), the round-robin table, or its matches; "Best 2 of 3". */
+  lowdown?: {
+    mode: "stroke" | "match"; best: string;
+    board: { pos: string; name: string; members: string; score: string }[];
+    table: { pos: string; name: string; members: string; won: number; lost: number; halved: number; points: number; holes: number }[];
+    matches: { name: string; line: string; a: string; b: string }[];
+  };
   tiles: Tile[];
   /** 212.71: the game's segments (sixes / nines) — each segment's winner(s) and value — when the game had a scheme. */
   segments?: { label: string; short: string; who: string[]; val: number; unit: "pts" | "net" }[];
@@ -118,6 +126,26 @@ export function buildRecapSections(game: Game, players: Player[], altShotScores:
       const lose = rows.filter((r) => !r.halved && r.team === other(teamResult.winner!));
       if (lose.length === 1) tiles.push({ label: `${teamName(other(teamResult.winner))}'s only win`, who: lose[0].winners.join(" & "), what: `${lose[0].result} over ${lose[0].losers.join(" & ")}` });
     }
+  }
+  // ---- Lowdown (212.141): the team leaderboard, the round robin, or the matches — own ball, so player stats stay ----
+  if (game.game_type === "lowdown") {
+    const r = lowdownResults(game as never, players as never);
+    const nh = game.holes_meta?.length ?? 18;
+    const nameOfP = (k: string) => players.find((p) => pkey(p) === k)?.display_name ?? "?";
+    const members = (keys: string[]) => keys.map(nameOfP).join(" · ");
+    const best = lowdownSubtitle(r.count, r.pool);
+    const memOf = (k: string) => r.cards.find((c) => c.key === k)?.members ?? [];
+    out.lowdown = {
+      mode: r.mode, best,
+      board: r.board.map((x) => ({ pos: x.pos, name: x.name, members: members(x.members), score: x.thru ? lowdownScoreText(x, nh) : "—" })),
+      table: r.standings.map((x) => ({ pos: x.pos, name: x.name, members: members(x.members), won: x.won, lost: x.lost, halved: x.halved, points: x.points, holes: x.holes })),
+      matches: r.standings.length ? [] : r.matches.map((m) => {
+        const st = m.status, lead = st.lead;
+        const line = st.thru === 0 ? "Not started" : st.decided ? (lead === 0 ? "Halved" : `${lead > 0 ? m.aName : m.bName} won ${st.result}`) : lead === 0 ? `All square thru ${st.thru}` : `${lead > 0 ? m.aName : m.bName} ${Math.abs(lead)} UP thru ${st.thru}`;
+        return { name: m.name ?? `${m.aName} v ${m.bName}`, line, a: `${m.aName}: ${members(memOf(m.a))}`, b: `${m.bName}: ${members(memOf(m.b))}` };
+      }),
+    };
+    out.sub = `${r.cards.length} teams · ${best} · ${r.mode === "stroke" ? "net, one leaderboard" : r.cup ? "team v team" : r.cards.length > 2 ? "everyone plays everyone" : "team v team"}${r.rotation ? " · sit-outs rotated" : ""}`;
   }
   // ---- Colosseum (212.136): the table, and the biggest win among the decided matches ----
   if (game.game_type === "colosseum") {

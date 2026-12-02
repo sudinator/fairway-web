@@ -12,7 +12,9 @@ import {
   type FourballMember, type SkinPlayer,
   trifectaRowState,
 } from "@/lib/golf";
-import { liveCh, liveLegs, liveStrokeSets, type LiveLeg, type LiveAltShotScore } from "@/lib/live-scoring";
+import { liveCh, liveLegs, liveStrokeSets, liveLowdownGame, liveLowdownPlayers, type LiveLeg, type LiveAltShotScore } from "@/lib/live-scoring";
+import { lowdownResults, lowdownSubtitle } from "@/lib/lowdown";
+import { shortNamer } from "@/lib/short-names";
 import { strokePace } from "@/lib/player-scoring";
 import { liveSkins } from "@/lib/live-skins";
 import { altShotSides } from "@/lib/game-shape";
@@ -48,6 +50,8 @@ type LiveGame = {
   holes_meta: LiveMeta[]; played_at: string | null; ended_at: string | null;
   /** 211.1 (0204): a scramble's competition and handicap — absent on older feeds. */
   scramble_mode?: "field" | "match" | null; scramble_handicap?: "usga" | "gross" | "agreed" | null; scramble_team_size?: number | null;
+  /** 212.141 (0244): a Lowdown's scores that count, mode and rotation — absent on older feeds. */
+  lowdown_count?: number | null; lowdown_mode?: "stroke" | "match" | null; lowdown_rotation?: boolean | null;
 };
 type LiveData = {
   game: LiveGame; players: LivePlayer[];
@@ -113,9 +117,10 @@ function teamScores(game: LiveGame, players: LivePlayer[], pairings: LiveData["p
   // draws, via lib/live-scoring — not a second set of engine calls here. Alternate Shot had no branch
   // at all and fell through to summing per-player Stableford points; an Alternate Shot player has no
   // individual score, so a decided match showed 0-0 on the public standings (staging 248110).
-  if (game.game_type === "match" || game.game_type === "fourball" || game.game_type === "alt_shot" || game.game_type === "colosseum") {
+  if (game.game_type === "match" || game.game_type === "fourball" || game.game_type === "alt_shot" || game.game_type === "colosseum" || game.game_type === "lowdown") {
     const legs = liveLegs(
-      { game_type: game.game_type, allowance_pct: game.allowance_pct, team_score_mode: game.team_score_mode, course_par: game.course_par, teams },
+      { game_type: game.game_type, allowance_pct: game.allowance_pct, team_score_mode: game.team_score_mode, course_par: game.course_par, teams,
+        lowdown_count: game.lowdown_count, lowdown_mode: game.lowdown_mode, lowdown_rotation: game.lowdown_rotation },
       Object.fromEntries(Object.entries(byId).map(([k, v]) => [k, { id: v.id, ch: v.ch, course_handicap_source: v.course_handicap_source, team: v.team, no_show: v.no_show, scores: v.scores || [] }])),
       pairings, foursomes, meta, allowance, altShotScores,
     );
@@ -172,6 +177,7 @@ function summaryText(game: LiveGame, teamRows?: TeamRows["rows"]): string {
     case "trifecta": return `Trifecta${named ? ` — ${named}` : ""} — every 2-v-2 foursome plays three matches worth one point each: two singles (each player vs one opponent, strokes off that opponent) plus a team match (${game.team_score_mode === "aggregate" ? "both partners' nets added" : "the side's better net ball"}, off the foursome's lowest handicap). Points roll up to the team total.${allow}`;
     case "stroke": return `Stroke play — lowest ${game.stroke_basis === "gross" ? "gross" : "net"} total over the round wins.${allow}`;
     case "skins": return `Skins — the lowest net score on a hole wins the skin; a tied hole carries the pot forward to the next.${allow}`;
+    case "lowdown": return `Lowdown — teams across the field, everyone playing their own ball; each hole a team counts its best ${game.lowdown_count ?? 2} net score${(game.lowdown_count ?? 2) === 1 ? "" : "s"}. ${game.lowdown_mode === "match" || (game.teams || []).length === 2 ? "Team v team: the lower team total wins the hole." : "Every team on one leaderboard, net to par."}${game.lowdown_rotation === false ? "" : " Uneven teams sit one player out a hole, in turn."}${allow}`;
     case "colosseum": return `Colosseum — everyone plays everyone: every pair of players is a match, read off the cards everyone keeps. A hole goes to the lower net score (each player's own strokes). 1 point a win, ½ a halve; the table decides.${allow}`;
     case "scramble": return `Scramble — every player hits, the team picks the best shot and everyone plays from there, so each team posts one score per hole. ${game.scramble_mode === "match" ? "Teams play team v team, hole by hole." : "Every team on one leaderboard."} ${game.scramble_handicap === "gross" ? "Gross — no handicap strokes." : "Team handicaps use the USGA scramble allowance, with strokes taken hole by hole."}`;
     default: return "";
@@ -345,6 +351,7 @@ function Scorecard({ data }: { data: LiveData }) {
 
       {game.game_type === "scramble" && <LiveScramble data={data!} />}
       {game.game_type === "colosseum" && <LiveColosseum data={data!} />}
+      {game.game_type === "lowdown" && <LiveLowdown data={data!} />}
 
       {ts && (
         <>
@@ -793,6 +800,67 @@ function LiveColosseum({ data }: { data: LiveData }) {
           ))}</tbody>
         </table>
         <div style={{ color: C.faint, fontSize: 11, marginTop: 6, lineHeight: 1.5 }}>1 point a win, ½ a halve; a match still in play counts as it stands. Ties: the matches between the tied players, then holes up.</div>
+      </div>
+    </>
+  );
+}
+
+/** 212.141: the Lowdown on the live page — the same engine as the app (lib/lowdown): the team leaderboard, the round-robin
+ *  table, or the matches. Fixed-layout tables at full width (no sideways scroll on a phone). */
+function LiveLowdown({ data }: { data: LiveData }) {
+  const { game, players, foursomes } = data;
+  const meta = game.holes_meta || [];
+  const lg = liveLowdownGame(game as never, foursomes, meta);
+  const byId = Object.fromEntries(players.map((p) => [p.id, p]));
+  const r = lowdownResults(lg, liveLowdownPlayers(byId as never, meta.length) as never);
+  if (!r.cards.length) return null;
+  const short = shortNamer(players);   // first names unless two share one (lib/short-names)
+  const name = (id: string) => short(byId[id]?.display_name, "?");
+  const toPar = (x: number) => (x === 0 ? "E" : x > 0 ? `+${x}` : String(x));
+  const th: React.CSSProperties = { color: C.faint, fontSize: 11, fontWeight: 700, textAlign: "right", padding: "8px 0" };
+  const td: React.CSSProperties = { borderTop: `1px solid ${C.line}`, padding: "8px 0", textAlign: "right", fontSize: 13, fontVariantNumeric: "tabular-nums" };
+  const clip: React.CSSProperties = { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
+  const best = lowdownSubtitle(r.count, r.pool);
+  return (
+    <>
+      <SectionTitle>{`Lowdown · ${best} · ${r.cards.length} teams`}</SectionTitle>
+      <div style={{ background: C.card, borderRadius: 14, color: C.ink, padding: "8px 12px" }} data-live-lowdown>
+        {r.mode === "stroke" ? (
+          <table style={{ width: "100%", tableLayout: "fixed", borderCollapse: "collapse" }}>
+            <colgroup><col style={{ width: "12%" }} /><col style={{ width: "52%" }} /><col style={{ width: "14%" }} /><col style={{ width: "22%" }} /></colgroup>
+            <thead><tr><th style={{ ...th, textAlign: "left" }}>Pos</th><th style={{ ...th, textAlign: "left" }}>Team</th><th style={th}>Thru</th><th style={th}>Net</th></tr></thead>
+            <tbody>{r.board.map((c) => (
+              <tr key={c.key}>
+                <td style={{ ...td, textAlign: "left", fontWeight: 800 }}>{c.pos}</td>
+                <td style={{ ...td, textAlign: "left", ...clip }}><b>{c.name}</b><span style={{ display: "block", color: C.faint, fontSize: 11, ...clip }}>{c.members.map(name).join(" · ")}</span></td>
+                <td style={td}>{c.thru || "—"}</td>
+                <td style={{ ...td, fontWeight: 800 }}>{c.thru ? toPar(c.toPar) : "—"}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        ) : r.standings.length ? (
+          <table style={{ width: "100%", tableLayout: "fixed", borderCollapse: "collapse" }}>
+            <colgroup><col style={{ width: "11%" }} /><col style={{ width: "41%" }} /><col style={{ width: "9%" }} /><col style={{ width: "9%" }} /><col style={{ width: "9%" }} /><col style={{ width: "10%" }} /><col style={{ width: "11%" }} /></colgroup>
+            <thead><tr><th style={{ ...th, textAlign: "left" }}>Pos</th><th style={{ ...th, textAlign: "left" }}>Team</th><th style={th}>W</th><th style={th}>L</th><th style={th}>H</th><th style={th}>Pts</th><th style={th}>Holes</th></tr></thead>
+            <tbody>{r.standings.map((s) => (
+              <tr key={s.key}>
+                <td style={{ ...td, textAlign: "left", fontWeight: 800 }}>{s.pos}</td>
+                <td style={{ ...td, textAlign: "left", ...clip }}><b>{s.name}</b><span style={{ display: "block", color: C.faint, fontSize: 11, ...clip }}>{s.members.map(name).join(" · ")}</span></td>
+                <td style={td}>{s.won}</td><td style={td}>{s.lost}</td><td style={td}>{s.halved}</td>
+                <td style={{ ...td, fontWeight: 800 }}>{fmtHalf(s.points)}</td>
+                <td style={td}>{s.holes > 0 ? `+${s.holes}` : s.holes}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        ) : (
+          r.matches.map((m) => (
+            <div key={`${m.a}-${m.b}`} style={{ borderTop: `1px solid ${C.line}`, padding: "8px 0" }}>
+              <div style={{ fontWeight: 800, fontSize: 14 }}>{m.name ? `${m.name} · ` : ""}{m.aName} v {m.bName}</div>
+              <div style={{ color: C.faint, fontSize: 12 }}>{m.status.thru === 0 ? "Not started" : m.status.decided ? (m.status.lead === 0 ? "Halved" : `${m.status.lead > 0 ? m.aName : m.bName} won ${m.status.result}`) : m.status.lead === 0 ? `All square thru ${m.status.thru}` : `${m.status.lead > 0 ? m.aName : m.bName} ${Math.abs(m.status.lead)} UP thru ${m.status.thru}`}</div>
+            </div>
+          ))
+        )}
+        <div style={{ color: C.faint, fontSize: 11, marginTop: 6, lineHeight: 1.5 }}>Own ball, net; each hole a team counts its best {r.count}.{r.rotation ? " Uneven teams sit one player out a hole, in turn." : ""}</div>
       </div>
     </>
   );

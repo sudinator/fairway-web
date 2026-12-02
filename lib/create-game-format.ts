@@ -18,6 +18,10 @@ export type CreateFormatState = {
   scrambleTeamSize?: 1 | 2 | 3 | 4;
   scrambleHandicap?: "usga" | "gross" | "agreed";
   scrambleMinDrives?: number | null;
+  /** 212.141: Lowdown settings — optional so existing drafts load unchanged. */
+  lowdownTeamSize?: 2 | 3 | 4;
+  lowdownCount?: 1 | 2 | 3 | 4;
+  lowdownRotation?: boolean;
 };
 
 export type GuidedFormatState = CreateFormatState & {
@@ -35,6 +39,8 @@ export function selectGuidedFamily(state: GuidedFormatState, family: "stroke" | 
   // 211.1: a scramble stays a scramble — under stroke play its teams share one leaderboard, under match play
   // they play team v team.
   if (state.gameType === "scramble") return family === "match" ? { fmtFamily: "match", matchKind: "team" } : { fmtFamily: "stroke" };
+  // 212.141: so does a Lowdown — one leaderboard under stroke play, team v team (or a round robin) under match play
+  if (state.gameType === "lowdown") return family === "match" ? { fmtFamily: "match", matchKind: "team" } : { fmtFamily: "stroke" };
   if (family === "stroke") {
     if (state.gameType === "match" || state.gameType === "fourball" || state.gameType === "trifecta" || state.gameType === "colosseum") {
       return { fmtFamily: "stroke", gameType: "stableford" };
@@ -52,7 +58,8 @@ export function selectGuidedFamily(state: GuidedFormatState, family: "stroke" | 
   return { fmtFamily: "match" };
 }
 
-export function selectGuidedStrokeFormat(gameType: "stableford" | "stroke" | "skins" | "scramble"): CreateFormatPatch {
+export function selectGuidedStrokeFormat(gameType: "stableford" | "stroke" | "skins" | "scramble" | "lowdown"): CreateFormatPatch {
+  if (gameType === "lowdown") return { gameType, teamMode: true };
   if (gameType === "skins") return { gameType, teamMode: false, skinsTeamStyle: "head_to_head" };
   return { gameType };
 }
@@ -71,9 +78,9 @@ export function selectGuidedIndividualFormat(gameType: "match" | "colosseum"): C
 }
 
 export function selectGuidedTeamFormat(
-  gameType: "fourball" | "trifecta" | "skins" | "alt_shot" | "scramble",
+  gameType: "fourball" | "trifecta" | "skins" | "alt_shot" | "scramble" | "lowdown",
 ): CreateFormatPatch {
-  if (gameType === "scramble") return { gameType, teamMode: true };
+  if (gameType === "scramble" || gameType === "lowdown") return { gameType, teamMode: true };
   if (gameType === "skins") return { gameType, teamMode: true, skinsTeamStyle: "best_ball" };
   if (gameType === "fourball") return { gameType, teamMode: true };
   if (gameType === "alt_shot") {
@@ -117,6 +124,12 @@ export function formatReviewLabel(state: CreateFormatState): string {
       const method = size === 1 || state.scrambleHandicap === "agreed" ? "Agreed handicaps" : state.scrambleHandicap === "gross" ? "Gross" : "USGA handicaps";
       return `Scramble · ${size === 1 ? "Captains only · " : ""}${(state as Partial<GuidedFormatState>).fmtFamily === "match" ? "Team v team" : "Leaderboard"} · ${method}${drives}`;
     }
+    case "lowdown": {
+      // 212.141: "Lowdown · Best 2 of 3 · Leaderboard · sit-outs rotate"
+      const size = state.lowdownTeamSize ?? 3, count = state.lowdownCount ?? 2;
+      const best = count >= size ? `All ${size} count` : `Best ${count} of ${size}`;
+      return `Lowdown · ${best} · ${(state as Partial<GuidedFormatState>).fmtFamily === "match" ? "Team v team" : "Leaderboard"} · own ball, net${state.lowdownRotation === false ? "" : " · uneven teams rotate"}`;
+    }
     case "skins": {
       const style = skinsStyleFromState(state);
       const styleLabel = style === "individual" ? "Individual" : style === "team_11" ? "1:1 Teams" : "2 v 2 Best-ball";
@@ -139,6 +152,8 @@ export function reachableFormatKeys(): string[] {
   }
   // 211.1: scramble — one leaderboard (created under stroke play) or team v team (under match play).
   out.push("scramble:field", "scramble:match");
+  // 212.141: the Lowdown — one leaderboard (stroke play) or team v team (match play)
+  out.push("lowdown:stroke", "lowdown:match");
   return out;
 }
 
@@ -199,6 +214,9 @@ export function replayFormatKey(key: string, extra: { matchLength?: MatchLength;
   } else if (type === "scramble") {
     if (a === "match") { family("match"); click((st) => selectGuidedMatchKind(st, "team")); click(() => selectGuidedTeamFormat("scramble")); }
     else { family("stroke"); click(() => selectGuidedStrokeFormat("scramble")); }
+  } else if (type === "lowdown") {
+    if (a === "match") { family("match"); click((st) => selectGuidedMatchKind(st, "team")); click(() => selectGuidedTeamFormat("lowdown")); }
+    else { family("stroke"); click(() => selectGuidedStrokeFormat("lowdown")); }
   } else throw new Error(`unknown format key ${key}`);
   if (extra.matchLength) s.matchLength = extra.matchLength;
   if (extra.scrambleTeamSize) s.scrambleTeamSize = extra.scrambleTeamSize;

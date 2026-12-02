@@ -51,6 +51,7 @@ import {
   markerOwnsMyRow,
   mergeBackupRow,
 } from "@/lib/golf";
+import { lowdownSitOuts } from "@/lib/lowdown";
 import { pkey, chBasis, shapeOf, dotStrokes, fullStrokes, strokeSets, altShotSides, scrambleTeamHandicapFor } from "@/lib/game-shape";
 import { randomTeeGroups, teamGroupSlotChoices, type GPlayer, groupShapeOk, allowsOneShortGroup } from "@/lib/grouping";
 import { notifyError } from "@/components/toast";
@@ -288,7 +289,10 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
   const cell: React.CSSProperties = { position: "relative", background: C.cell, borderRadius: 6, height: 42, display: "flex", alignItems: "center", justifyContent: "center" };
   const agg: React.CSSProperties = { position: "relative", background: C.greenLight, borderRadius: 6, height: 30, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontSize: 15, fontWeight: 800 };
 
-  const isStrokePlay = game.game_type === "stroke";   // 212.22: net score badges, not Stableford points
+  // 212.22: net score badges, not Stableford points. 212.141: a Lowdown counts NETS too.
+  const isStrokePlay = game.game_type === "stroke" || game.game_type === "lowdown";
+  // 212.141: who sits out which hole (uneven Lowdown teams rotate) — the cell greys and says so; a score there still saves
+  const sitOuts = game.game_type === "lowdown" ? lowdownSitOuts(game as never, (allPlayers ?? players) as never) : null;
   const sums = (p: Player, from: number, to: number) => {
     let g = 0, net = 0, mPts = 0, cPts = 0;
     for (let i = from; i <= to && i < meta.length; i++) {
@@ -480,8 +484,9 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
             const oPts = stablefordPts(gross, m.par, recv);                    // orange = match handicap
             const bPts = relBasis ? stablefordPts(gross, m.par, indRecv) : null; // blue = course handicap
             return (
-              <div key={p.id + i} style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ color: colorFor(p), fontSize: 11, fontWeight: 700, textAlign: "center", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", marginBottom: 3 }}>{p.display_name}</div>
+              <div key={p.id + i} data-sits-out={sitOuts?.get(pkey(p))?.has(i) ? "" : undefined} style={{ flex: 1, minWidth: 0 }}>
+                {/* 212.141: a Lowdown sit-out keeps the name (whose column it is) and says "out" — no dimming (contrast) */}
+                <div style={{ color: colorFor(p), fontSize: 11, fontWeight: 700, textAlign: "center", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", marginBottom: 3 }}>{sitOuts?.get(pkey(p))?.has(i) ? `out · ${p.display_name}` : p.display_name}</div>
                 <div data-hole-cell={`${i + 1}:${p.display_name}`}
                   style={{ position: "relative", background: C.cell, borderRadius: 6, height: 56, display: "flex", alignItems: "center", justifyContent: "center", cursor: !readOnly && (isMarker || (c.altSide ? c.altSide.memberIds.some((id) => strokePool.find((x) => x.id === id)?.user_id === user?.id) : p.user_id === user?.id)) ? "pointer" : "default", outline: readOnly ? "none" : isMarker ? "1px solid #E6E0CC" : ((c.altSide ? c.altSide.memberIds.some((id) => strokePool.find((x) => x.id === id)?.user_id === user?.id) : p.user_id === user?.id) ? "1px dashed #C9BF9B" : "none") }}
                   onClick={!readOnly && (isMarker || (c.altSide ? c.altSide.memberIds.some((id) => strokePool.find((x) => x.id === id)?.user_id === user?.id) : p.user_id === user?.id)) ? () => { openForScoring({ playerId: p.id, holeIdx: i, alt: c.altSide ? { foursomeId: c.altSide.foursomeId, side: c.altSide.side } : undefined }); } : undefined}>

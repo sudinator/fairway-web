@@ -5,7 +5,8 @@
  * skins check, and where Create sends the organizer — on one fixed course and roster. lib/create-behaviour.test pins the
  * result for every combination in ci/golden/create-behaviour.json: the yardstick the one-step flow must match.
  */
-import { buildGamePayload, buildPlayerRows, postCreateDestination, splitSkinsTooBig, scrambleCreateSettings, type RosterMember, type GuestEntry } from "./game-create";
+import { buildGamePayload, buildPlayerRows, postCreateDestination, splitSkinsTooBig, scrambleCreateSettings, lowdownCreateSettings, type RosterMember, type GuestEntry } from "./game-create";
+import { lowdownDefaultAllowance } from "./lowdown";
 import { replayFormatKey, formatReviewLabel, type ReplayedFormat } from "./create-game-format";
 import { holesForLength, type MatchLength } from "./match-length";
 import { shapeOf } from "./game-shape";
@@ -24,7 +25,7 @@ export const BEHAVIOUR_ROSTER: RosterMember[] = [
 export const BEHAVIOUR_GUESTS: GuestEntry[] = [{ id: "guest-1", display_name: "Guest Kumar", handicap_index: 18, guest_of: "u-amit" }];
 
 /** 212.67: a Ryder Cup SESSION, as the Cup hands it to Create (seed.competitionSession + teamNames + participantTeams). */
-export type SessionSeed = { format: "fourball" | "alt_shot" | "match" | "trifecta" | "scramble" | "colosseum"; scrambleTeamSize?: 2 | 3 | 4; cupName: string; sessionName: string; sessionId: string; competitionId: string; teams: { A: string; B: string } };
+export type SessionSeed = { format: "fourball" | "alt_shot" | "match" | "trifecta" | "scramble" | "colosseum" | "lowdown"; scrambleTeamSize?: 2 | 3 | 4; lowdownCount?: 1 | 2 | 3 | 4; cupName: string; sessionName: string; sessionId: string; competitionId: string; teams: { A: string; B: string } };
 export const BEHAVIOUR_CUP = { cupName: "Baseline Cup", sessionName: "Session 1", sessionId: "sess-1", competitionId: "cup-1", teams: { A: "Americas", B: "Europe" } };
 /** 212.68: a session is played 4 a side — the behaviour roster (7 members + the creator) gains an eighth member and has no guest. */
 export const BEHAVIOUR_CUP_EXTRA = { id: "u-dev", display_name: "Dev Kapoor", handicap_index: 12.5 };
@@ -40,14 +41,20 @@ export function createBehaviour(c: CreateCase) {
   // (a "match" scramble), each player's team from the Cup (participantTeams), no guests; afterwards the game is linked
   // to its session and the organizer lands in Manage Game (matchups for singles, groups otherwise).
   const ses = c.session;
+  // 212.141: the Lowdown's settings as Create holds them (best 2 of 3 by default; a Cup session's size and count), and
+  // the allowance that follows them (the Create screen's applyLowdown)
+  const ldCup = ses?.format === "lowdown" ? (ses.scrambleTeamSize ?? 2) : null;
+  const ldSize = ldCup ?? 3, ldCount = Math.min(ses?.lowdownCount ?? 2, ldSize), ldMode = ses || f.fmtFamily === "match" ? "match" : "stroke";
+  const allowancePct = f.gameType === "lowdown" ? lowdownDefaultAllowance(ldCount, ldSize, ldMode).pct : f.allowancePct;
   const game = buildGamePayload({
     code: "000000", activeGroupId: "club-1", name: ses ? `${ses.cupName} · ${ses.sessionName}` : "", courseName: BEHAVIOUR_COURSE.name, courseHoles,
-    teeYardages: tee.yardages, coursePar: BEHAVIOUR_COURSE.par, matchDate: "2026-10-24", allowancePct: f.allowancePct,
+    teeYardages: tee.yardages, coursePar: BEHAVIOUR_COURSE.par, matchDate: "2026-10-24", allowancePct,
     gameType: f.gameType, teamMode: ses ? true : f.teamMode, team1: ses ? ses.teams.A : "", team2: ses ? ses.teams.B : "", teamColors: undefined,
     skinsTeamStyle: f.skinsTeamStyle, teamScoreMode: ses?.format === "trifecta" ? "best_ball" : f.teamScoreMode, strokeBasis: f.strokeBasis, skinsMode: f.skinsMode,
     flightsSupported: false, flightMode: "off", flightBands: null, sideContestsEnabled: !ses,
     scramble: scrambleCreateSettings({ gameType: f.gameType, cupScrambleSize: ses?.format === "scramble" ? (ses.scrambleTeamSize ?? 2) : null, scrambleTeamSize: f.scrambleTeamSize ?? 4,
       scrambleHandicap: f.scrambleHandicap ?? "usga", scrambleMinDrives: f.scrambleMinDrives ?? null, scrambleAllowance: null, fmtFamily: ses ? "match" : f.fmtFamily }),
+    lowdown: lowdownCreateSettings({ gameType: f.gameType, cupSize: ldCup, count: ldCount, mode: ldMode, rotation: true, teamSize: ldSize }),
   } as never);
   const players = buildPlayerRows({
     gameId: "GAME", userId: BEHAVIOUR_CREATOR.id, displayName: BEHAVIOUR_CREATOR.display_name, idxVal: BEHAVIOUR_CREATOR.handicap_index,
@@ -65,7 +72,7 @@ export function createBehaviour(c: CreateCase) {
   const shape = Object.fromEntries(Object.entries(sh).filter(([, v]) => typeof v !== "function").sort(([a], [b]) => a.localeCompare(b)));
   const destination = ses ? { roomTab: "setup", setupTab: f.gameType === "match" ? "matchups" : f.gameType === "colosseum" ? "teams" : "groups" } : postCreateDestination(f.gameType, f.teamMode);
   const link = ses ? { table: "competition_sessions", set: { game_id: "GAME" }, where: { id: ses.sessionId, competition_id: ses.competitionId, game_id: null } } : null;
-  return { id: c.id, key: c.key, label: formatReviewLabel(f), format: f, fieldCount, blocked, game, players, destination, shape, ...(link ? { link } : {}) };
+  return { id: c.id, key: c.key, label: formatReviewLabel(f.gameType === "lowdown" ? { ...f, lowdownTeamSize: ldSize as 2 | 3 | 4, lowdownCount: ldCount as 1 | 2 | 3 | 4 } : f), format: f, fieldCount, blocked, game, players, destination, shape, ...(link ? { link } : {}) };
 }
 /** The Cup's sides for the behaviour roster: the first four (with the creator) on A, the rest on B. */
 export function sessionTeams(): Record<string, "A" | "B"> {
@@ -94,6 +101,7 @@ export function behaviourCases(keys: string[]): CreateCase[] {
     { id: "cup session · colosseum", key: "colosseum:team", session: { ...cup, format: "colosseum" } },   // 212.136
     { id: "cup session · scramble teams of 2", key: "scramble:match", scrambleTeamSize: 2, session: { ...cup, format: "scramble", scrambleTeamSize: 2 } },
     { id: "cup session · scramble teams of 4", key: "scramble:match", scrambleTeamSize: 4, session: { ...cup, format: "scramble", scrambleTeamSize: 4 } },
+    { id: "cup session · lowdown 2 v 2 best 1", key: "lowdown:match", session: { ...cup, format: "lowdown", scrambleTeamSize: 2, lowdownCount: 1 } },   // 212.141
   );
   return cases;
 }

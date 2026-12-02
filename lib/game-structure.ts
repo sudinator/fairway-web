@@ -11,15 +11,17 @@ export const DEFAULT_TEAMS: TeamDef[] = [
 ];
 
 export function buildFormatPatch(game: Game, next: Game["game_type"]): Record<string, unknown> {
-  const suggested = next === "alt_shot" ? 50 : next === "fourball" || next === "trifecta" ? 85 : 100;
+  const suggested = next === "alt_shot" ? 50 : next === "fourball" || next === "trifecta" ? 85 : next === "lowdown" ? 90 : 100;   // 212.141: best 2 of 3
   const patch: Record<string, unknown> = { game_type: next, allowance_pct: suggested };
   if ((next === "fourball" || next === "alt_shot") && (!Array.isArray(game.teams) || game.teams.length !== 2)) patch.teams = DEFAULT_TEAMS;
   if ((next === "fourball" || next === "alt_shot") && !Array.isArray(game.foursomes)) patch.foursomes = [];
-  if (next === "alt_shot" || next === "colosseum") patch.leg_config = { scheme: "none", metric: "net", points: {} };   // 212.136: no segments in a Colosseum
+  if (next === "lowdown" && !Array.isArray(game.foursomes)) patch.foursomes = [];   // 212.141: teams live in the foursomes, as a scramble's
+  if (next === "alt_shot" || next === "colosseum" || next === "lowdown") patch.leg_config = { scheme: "none", metric: "net", points: {} };   // 212.136: no segments in a Colosseum
   // 212.136 (the review): a Colosseum with two teams is SIDE V SIDE (only cross-side pairs are matches), so teams left
   // behind by a four-ball or a team match must not carry over silently — they are stashed (restored by Manage Game's
   // "Side v side" toggle, buildMatchTeamPatch) and the game starts as everyone-plays-everyone.
-  if (next === "colosseum" && Array.isArray(game.teams) && game.teams.length === 2) {
+  // 212.141: the same for a Lowdown — two teams would make it a Ryder Cup session (side v side by group)
+  if ((next === "colosseum" || next === "lowdown") && Array.isArray(game.teams) && game.teams.length === 2) {
     patch.teams = null;
     patch.structure_stash = { ...(game.structure_stash || {}), teams: game.teams };
   }

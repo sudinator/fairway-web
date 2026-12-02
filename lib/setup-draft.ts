@@ -32,6 +32,10 @@ export type SetupDraft = {
   scrambleHandicap?: "usga" | "gross" | "agreed";
   scrambleMinDrives?: number | null;
   scrambleAllowance?: Record<string, number[]> | null;
+  /** 212.141: Lowdown settings (optional — drafts saved earlier have none). */
+  lowdownTeamSize?: 2 | 3 | 4;
+  lowdownCount?: 1 | 2 | 3 | 4;
+  lowdownRotation?: boolean;
   flightMode?: string;
   flightCount?: number;
   // Create Game tee inheritance (177.50+). Optional so all older saved drafts still load.

@@ -1,6 +1,7 @@
 import type { Game, Player } from "./game-types";
 import { scrambleMatchProgress } from "./scramble";
 import { colosseumMatches } from "./colosseum";
+import { lowdownCards, lowdownMatches } from "./lowdown";
 import { altShotProgress, computeTrifecta, fourballProgress, matchCloseoutStatus, matchProgress, type FourballMember } from "./golf";
 import { pkey, chBasis, altShotSides, scrambleTeamHandicapFor } from "./game-shape";
 import { readAltShotSideScores } from "./alt-shot-scores";
@@ -41,9 +42,12 @@ export type CompetitionSession = {
   id: string;
   competition_id: string;
   name: string;
-  format: "fourball" | "alt_shot" | "match" | "trifecta" | "scramble" | "colosseum";
-  /** 212.3 (0212): a scramble session's team size — both teams in every match have this many players. */
+  format: "fourball" | "alt_shot" | "match" | "trifecta" | "scramble" | "colosseum" | "lowdown";
+  /** 212.3 (0212): a scramble session's team size — both teams in every match have this many players.
+   *  212.141 (0244): a Lowdown session's team size too. */
   scramble_team_size?: number | null;
+  /** 212.141 (0244): a Lowdown session's scores that count per hole (1–4). */
+  lowdown_count?: number | null;
   session_order: number;
   play_date: string;
   points_per_match: number;
@@ -109,7 +113,7 @@ export function fmtCompetitionPoints(n: number): string {
 }
 
 export function competitionFormatLabel(format: CompetitionSession["format"]): string {
-  return format === "fourball" ? "Four-Ball" : format === "alt_shot" ? "Alternate Shot" : format === "trifecta" ? "Trifecta" : format === "scramble" ? "Scramble" : format === "colosseum" ? "Colosseum" : "Singles";
+  return format === "fourball" ? "Four-Ball" : format === "alt_shot" ? "Alternate Shot" : format === "trifecta" ? "Trifecta" : format === "scramble" ? "Scramble" : format === "colosseum" ? "Colosseum" : format === "lowdown" ? "Lowdown" : "Singles";
 }
 
 export function competitionSchedule(sessions: CompetitionSession[], tieRule: Competition["tie_rule"] = "shared"): CompetitionSchedule {
@@ -213,6 +217,25 @@ export function scoreCompetitionGame(game: Game, players: Player[], altShotScore
       if (decided) out.decidedCount++;
       if (started) award(out, st.lead, decided, ta, tb, pointsPerMatch);
       out.matches.push({ key: `${m.a}-${m.b}`, leftNames: nameOf(reversed ? m.b : m.a), rightNames: nameOf(reversed ? m.a : m.b), thru: st.thru, lead: displayLead, result: decided ? (st.result === "AS" ? "Halved" : st.result) : "", started, decided, winnerTeam: displayLead === 0 ? null : (displayLead > 0 ? "A" : "B") });
+    }
+    return out;
+  }
+  // LOWDOWN (212.141): each group is one match — side A's team v side B's, best N nets per hole off the players' own
+  // cards (lib/lowdown); each match worth the session's points.
+  if (game.game_type === "lowdown") {
+    const cards = lowdownCards(game as never, players as never);
+    for (const m of lowdownMatches(game as never, cards)) {
+      const ca = cards.find((c) => c.key === m.a), cb = cards.find((c) => c.key === m.b);
+      const ta = ca?.cupSide ?? null, tb = cb?.cupSide ?? null;
+      if (!ca || !cb || !ta || !tb || ta === tb) continue;
+      const st = m.status, started = st.thru > 0, decided = st.decided;
+      const reversed = ta === "B" && tb === "A";
+      const displayLead = reversed ? -st.lead : st.lead;
+      const names = (k: string[]) => k.map(nameOf).join(" & ");
+      out.matchCount++;
+      if (decided) out.decidedCount++;
+      if (started) award(out, st.lead, decided, ta, tb, pointsPerMatch);
+      out.matches.push({ key: m.a, leftNames: names(reversed ? cb.members : ca.members), rightNames: names(reversed ? ca.members : cb.members), thru: st.thru, lead: displayLead, result: decided ? (st.result === "AS" ? "Halved" : st.result) : "", started, decided, winnerTeam: displayLead === 0 ? null : (displayLead > 0 ? "A" : "B") });
     }
     return out;
   }

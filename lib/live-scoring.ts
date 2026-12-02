@@ -13,6 +13,7 @@
  */
 import { scrambleMatchProgress } from "./scramble";
 import { colosseumMatches } from "./colosseum";
+import { lowdownCards, lowdownMatches } from "./lowdown";
 import { liveScrambleTeamHandicap } from "./live-scramble";
 import { strokeSets } from "./game-shape";
 import { altShotSides } from "./game-shape";
@@ -44,6 +45,10 @@ export type LiveScoringGame = {
   course_par?: number | null;
   /** 212.136: a Cup / team Colosseum's two sides — with them only cross-side pairs are matches */
   teams?: unknown;
+  /** 212.141 (0244): a Lowdown's scores that count, mode and sit-out rotation */
+  lowdown_count?: number | null;
+  lowdown_mode?: string | null;
+  lowdown_rotation?: boolean | null;
 };
 
 /**
@@ -80,6 +85,19 @@ export type LiveLeg = {
 export function liveCh(ch: number | null, holes: number, source?: string | null): number | null {
   if (ch == null) return null;
   return holes === 9 && source !== "manual" ? ch / 2 : ch;
+}
+
+/** 212.141: the live feed as a Lowdown game for lib/lowdown (players keyed by their game_players id). */
+export function liveLowdownGame(game: LiveScoringGame, foursomes: { id: string; name: string; a: (string | null)[]; b: (string | null)[] }[], meta: LiveScoringMeta[]) {
+  return {
+    game_type: "lowdown", course_par: game.course_par ?? null, allowance_pct: game.allowance_pct, holes_meta: asMeta(meta), pairings: [],
+    teams: Array.isArray(game.teams) && (game.teams as unknown[]).length === 2 ? game.teams : null,
+    foursomes: foursomes.map((f) => ({ id: f.id, name: f.name, a: f.a.filter(Boolean) as string[], b: f.b.filter(Boolean) as string[] })),
+    lowdown_count: game.lowdown_count ?? null, lowdown_mode: game.lowdown_mode ?? null, lowdown_rotation: game.lowdown_rotation ?? null,
+  } as never as import("./lowdown").LowdownGame;
+}
+export function liveLowdownPlayers(byId: Record<string, LiveScoringPlayer>, holes: number) {
+  return Object.values(byId).map((p) => ({ id: p.id, user_id: p.id, display_name: (p as { display_name?: string }).display_name ?? "", course_handicap: liveCh(p.ch ?? null, holes, p.course_handicap_source), course_handicap_source: "manual" as const, scores: p.scores || [], team: p.team, no_show: p.no_show }));
 }
 
 const asMeta = (meta: LiveScoringMeta[]): MatchHoleMeta[] =>
@@ -132,6 +150,18 @@ export function liveLegs(
     const shapeGame = { game_type: "colosseum", course_par: game.course_par ?? null, allowance_pct: game.allowance_pct, holes_meta: meta, pairings: [], teams: (game as { teams?: unknown }).teams ?? null, foursomes: null } as never;
     const field = Object.values(byId).map((p) => ({ id: p.id, user_id: p.id, display_name: "", course_handicap: liveCh(p.ch ?? null, holes, p.course_handicap_source), course_handicap_source: "manual" as const, scores: p.scores || [], team: p.team, no_show: p.no_show }));
     return colosseumMatches(shapeGame, field as never).map((m) => ({ kind: "single" as const, aIds: [m.a], bIds: [m.b], thru: m.status.thru, lead: m.status.lead, settled: m.status.decided, result: m.status.result }));
+  }
+
+  // LOWDOWN (212.141): own-ball teams, best N nets per hole off each player's own card — lib/lowdown, the app's engine,
+  // on the live feed's players. Its matches (match play) are team v team: a Ryder Cup session's one per group,
+  // otherwise every pair of teams. A stroke-play Lowdown has no legs (the live page draws its leaderboard).
+  if (game.game_type === "lowdown") {
+    const lg = liveLowdownGame(game, foursomes, meta);
+    const field = liveLowdownPlayers(byId, holes);
+    if (lg.lowdown_mode !== "match" && !(Array.isArray(lg.teams) && lg.teams.length === 2)) return [];
+    const cards = lowdownCards(lg, field as never);
+    const membersOf = (key: string) => cards.find((c) => c.key === key)?.members ?? [];
+    return lowdownMatches(lg, cards).map((x) => ({ kind: "team" as const, aIds: membersOf(x.a), bIds: membersOf(x.b), thru: x.status.thru, lead: x.status.lead, settled: x.status.decided, result: x.status.result }));
   }
 
   if (game.game_type === "fourball") {

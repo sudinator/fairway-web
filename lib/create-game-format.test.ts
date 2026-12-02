@@ -73,7 +73,12 @@ const keys = reachableFormatKeys();
 // 211.1: scramble adds two shapes — one leaderboard and team v team: 17 → 19.
 // 212.38: Alternate Shot has its own Create button but was missing from the list: 19 → 20.
 // 212.136: the Colosseum (Match play → Individual), alone or side v side: 20 → 22.
-eq(keys.length, 22, "current reachable format shape count");
+// 212.141: the Lowdown — one leaderboard (Stroke play) and team v team (Match play → Team): 22 → 24.
+eq(keys.length, 24, "current reachable format shape count");
+eq(keys.includes("lowdown:stroke") && keys.includes("lowdown:match"), true, "both Lowdown shapes are reachable");
+eq(formatReviewLabel({ ...base, gameType: "lowdown", lowdownTeamSize: 3, lowdownCount: 2, lowdownRotation: true, fmtFamily: "stroke" } as never), "Lowdown · Best 2 of 3 · Leaderboard · own ball, net · uneven teams rotate", "lowdown review (leaderboard)");
+eq(formatReviewLabel({ ...base, gameType: "lowdown", lowdownTeamSize: 2, lowdownCount: 2, lowdownRotation: false, fmtFamily: "match" } as never), "Lowdown · All 2 count · Team v team · own ball, net", "lowdown review (team v team, rotation off)");
+eq(JSON.stringify(selectGuidedFamily({ ...base, gameType: "lowdown", fmtFamily: "stroke", matchKind: "ind" } as never, "match")), JSON.stringify({ fmtFamily: "match", matchKind: "team" }), "switching family keeps a Lowdown (team v team)");
 eq(keys.includes("colosseum:team"), true, "the team Colosseum is reachable");
 eq(formatReviewLabel({ ...base, gameType: "colosseum", teamMode: true }), "Colosseum · Side v side · everyone plays the other side · net vs net", "team colosseum review");
 eq(keys.includes("colosseum"), true, "the Colosseum is reachable");

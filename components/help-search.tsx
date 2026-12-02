@@ -103,7 +103,7 @@ const FAQ: Faq[] = [
   },
   {
     q: "What are the different formats?",
-    keywords: "formats stableford stroke play skins match four ball trifecta alternate shot foursomes scramble colosseum difference explain types which",
+    keywords: "formats stableford stroke play skins match four ball trifecta alternate shot foursomes scramble colosseum lowdown difference explain types which",
     steps: [
       "Stableford - points per hole vs par (kindest for mixed groups).",
       "Stroke play - lowest total wins, gross or net.",
@@ -114,6 +114,19 @@ const FAQ: Faq[] = [
       "Alternate Shot - partners alternate strokes with one ball per side and a shared team scorecard.",
       "Scramble - teammates choose the best shot each time and record one score per team per hole.",
       "Colosseum - everyone plays everyone: every pair of players is a match off the same scorecards; 1 point a win, half for a halve; the table decides.",
+      "Lowdown - teams of 2 to 4 across the field, everyone playing their own ball; each hole a team counts its best net scores (\"Best 2 of 3\"). One leaderboard, or team v team.",
+    ],
+  },
+  {
+    q: "How does the Lowdown work?",
+    keywords: "lowdown best ball best two of three teams own ball field rotation sit out uneven teams 2 of 3 best 2",
+    steps: [
+      "Open Games, start a game, choose Stroke play then Lowdown (one leaderboard), or Match play, Team, then Lowdown (team v team). Pick the team size and how many scores count on each hole.",
+      "Everyone plays their own ball and keeps their own card (one marker per group can score the foursome). Each hole a team adds its best net scores - Best 2 of 3 counts the two lowest of the three.",
+      "Strokes are each player's own: course handicap times the game's allowance, the same dots as on the card. The allowance starts at USGA's figure (85% for best 2 of 4, 75% for best 1 of 4); for teams of three BNN uses 80% / 90% / 100%. The organizer can change it.",
+      "Uneven teams: a team bigger than the smallest sits one player out on each hole, in turn, so every team counts from the same number of scores. The line-up shows who sits out which holes, and their cell on the card says so.",
+      "Stroke play ranks the teams by net to par; match play is one match for two teams, or everyone plays everyone (1 point a win) for three or more. Tap a team for its card: the scores that counted are bold.",
+      "It also works as a Ryder Cup session: each match is one team from each side.",
     ],
   },
   {

@@ -136,6 +136,8 @@ export function decideSetupChange({ game, players, action }: SetupPolicyContext)
       const effect =
         game.game_type === "fourball" || game.game_type === "trifecta"
           ? "Unplayed holes score net double bogey for their team."
+          : game.game_type === "lowdown"
+          ? "Their team counts the other players' scores on the holes left."   // 212.141
           : game.game_type === "match" || game.game_type === "colosseum"
           ? (game.game_type === "colosseum" ? "Their matches stand on the holes already played." : "Their match stands on the holes already played.")
           : "Their unplayed holes score nothing.";

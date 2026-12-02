@@ -9,7 +9,7 @@ import { groupShapesOk, allowsOneShortGroup, fieldFitsTeamGroups, teamGroupField
 import type { CreateGameSection } from "@/components/game/setup/create-game-workspace";
 
 /** Formats whose Create flow is one step. Moved family by family, each after the owner approves it on staging. */
-export const ONE_STEP_FORMATS: ReadonlySet<GameTypeOpt> = new Set<GameTypeOpt>(["scramble", "fourball", "trifecta", "alt_shot", "match", "skins", "stableford", "stroke", "colosseum"]);   // 212.43: + the four-ball family; 212.58: + match play and skins; 212.59: + Stableford and stroke play; 212.136: + Colosseum (groups only, like Stableford)
+export const ONE_STEP_FORMATS: ReadonlySet<GameTypeOpt> = new Set<GameTypeOpt>(["scramble", "fourball", "trifecta", "alt_shot", "match", "skins", "stableford", "stroke", "colosseum", "lowdown"]);   // 212.141: + the Lowdown (teams step, like a scramble); 212.43: + the four-ball family; 212.58: + match play and skins; 212.59: + Stableford and stroke play; 212.136: + Colosseum (groups only, like Stableford)
 /** 212.58: match play (individual or team) and skins (individual or team 1:1) — matchups built inside Create.
  *  212.59: Stableford and stroke play take the same step with groups only. */
 export const isMatchOneStep = (t: GameTypeOpt) => t === "match" || t === "skins" || t === "stableford" || t === "stroke" || t === "colosseum";
@@ -69,6 +69,14 @@ export function playerCountHint(t: GameTypeOpt, o: { players: number; captains?:
     return a === b
       ? { text: `${n} players: two teams of ${a}, ${groups} group${groups === 1 ? "" : "s"} of 2 v 2.`, ok: true }
       : { text: `${n} players: teams of ${a} and ${b} — ${groups} groups, one of them 2 v 1${t === "trifecta" ? " (the lone player plays a single against each opponent)" : " (the lone player's ball against the pair's best ball)"}.`, ok: true };
+  }
+  // 212.141: the Lowdown — teams of 2 to 4 across the field; mixed sizes are fine (uneven teams rotate their sit-outs)
+  if (t === "lowdown") {
+    if (n < 4) return { text: `${word(n, "player")} ${n === 1 ? "isn't" : "aren't"} enough — a Lowdown needs at least two teams of 2.`, ok: false };
+    const even = ([2, 3, 4] as const).filter((sz) => n % sz === 0 && n / sz >= 2);
+    if (even.length) return { text: `${word(n, "player")} can play as ${orList(even.map((sz) => `${word(n / sz, "team")} of ${sz}`))}. You'll pick on the Teams step.`, ok: true };
+    const mixed = scrambleTeamSizes(n, 3);
+    return { text: `${word(n, "player")} means mixed team sizes — for example ${describeSizes(mixed ?? [])}; on each hole the bigger teams sit one player out in turn, so every team counts from the same number of scores.`, ok: true };
   }
   if (t !== "scramble") return null;
   if (n < 2) return { text: "Add players — a scramble needs at least two.", ok: false };
@@ -198,17 +206,18 @@ export function groupsFromMatches(pairings: { a: string; b: string }[]): Map<str
  * 212.68 — a Ryder Cup session's Players hint (owner, Oct 28: sit-outs are unticked on the Players step for every format;
  * a scramble session keeps the session's team size). `sides` is each ticked player's side (A / B / null).
  */
-export function cupSessionHint(format: "fourball" | "alt_shot" | "match" | "trifecta" | "scramble" | "colosseum", scrambleTeamSize: number | undefined, sides: (string | null)[], nameA: string, nameB: string): { text: string; ok: boolean } {
+export function cupSessionHint(format: "fourball" | "alt_shot" | "match" | "trifecta" | "scramble" | "colosseum" | "lowdown", scrambleTeamSize: number | undefined, sides: (string | null)[], nameA: string, nameB: string): { text: string; ok: boolean } {
   const a = sides.filter((x) => x === "A").length, b = sides.filter((x) => x === "B").length;
   const who = `${nameA} ${a} · ${nameB} ${b}`;
   if (format === "match") return a === b && a > 0 ? { text: `${who} — ${a} singles ${a === 1 ? "match" : "matches"}.`, ok: true } : { text: `${who} — singles need the same number a side; untick the player sitting out.`, ok: false };
   // 212.136: a Cup Colosseum — everyone on one side plays everyone on the other; the sides need not be equal
   if (format === "colosseum") return a === b && a > 0 ? { text: `${who} — ${a * b} matches (everyone on each side plays everyone on the other).`, ok: true } : { text: `${who} — a Ryder Cup Colosseum needs the same number a side, as the session was planned; untick the player sitting out.`, ok: false };
-  const unit = format === "scramble" ? (scrambleTeamSize ?? 2) : 2;
-  const label = format === "scramble" ? `teams of ${unit}` : "pairs";
+  const teamed = format === "scramble" || format === "lowdown";   // 212.141: a Lowdown session's teams are the session's size, as a scramble's
+  const unit = teamed ? (scrambleTeamSize ?? 2) : 2;
+  const label = teamed ? `teams of ${unit}` : "pairs";
   if (a === b && a > 0 && a % unit === 0) return { text: `${who} — ${a / unit} ${a / unit === 1 ? "match" : "matches"} of ${label}.`, ok: true };
   const fix = (n: number) => n % unit === 0 ? "" : `untick ${n % unit} (${n - (n % unit)} play)`;
-  return { text: `${who} — a ${format === "scramble" ? `scramble of ${label}` : "2 v 2 session"} needs the same number a side in ${label}: ${[a % unit ? `${nameA}: ${fix(a)}` : "", b % unit ? `${nameB}: ${fix(b)}` : ""].filter(Boolean).join("; ") || "untick the player sitting out on each side"}.`, ok: false };
+  return { text: `${who} — a ${format === "scramble" ? `scramble of ${label}` : format === "lowdown" ? `Lowdown of ${label}` : "2 v 2 session"} needs the same number a side in ${label}: ${[a % unit ? `${nameA}: ${fix(a)}` : "", b % unit ? `${nameB}: ${fix(b)}` : ""].filter(Boolean).join("; ") || "untick the player sitting out on each side"}.`, ok: false };
 }
 
 /** 212.68 — Review's planned-match line: the session planned N matches; the line-up makes M (a trifecta foursome = 3). */
