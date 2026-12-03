@@ -11,6 +11,7 @@ const held = (s: string) => [...html(s).matchAll(/<span data-no-split="true" sty
 for (const [s, want] of [
   ["Sud/Srinivasan won 9&7", ["9&7"]], ["Raj won 9 & 7", ["9 & 7"]], ["Reds 3 up thru 14", ["3 up"]], ["2 UP", ["2 UP"]],
   ["Net −4 · gross +12", ["−4", "+12"]], ["A/S thru 9", ["A/S"]], ["T3 Raj", ["T3"]], ["Eagles need 3½ more", ["3½"]], ["Hawks ½", ["½"]],
+  ["Blues 1½ – ½ Reds", ["1½ – ½"]], ["Eagles won 2½–½", ["2½–½"]],
   ["par-3/4/5 averages", []], ["Sud/Rathore/Patel", []], ["Hole 5: no score for Raj", []], ["", []],
 ] as [string, string[]][]) {
   ok(`holds ${JSON.stringify(s)}`, JSON.stringify(held(s)) === JSON.stringify(want), held(s));
@@ -29,6 +30,7 @@ for (const [x, want] of [
 ] as [string, string][]) ok(`tail ${JSON.stringify(x)}`, tailOf(x) === want, tailOf(x));
 ok("a long last phrase is not held (it could run off a narrow phone)", tailStart("one two Supercalifragilistic expialidocious") === -1);
 ok("a badge rides with the last word", /<span data-no-split-tail="true" style="white-space:nowrap">streak<b>NEW<\/b><\/span>/.test(renderToStaticMarkup(<div>{noSplit("Longest streak", <b>NEW</b>)}</div>)), renderToStaticMarkup(<div>{noSplit("Longest streak", <b>NEW</b>)}</div>));
+ok("with a follower and a short limit, a score that ends the text stays whole", /data-no-split-tail="true" style="white-space:nowrap"><span data-no-split="true" style="white-space:nowrap">9 &amp; 7<\/span><b>NEW<\/b>/.test(renderToStaticMarkup(<div>{noSplit("Raj won 9 & 7", <b>NEW</b>, 0)}</div>)), renderToStaticMarkup(<div>{noSplit("Raj won 9 & 7", <b>NEW</b>, 0)}</div>));
 ok("email: last two words held", noSplitHtml("Hawks need 4½").endsWith('<span style="white-space:nowrap">need <span style="white-space:nowrap">4½</span></span>'), noSplitHtml("Hawks need 4½"));
 const css = fs.readFileSync("app/globals.css", "utf8").replace(/\s+/g, "");
 ok("app/globals.css carries the same wrap rule", css.includes(TEXT_WRAP_CSS.replace(/\s+/g, "")));

@@ -67,7 +67,9 @@ fs.mkdirSync(outDir, { recursive: true });
 
 const PAR = [4, 5, 3, 4, 4, 3, 4, 5, 4, 4, 4, 3, 5, 4, 4, 3, 5, 4], SI = [7, 3, 17, 1, 11, 15, 5, 9, 13, 8, 2, 18, 4, 12, 6, 16, 10, 14];
 const holes = PAR.map((p, i) => ({ n: i + 1, par: p, si: SI[i], yards: 340 + (i * 23) % 120 }));
-const NAMES = ["Raj Mehta", "Nihar Shah", "Karan Patel", "Sam Lee", "Amit Sud", "Vikram Rao", "Probir Das", "Harsh Parikh", "Ashutosh Jain", "Jigar Shukla", "Vimal Joshi", "Dev Kapoor"];
+const NAMES_SHORT = ["Raj Mehta", "Nihar Shah", "Karan Patel", "Sam Lee", "Amit Sud", "Vikram Rao", "Probir Das", "Harsh Parikh", "Ashutosh Jain", "Jigar Shukla", "Vimal Joshi", "Dev Kapoor"];
+// 212.146: BNN_LONG_NAMES=1 swaps in long names, so ci/check_no_split.mjs also lays every screen out with names that wrap
+const NAMES = typeof process !== "undefined" && process.env && process.env.BNN_LONG_NAMES ? ["Rajendra Mehta-Kapoor", "Nihar Srinivasan", "Karan Venkataraman", "Sam Lee", "Amit Sud", "Vikramaditya Rao", "Probir Dasgupta", "Harshvardhan Parikh", "Ashutosh Jainarayan", "Jigar Shuklambaram", "Vimal Joshi", "Dev Kapoor"] : NAMES_SHORT;
 const CH = [4.2, 9.8, 14.6, 22.4, 6.1, 11.3, 16.9, 24.8, 3.4, 12.2, 18.5, 27.0];
 const players = (team?: (i: number) => "A" | "B") => NAMES.map((n, i) => ({ id: `u${i}`, user_id: `u${i}`, display_name: n, course_handicap: CH[i], course_handicap_source: "manual", handicap_index: CH[i] * 0.9, scores: [], no_show: false, tee_group: Math.floor(i / 4) + 1, team: team ? team(i) : null } as unknown as Player));
 const base = { id: "g", code: "109487", name: "Saturday Scramble", course: "Oak Hollow", holes_meta: holes, course_par: 72, played_at: "2026-10-25", created_by: "u0", status: "active", scramble_handicap: "usga" };

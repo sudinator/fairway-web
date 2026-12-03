@@ -13,7 +13,9 @@ import { segRanges, segValues, segLeadersFor } from "@/lib/segments";
 
 const PAR = [4, 5, 3, 4, 4, 3, 4, 5, 4, 4, 4, 3, 5, 4, 4, 3, 5, 4], SI = [7, 3, 17, 1, 11, 15, 5, 9, 13, 8, 2, 18, 4, 12, 6, 16, 10, 14];
 const holes = PAR.map((p, i) => ({ n: i + 1, par: p, si: SI[i], yards: 340 + (i * 23) % 120 }));
-const NAMES = ["Raj Mehta", "Nihar Shah", "Karan Patel", "Sam Lee", "Amit Sud", "Vikram Rao", "Probir Das", "Harsh Parikh"];
+const NAMES_SHORT = ["Raj Mehta", "Nihar Shah", "Karan Patel", "Sam Lee", "Amit Sud", "Vikram Rao", "Probir Das", "Harsh Parikh"];
+// 212.146: BNN_LONG_NAMES=1 swaps in long names, so ci/check_no_split.mjs also lays every screen out with names that wrap
+const NAMES = typeof process !== "undefined" && process.env && process.env.BNN_LONG_NAMES ? ["Rajendra Mehta-Kapoor", "Nihar Srinivasan", "Karan Venkataraman", "Sam Lee", "Amit Sud", "Vikramaditya Rao", "Probir Dasgupta", "Harshvardhan Parikh"] : NAMES_SHORT;
 const CH = [4, 10, 15, 22, 6, 11, 17, 25];
 // gross scores relative to par per hole, per player — a believable spread
 const REL = [

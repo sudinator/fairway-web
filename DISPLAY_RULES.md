@@ -426,3 +426,24 @@ Recorded so audits do not rediscover it.
 | `components/nav-debug.tsx` | Orphan. Imported nowhere. Deletion deferred — the overlay deploy path cannot remove tracked files; needs a git-level cleanup |
 | `public/ghin-autofill.js` | Orphan. Referenced nowhere, but **served publicly** at `/ghin-autofill.js` because Next serves all of `public/`. Inert — contains no credentials. Same deletion constraint |
 | No component test harness | `npm test` is `tsc` + `node`, no jsdom. No component has ever been executed in a test. Every visual change is verified only by typecheck, build, and regex guards. This is the ceiling on how safely the migration can proceed |
+
+## Part 11 — Line endings: no split scores, no lone last word (owner, Dec 2 2026 — 212.144–212.146)
+
+Owner: a result read "<name> 9&" with just the "7" on the next line — "this isn't up to the standard of BNN". And on the
+fix: keep the top line full; "need 4½" and "about 3)." go to the second line together, never a sentence cut off mid-way.
+
+1. **A score or result is never split** — "9&7", "9 & 7", "3 up", "−4", "+12", "A/S", "T3", "3½", "1–1", "1½ – ½".
+2. **A line that wraps keeps its top line full and ends on a phrase** — at least the last two words; never one word,
+   digit or score alone on the last line. (A two-word label that must wrap has no choice; that is allowed.)
+3. **How:** `body{text-wrap:pretty}` in app/globals.css (on body, inherited — never on `*`: the shorthand resets every
+   child of a `white-space: nowrap` element back to wrapping, which 212.144 shipped by mistake). In the markup, label and
+   result text goes through `noSplit(text, after?)` (lib/no-split): scores held whole, the last two words held together,
+   and a trailing badge or short score ("NEW", "FINAL", " · 17–1") riding with the last word. Emails do the same through
+   `noSplitHtml` (lib/no-split-core) — escaped text only, never inside an attribute.
+4. **A held phrase still fits the phone.** The last two words are held only up to 20 characters (longer, nothing is
+   held). With a trailing badge or score, the last two words ride with it only up to 12 characters (the recap headline:
+   never), otherwise the last word alone. The guard fails if a held phrase runs past the screen edge. (Known gap: it
+   checks `noSplit`'s spans against the screen, not every hand-written no-wrap span against its own column.)
+5. **Enforced by** `ci/check_no_split.mjs`: every design-gallery screen, with its own names and with long names, at
+   320 / 360 / 390 / 430px in four fonts (the page's, Inter, Liberation Sans, DejaVu Sans). Fails on a split score, a
+   lone last word, no-wrap text that wraps, or a held phrase past the screen edge. Every new screen gets a gallery entry.

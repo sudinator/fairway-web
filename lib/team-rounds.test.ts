@@ -49,6 +49,6 @@ ok(only.rounds === 3 && (only.cards[0] as any).kind === "short" && (only.cards[0
 const recap = buildRecap(field, ps, [...rowsFor("g1", "t1", "a", 18, 4), ...rowsFor("g1", "t2", "a", 18, 5)] as never);
 const e = teamRoundEmail({ format: "scramble", course: "Oak", recap, personalLine: recap.personal["me"] ?? null, firstName: "Amit", gameUrl: "https://bnn.example/?tab=games&game=111111", unsubscribeUrl: "https://bnn.example/u" });
 ok(e.subject.startsWith("Scramble at Oak — ") && e.html.replace(/<span style="white-space:nowrap">|<\/span>/g, "").includes(recap.headline) && e.html.includes("Hi Amit"), `email: subject, headline, greeting (${e.subject})`);
-ok(e.html.includes("counts as a round played, not in your personal stats") && e.text.includes("Open the game"), "email: says it's played, not personal stats; links the game");
+ok(e.html.replace(/<span style="white-space:nowrap">|<\/span>/g, "").includes("counts as a round played, not in your personal stats") && e.text.includes("Open the game"), "email: says it's played, not personal stats; links the game");
 ok(parseAppLink("/?tab=games&game=111111").game === "111111", "the game link is one the app understands (lib/app-links)");
 report("team rounds");

@@ -86,7 +86,7 @@ export function PhoneDiagnosticsPanel() {
         <dt style={{ color: C.sage }}>Waiting worker</dt><dd style={{ margin: 0 }}>{!worker ? 'Not checked yet' : worker.waiting === 'none' ? 'None' : worker.waiting === 'installed' ? 'Downloaded; waiting to activate' : 'Could not read'}</dd>
         <dt style={{ color: C.sage }}>{updates.checkFailure ? 'Last known release' : 'Latest release'}</dt><dd style={{ margin: 0 }}>{updates.latest || 'Not checked yet'}</dd>
         <dt style={{ color: C.sage }}>{noSplit("Last version check")}</dt><dd style={{ margin: 0 }}>{updates.checking ? 'Checking…' : updates.checkedAt ? `${time(updates.checkedAt)} · ${updates.checkFailure ? 'Failed' : 'Succeeded'}` : 'Not checked yet'}</dd>
-        <dt style={{ color: C.sage }}>Diagnostic storage</dt><dd style={{ margin: 0 }}>{status.persisted ? 'Available on this device' : 'Memory only — history may be lost on close'}</dd>
+        <dt style={{ color: C.sage }}>Diagnostic storage</dt><dd style={{ margin: 0 }}>{noSplit(status.persisted ? 'Available on this device' : 'Memory only — history may be lost on close')}</dd>
       </dl>
       {updates.checkFailure && <div style={{ color: C.gold, fontSize: 12 }}>{updates.message}{updates.checkFailure === 'access' && <div><a href="/auth/deployment-access" style={{ color: C.cream }}>Reconnect to app</a></div>}</div>}
       {updates.outcome && <div style={{ marginTop: 8 }}><b>Last update attempt</b><div>{updateOutcomeMessage(updates.outcome)}</div><div style={{ color: C.sage, fontSize: 12 }}>{time(updates.outcome.at)}</div></div>}

@@ -1,4 +1,5 @@
 "use client";
+import { noSplit } from "@/lib/no-split";
 import { gameTeeOptions } from "@/lib/game-tee-options";
 import { ScrambleSettings, type ScramblePatch } from "@/components/game/scramble-settings";
 import { LowdownSettings } from "@/components/game/lowdown-settings";
@@ -362,8 +363,7 @@ export function OrganizerPanel({
                   <div style={{ minWidth: 0, flex: 1 }}>
                     <div style={{ display: "flex", alignItems: "baseline", gap: 6, flexWrap: "wrap" }}>
                       <div style={{ color: C.cream, fontWeight: 800, fontSize: 15, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>
-                      {p.display_name}
-                      {p.user_id === game.created_by ? " (organizer)" : ""}
+                      {noSplit(p.display_name, p.user_id === game.created_by ? " (organizer)" : null)}
                       </div>
                       {p.is_guest ? <span style={{ color: C.gold, fontSize: 11, fontWeight: 800 }}>guest</span> : null}
                     </div>

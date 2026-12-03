@@ -1,3 +1,18 @@
+## 212.146.261202 — CI fixes for 212.145; the line-ending check runs in four fonts and with long names
+
+**No migration.** Code only (0245 from 212.144 still required). Fixes the two red CI checks on 212.145's push:
+1. **charts:** the chart pop-up's close button grew to 24px in 212.144 (tap-target floor); the pinned 212.94 copy it is compared against (ci/fixtures/chart-tip-21294.tsx) now carries the same 24px. `npm run test:charts` was missing from the local bar — the bar is now `npm run ci` itself (application + charts + build lanes), plus the fresh-database chain.
+2. **application → NO SPLIT:** CI's runner has no Roboto, so its text wrapped differently from the release machine: the team-round email's footer ended on "stats." and the admin daily legend on "/ issue". Fixed both, and three more the wider check found (the recap's FINAL eyebrow, "Available on this device", the WHS line before "how?").
+3. **The check is no longer font-dependent:** `ci/check_no_split.mjs` lays every gallery screen out in the page's own font and in Inter (close to the iPhone's SF), Liberation Sans (Arial / Helvetica metrics) and DejaVu Sans (wide), at 320 / 360 / 390 / 430px — and a second time with long names ("Harshvardhan Parikh", "Karan Venkataraman"; `BNN_LONG_NAMES=1` in the gallery and recap mock-ups). ~2,400 layouts; all pass.
+
+Independent cold review (before the production merge) — found and fixed:
+- **P0:** `npm test` failed at "team rounds" (the footer now carries a held phrase), and the assertion baseline had been rewritten from that cut-off run (~35 suites dropped). Test fixed; the baseline restored from 212.143 and regenerated only from a green run (the local bar now refuses to update it after a failure).
+- **P2:** a Cup scramble's spaced score "1½ – ½" and "2½–½" are now held whole. Held phrases are now checked to fit the screen — which found 26 real overflows with long names (e.g. "Probir Dasgupta · 6 holes", a 26px headline "Dasgupta won 11 skins"): a trailing badge or score now rides with the last two words only when they are short (≤ 12 characters), otherwise the last word; the headline's gold score with its last word. The rule is now in DISPLAY_RULES Part 11. The legend list in 0245's team_nickname and lib/scramble-teams can no longer drift (`ci/check_legend_list_parity.py`, negative-tested).
+- **Second, narrow pass** (P3s, fixed): a follower riding with the last word can no longer cut a score that ends the text; DISPLAY_RULES Part 11 states both limits (20 / 12 characters) and the guard's known gap (hand-written no-wrap spans are not measured against their own column — on todo).
+- **P3:** the guard rebuilds a stale gallery (a stale build had hidden the long-name failures); comments updated. Long names also found and fixed: "· no-show", "(organizer)", "Split · …", "beat …" rows.
+
+Found, not fixed (pre-existing, 320px phones only — the overflow guard checks 390px): the scramble leaderboard table (337px), the Cup roster's side button (347px) and the team-round email (379px) are wider than a 320px screen. On todo/next-release.md.
+
 ## 212.145.261202 — A wrapped line ends on a phrase, not a lone word (the 212.144 standard, as the owner wants it)
 
 **No migration.** Code only. (Owner, Dec 2, on 212.144's before / after: "I'd rather see 'need 4½' on the second line instead of 'more to win' which abruptly cuts off the top line … put 'about 3)' on the second line". 212.144's balancing split sentences in the middle; this keeps the top line full and moves a short phrase down.)

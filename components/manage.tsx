@@ -2573,7 +2573,7 @@ export function AdminDailyReport() {
       ) : null}
 
       <div style={{ color: C.faint, fontSize: 11, marginTop: 8, lineHeight: 1.7 }}>
-        {dot("#5BBE7E")}completed &nbsp; {dot(C.gold)}in progress &nbsp; {dot("#5AA9E6")}auto-finished &nbsp; {dot(C.birdie)}deleted / issue
+        {dot("#5BBE7E")}completed &nbsp; {dot(C.gold)}in progress &nbsp; {dot("#5AA9E6")}auto-finished &nbsp; <span style={{ whiteSpace: "nowrap" }}>{dot(C.birdie)}deleted / issue</span>
         <div style={{ marginTop: 4 }}>Days run midnight–midnight US Eastern. Round records include unfinished/deleted records for diagnosis; they are separate from completed-participation totals.</div>
       </div>
     </div>

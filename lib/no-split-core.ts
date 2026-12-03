@@ -4,8 +4,8 @@
  *  parent's white-space:nowrap for its children (212.144 shipped "*{text-wrap:balance}", which did exactly that). */
 export const TEXT_WRAP_CSS = "body{text-wrap:pretty}input,textarea,[contenteditable]{text-wrap:wrap}";
 
-// a score or result token: "1–1" / "17–1" / "4½–3½", "9&7" / "9 & 7", "3 up" / "2 UP" / "1 dn", "+12" / "−4" / "-4" (not "par-3"), "A/S", "T3", "3½" / "½"
-export const SCORE_TOKEN = /\d+[½]?–\d+[½]?|\d+\s*&\s*\d+|\d+½?\s+(?:up|UP|Up|dn|DN|down)\b|(?<![\p{L}\d])[+−-]\d+(?:\.\d+)?|\bA\/S\b|\bT\d+\b|\d*½/gu;
+// a score or result token: "1–1" / "17–1" / "4½–3½" / "2½–½" / "1½ – ½" (212.146), "9&7" / "9 & 7", "3 up" / "2 UP" / "1 dn", "+12" / "−4" / "-4" (not "par-3"), "A/S", "T3", "3½" / "½"
+export const SCORE_TOKEN = /(?:\d+½?|½)\s*–\s*(?:\d+½?|½)|\d+\s*&\s*\d+|\d+½?\s+(?:up|UP|Up|dn|DN|down)\b|(?<![\p{L}\d])[+−-]\d+(?:\.\d+)?|\bA\/S\b|\bT\d+\b|\d*½/gu;
 
 /** where the last line's phrase starts: the second-to-last word (words split on spaces and "/"), pulled back to the start
  *  of a score that straddles it — or -1 when the text has fewer than three words or the phrase is too long to hold

@@ -1,5 +1,5 @@
 {
-  "total": 448015,
+  "total": 448020,
   "suites": {
     "(unnamed suites)": 522,
     "add player blocked": 4,
@@ -89,7 +89,7 @@
     "nine-hole handicap": 15,
     "nine-hole payload": 12,
     "nine-hole posting": 20,
-    "no split": 40,
+    "no split": 45,
     "odd field": 26,
     "one-step walkthrough": 156,
     "penalty confirmation UI": 11,

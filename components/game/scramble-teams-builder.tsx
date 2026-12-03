@@ -287,7 +287,7 @@ export function ScrambleTeamsBuilder({ game, players, readOnly, onSave, teamSize
                 const part = th?.parts.find((x) => x.index === i);
                 return (
                   <div key={p.id} style={{ display: "flex", justifyContent: "space-between", gap: 8, marginTop: 4, fontSize: 12.5 }}>
-                    <span style={{ color: C.cream }}>{p.display_name}{captains ? " · captain" : ""}{p.no_show ? <span style={{ color: C.gold, fontWeight: 700 }}> · no-show</span> : null}
+                    <span style={{ color: C.cream }}>{noSplit(p.display_name, <>{captains ? " · captain" : ""}{p.no_show ? <span style={{ color: C.gold, fontWeight: 700 }}> · no-show</span> : null}</>)}
                       {lowdown && sitLine(t.members, pkey(p)) ? <span data-lowdown-sits style={{ display: "block", color: C.sage, fontSize: 11 }}>{sitLine(t.members, pkey(p))}</span> : null}</span>
                     <span style={{ color: C.sage }}>{ch(p).toFixed(1)}{part ? ` × ${Math.round(part.pct * 100)}% = ${part.counts.toFixed(1)}` : ""}</span>
                   </div>

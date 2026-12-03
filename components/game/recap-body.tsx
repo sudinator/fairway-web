@@ -62,11 +62,11 @@ export function RecapBody({ game, recap, mode, contests = [], myLine, myScore, c
   return (
     <div data-recap-body={mode} style={{ display: "flex", flexDirection: "column", gap: 10, color: C.cream }}>
       <div>
-        <div style={S.eye}>{recap.endedEarly ? "FINAL · ENDED EARLY" : "FINAL"} · {(game.name || game.course || "").toUpperCase()}</div>
+        <div style={S.eye}>{noSplit(`${recap.endedEarly ? "FINAL · ENDED EARLY" : "FINAL"} · ${(game.name || game.course || "").toUpperCase()}`)}</div>
         <div style={{ color: C.sage, fontSize: 12, marginTop: 2 }}>{meta}</div>
       </div>
       <div data-recap-headline style={{ fontFamily: "Georgia, serif", fontSize: 26, fontWeight: 800, lineHeight: 1.15 }}>
-        {head ? noSplit(head[1].trimEnd(), <>{head[1].endsWith(" ") ? " " : ""}<span style={{ color: C.gold, whiteSpace: "nowrap" }}>{head[2]}</span></>) : noSplit(recap.headline)}
+        {head ? noSplit(head[1].trimEnd(), <>{head[1].endsWith(" ") ? " " : ""}<span style={{ color: C.gold, whiteSpace: "nowrap" }}>{head[2]}</span></>, 0) : noSplit(recap.headline)}
       </div>
       {s.sub && !(share && s.sub === "Tied at the top") ? <div style={{ color: C.sage, fontSize: 13, marginTop: -4 }}>{noSplit(s.sub)}</div> : null}
       {recap.notes.map((n, i) => <div key={i} style={{ color: C.gold, fontSize: 12.5 }}>{noSplit(n)}</div>)}
@@ -95,7 +95,7 @@ export function RecapBody({ game, recap, mode, contests = [], myLine, myScore, c
           {s.matches.rows.map((r, i) => (
             <div key={i} style={S.row}>
               {r.team ? <Dot color={teamColor(game, r.team)} /> : null}
-              <span style={S.name}>{r.halved ? <>{r.winners.join(" & ")} halved with {r.losers.join(" & ")}</> : <><b>{r.winners.join(" & ")}</b> beat {r.losers.join(" & ")}</>}</span>
+              <span style={S.name}>{r.halved ? noSplit(`${r.winners.join(" & ")} halved with ${r.losers.join(" & ")}`) : <><b>{r.winners.join(" & ")}</b> {noSplit(`beat ${r.losers.join(" & ")}`)}</>}</span>
               <span style={{ color: C.gold, fontWeight: 800, whiteSpace: "nowrap" }}>{r.result}</span>
             </div>
           ))}
@@ -120,7 +120,7 @@ export function RecapBody({ game, recap, mode, contests = [], myLine, myScore, c
             return (
               <div key={i} style={S.row}>
                 {r.winnerTeam ? <Dot color={teamColor(game, r.winnerTeam)} /> : null}
-                <span style={S.name}>{r.winnerTeam ? <><b>{(aWin ? r.a : r.b).join(" & ")}</b> beat {(aWin ? r.b : r.a).join(" & ")}</> : <>{r.a.join(" & ")} and {r.b.join(" & ")} split</>}</span>
+                <span style={S.name}>{r.winnerTeam ? <><b>{(aWin ? r.a : r.b).join(" & ")}</b> {noSplit(`beat ${(aWin ? r.b : r.a).join(" & ")}`)}</> : noSplit(`${r.a.join(" & ")} and ${r.b.join(" & ")} split`)}</span>
                 <span style={S.num}>{fmtSkins(Math.max(r.aSkins, r.bSkins))}–{fmtSkins(Math.min(r.aSkins, r.bSkins))}</span>
               </div>
             );
@@ -321,18 +321,18 @@ export function RecapBody({ game, recap, mode, contests = [], myLine, myScore, c
             <div key={t.label} data-recap-tile="full" style={{ ...S.box, display: "flex", gap: 10, alignItems: "baseline" }}>
               <span style={{ color: C.sage, fontSize: 11, textTransform: "uppercase", letterSpacing: 0.5, flex: "0 0 34%" }}>{noSplit(t.label)}</span>
               <span style={{ flex: 1, minWidth: 0 }}>
-                {/* 212.145: a short value ("17–1", "−4") rides with the last name; a longer one keeps its own phrase */}
-                {String(t.what).length <= 8
-                  ? <b style={{ fontSize: 13 }}>{noSplit(t.who, <span style={{ color: C.gold, fontSize: 12, fontWeight: 700 }}>{" \u00b7 "}{t.what}</span>)}</b>
-                  : <><b style={{ fontSize: 13 }}>{noSplit(t.who, <span style={{ color: C.gold, fontSize: 12, fontWeight: 700 }}>{" \u00b7"}</span>)}</b>
-                    <span style={{ color: C.gold, fontSize: 12, fontWeight: 700 }}>{" "}{noSplit(t.what)}</span></>}
+                {/* 212.145: a short value ("17–1", "−4", "7 & 6") rides with the last name; a longer one keeps its own phrase */}
+                {String(t.what).length <= 5
+                  ? <b style={{ fontSize: 13, overflowWrap: "anywhere" }}>{noSplit(t.who, <span style={{ color: C.gold, fontSize: 12, fontWeight: 700 }}>{" \u00b7 "}{t.what}</span>)}</b>
+                  : <><b style={{ fontSize: 13, overflowWrap: "anywhere" }}>{noSplit(t.who, <span style={{ color: C.gold, fontSize: 12, fontWeight: 700 }}>{" \u00b7"}</span>)}</b>
+                    <span style={{ color: C.gold, fontSize: 12, fontWeight: 700 }}>{" "}{String(t.what).length <= 12 ? <span data-no-split style={{ whiteSpace: "nowrap" }}>{t.what}</span> : noSplit(t.what)}</span></>}
               </span>
             </div>
           );
           const half = (t: (typeof all)[number]) => (
             <div key={t.label} data-recap-tile="half" style={{ ...S.box, display: "flex", flexDirection: "column" }}>
               <span style={{ color: C.sage, fontSize: 11, textTransform: "uppercase", letterSpacing: 0.5 }}>{noSplit(t.label)}</span>
-              <b style={{ fontSize: 13.5 }}>{noSplit(t.who)}</b>
+              <b style={{ fontSize: 13.5, overflowWrap: "anywhere" }}>{noSplit(t.who)}</b>
               <span style={{ color: C.gold, fontSize: 12, fontWeight: 700 }}>{noSplit(t.what)}</span>
             </div>
           );

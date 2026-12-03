@@ -9,8 +9,15 @@ import { chromium } from "playwright";
 import fs from "fs"; import path from "path"; import { execSync } from "child_process";
 const out = "/tmp/bnn-gallery-nosplit";
 fs.rmSync(out, { recursive: true, force: true }); fs.mkdirSync(out, { recursive: true });
-if (!fs.existsSync(".testout-screens/lib/design-gallery.js")) { execSync("npx tsc -p tsconfig.screens.json", { stdio: "pipe" }); execSync("node ci/patch_test_aliases.mjs .testout-screens", { stdio: "pipe" }); }
+// rebuild when the compiled gallery is missing or older than any source it renders (a stale build could pass)
+const newest = (d) => fs.readdirSync(d, { withFileTypes: true }).reduce((m, e) => { const p = path.join(d, e.name); return Math.max(m, e.isDirectory() ? newest(p) : /\.(tsx?|css)$/.test(e.name) ? fs.statSync(p).mtimeMs : 0); }, 0);
+const built = ".testout-screens/lib/design-gallery.js";
+if (!fs.existsSync(built) || fs.statSync(built).mtimeMs < Math.max(newest("lib"), newest("components"), newest("app"))) { execSync("npx tsc -p tsconfig.screens.json", { stdio: "pipe" }); execSync("node ci/patch_test_aliases.mjs .testout-screens", { stdio: "pipe" }); }
 execSync("node .testout-screens/lib/design-gallery.js " + out, { stdio: "pipe" });
+// 212.146: and the same screens with long names ("Harshvardhan Parikh", "Karan Venkataraman"), prefixed "long-"
+const outLong = out + "-long"; fs.rmSync(outLong, { recursive: true, force: true }); fs.mkdirSync(outLong, { recursive: true });
+execSync("node .testout-screens/lib/design-gallery.js " + outLong, { stdio: "pipe", env: { ...process.env, BNN_LONG_NAMES: "1" } });
+for (const f of fs.readdirSync(outLong)) fs.renameSync(path.join(outLong, f), path.join(out, "long-" + f));
 // the rule the app ships must be the rule the gallery is laid out with
 const core = fs.readFileSync("lib/no-split-core.ts", "utf8").match(/TEXT_WRAP_CSS = "([^"]+)"/)[1];
 if (!fs.readFileSync("app/globals.css", "utf8").replace(/\s+/g, "").includes(core.replace(/\s+/g, ""))) { console.log("NO SPLIT: FAIL — app/globals.css lacks lib/no-split-core TEXT_WRAP_CSS"); process.exit(1); }
@@ -20,11 +27,18 @@ try { browser = await chromium.launch((process.env.PLAYWRIGHT_CHROMIUM || provis
 catch (e) { console.log("NO SPLIT: FAIL — Chromium is not available to Playwright: " + (e && e.message ? e.message.split("\n")[0] : e)); process.exit(1); }
 const page = await browser.newPage();
 const bad = new Map();
+const FONTS = ["", '"Inter", sans-serif', '"Liberation Sans", Arial, sans-serif', '"DejaVu Sans", sans-serif'];
 for (const w of [320, 360, 390, 430]) {
   await page.setViewportSize({ width: w, height: 900 });
   for (const f of fs.readdirSync(out).filter((x) => x.endsWith(".html")).sort()) {
     await page.goto("file://" + path.join(out, f));
     await page.addStyleTag({ content: "body{width:auto!important}" });   // the gallery pins 390px; lay it out at this phone's width
+    // 212.146: text wraps differently with every font — CI's runner (no Roboto) failed where this machine passed. Each
+    // screen is also laid out in fonts of different widths: Inter (close to the iPhone's SF), Liberation Sans (Arial /
+    // Helvetica metrics) and DejaVu Sans (wide). A font a machine lacks falls back, so the check never depends on one.
+    const fontTag = await page.addStyleTag({ content: "/* font */" });
+    for (const font of FONTS) {
+    await fontTag.evaluate((el, ff) => { el.textContent = ff ? `body, body *:not([style*="Georgia"]) { font-family: ${ff} !important; }` : ""; }, font);
     const found = await page.evaluate((src) => {
       const SCORE = new RegExp(src, "gu"); const res = [];
       const isInline = (el) => getComputedStyle(el).display.startsWith("inline") && getComputedStyle(el).display !== "inline-block" && getComputedStyle(el).display !== "inline-flex";
@@ -58,11 +72,18 @@ for (const w of [320, 360, 390, 430]) {
         while (w3.nextNode()) { const t = w3.currentNode; for (let i = 0; i < t.length; i++) { if (!t.data[i].trim()) continue; rg.setStart(t, i); rg.setEnd(t, i + 1); const rc = rg.getClientRects()[0]; if (rc && rc.width > 0) ys.add(Math.round((rc.top + rc.height / 2) / 6)); } }
         if (ys.size > 1 && [...ys].some((y) => [...ys].some((z) => Math.abs(y - z) > 1))) res.push(`no-wrap text wraps — ${el.textContent.replace(/\s+/g, " ").trim().slice(0, 60)}`);
       }
+      // 212.146 (cold review): a phrase or score held on one line must still fit the phone — it may move down whole,
+      // never run off the screen
+      for (const el of document.querySelectorAll("[data-no-split-tail], [data-no-split]")) {
+        const r = el.getBoundingClientRect();
+        if (r.width > 0 && r.right > document.documentElement.clientWidth + 1) res.push(`held phrase runs off the screen (${Math.round(r.right)}px) — ${el.textContent.trim().slice(0, 60)}`);
+      }
       return res;
     }, fs.readFileSync("lib/no-split-core.ts", "utf8").match(/SCORE_TOKEN = \/(.+)\/gu;/)[1]);
-    for (const x of found) { const k = `${f}: ${x}`; bad.set(k, [...(bad.get(k) || []), w]); }
+    for (const x of found) { const k = `${f}: ${x}`; bad.set(k, [...(bad.get(k) || []), `${w}${font ? " " + font.split(",")[0].replace(/"/g, "") : ""}`]); }
+    }
   }
 }
 await browser.close();
-if (bad.size) { console.log("NO SPLIT: FAIL — text that breaks the display standard:\n  " + [...bad].map(([k, ws]) => `${k} (at ${ws.join("/")}px)`).join("\n  ")); process.exit(1); }
-console.log("no split: PASS (every gallery screen at 320/360/390/430px — no split score, no few-character last line)");
+if (bad.size) { console.log("NO SPLIT: FAIL — text that breaks the display standard:\n  " + [...bad].map(([k, ws]) => `${k} (at ${[...new Set(ws)].join(" / ")})`).join("\n  ")); process.exit(1); }
+console.log("no split: PASS (every gallery screen, with its own and with long names, at 320/360/390/430px in four fonts — no split score, no few-character last line)");

@@ -1,4 +1,5 @@
 "use client";
+import { noSplit } from "@/lib/no-split";
 import { completePenaltyRound } from "@/lib/round-penalties";
 import { AnalyticsFilterSheet } from "@/components/analytics-filters";
 
@@ -299,9 +300,9 @@ export function Dashboard({ rounds, name, onOpen, currentIndex, saveIndex, userE
         <div style={{ color: C.sage, fontSize: 12, marginTop: 4 }}>
           {hcp.index == null
             ? `Need at least 3 full 18-hole rounds (with rating & slope). You have ${hcp.total}.`
-            : <>Best {hcp.used} of your last {Math.min(hcp.total, 20)} differentials · WHS{hcp.usedDiffs.length > 0 && (
+            : <>{noSplit(`Best ${hcp.used} of your last ${Math.min(hcp.total, 20)} differentials · WHS`, hcp.usedDiffs.length > 0 && (
                 <span onClick={() => setShowDiffs((v) => !v)} style={{ color: C.gold, cursor: "pointer", marginLeft: 6, fontWeight: 700 }}>{showDiffs ? "hide" : "how?"}</span>
-              )}</>}
+              ))}</>}
         </div>
         {hcp.index != null && hcp.total < 20 && <div style={{ color: C.sage, fontSize: 12, marginTop: 6 }}>Establishing your index · {hcp.total} of 20 differentials. Changes during this stage reflect the growing sample.</div>}
         {idxDelta && Math.abs(idxDelta.delta) >= 0.1 && (
