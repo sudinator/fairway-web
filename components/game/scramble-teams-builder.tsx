@@ -278,7 +278,7 @@ export function ScrambleTeamsBuilder({ game, players, readOnly, onSave, teamSize
                       onBlur={(e) => rename(t, e.currentTarget.value)} onKeyDown={(e) => { if (e.key === "Enter") (e.currentTarget as HTMLInputElement).blur(); if (e.key === "Escape") setRenaming(null); }}
                       style={{ ...inputStyle, padding: "6px 12px", width: "100%" }} />
                   ) : !readOnly && !(mode === "match" && cup) ? (
-                    <button type="button" data-team-rename={t.name} onClick={() => setRenaming(`${t.groupId}:${t.side}`)} style={{ background: "none", border: "none", padding: "8px 0", minHeight: 36, color: C.cream, fontWeight: 800, fontSize: 14, cursor: "pointer", textAlign: "left" }}>{t.name.replace(/[^/\s]+$/, "")}<span style={{ whiteSpace: "nowrap" }}>{t.name.match(/[^/\s]+$/)?.[0] ?? ""}{"\u00a0"}<span aria-hidden style={{ color: C.sage, fontSize: 12, fontWeight: 500 }}>✎</span></span></button>
+                    <button type="button" data-team-rename={t.name} onClick={() => setRenaming(`${t.groupId}:${t.side}`)} style={{ background: "none", border: "none", padding: "8px 0", minHeight: 36, color: C.cream, fontWeight: 800, fontSize: 14, cursor: "pointer", textAlign: "left" }}>{noSplit(t.name, <>{"\u00a0"}<span aria-hidden style={{ color: C.sage, fontSize: 12, fontWeight: 500 }}>✎</span></>, 0)}</button>
                   ) : t.name}
                   {!captains ? <span style={{ color: C.sage, fontWeight: 500, fontSize: 12 }}> · {members.length} player{members.length === 1 ? "" : "s"}{members.length >= maxPer ? " (full)" : ""}</span> : null}</span>
                 {!lowdown && method === "agreed" && !readOnly ? null : <span style={{ color: C.gold, fontWeight: 800, fontSize: 13 }}>{shown}</span>}

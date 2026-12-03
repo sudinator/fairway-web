@@ -16,6 +16,8 @@ import { UpdateChecker } from "@/components/app-update-checker";
  *   node .testout-screens/lib/design-gallery.js <outDir>
  */
 import * as React from "react";
+import { GameIcon, GAME_ICON_KEYS } from "@/components/game/game-icon";
+import { FormatList, FORMAT_DESC } from "@/components/game/setup/format-list";
 import { TEXT_WRAP_CSS } from "@/lib/no-split-core";
 import { renderToStaticMarkup } from "react-dom/server";
 import * as fs from "fs";
@@ -103,6 +105,8 @@ add("05-scorecard-team", <GroupScorecard game={field({ foursomes: [{ id: "t1", n
 const mp = players((i) => (i % 4 < 2 ? "A" : "B")).slice(0, 4);
 add("06-scorecard-match", <GroupScorecard game={match({ foursomes: [{ id: "m1", name: "Match 1", a: ["u0", "u1"], b: ["u2", "u3"] }] })} players={mp} allPlayers={mp} user={{ id: "u0" } as never} isMarker markerName={null} onTakeOver={noop} onRelease={noop} onSetHole={noop} altShotScores={matchRows.filter((r) => r.foursome_id === "m1") as never} />);
 add("07-leaderboard-live", <ScrambleView game={field()} players={players()} altShotScores={fieldRows as never} />);
+// 212.147 (cold review): a renamed team with one long word must still fit a 320px phone
+add("07b-leaderboard-long-nickname", <ScrambleView game={field({ foursomes: [0, 1, 2].map((t) => ({ id: `t${t + 1}`, name: t === 0 ? "Christophersonabernathyshire" : `Team ${t + 1}`, a: [0, 1, 2, 3].map((k) => `u${t * 4 + k}`), b: [] })) })} players={players()} altShotScores={fieldRows as never} />);
 add("08-matches-live", <ScrambleView game={match()} players={players((i) => (i % 4 < 2 ? "A" : "B"))} altShotScores={matchRows as never} />);
 // after
 const ended = field({ status: "ended" });
@@ -231,6 +235,14 @@ add("80-text-admin-suspend", <TextSheet ask={{ ...questionFrom("Suspend Sam Lee?
     { g: open, s: gameRowSummary(open, sfPlayers as any, first(sfPlayers as any), null, null) },
   ];
 add("81-games-list-before", <div>{rows.map((r) => <GameRow key={r.g.id} g={r.g} onOpen={() => {}} legacy />)}</div>);
+// 212.147: the game icons — the set, and the game picker as Create / Manage Game show it (selected row: gold border + gold icon)
+add("90-game-icons", <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 12, color: "#B2CBBD", fontSize: 11, textAlign: "center" }}>
+  {GAME_ICON_KEYS.map((k) => <div key={k}><GameIcon type={k} size={30} /><div>{k}</div></div>)}</div>);
+add("91-format-picker-icons", <div>
+  <FormatList rows={["stableford", "stroke", "skins"].map((k) => ({ key: k, name: k === "stroke" ? "Stroke play" : k[0].toUpperCase() + k.slice(1), desc: FORMAT_DESC[k], selected: k === "stableford", onSelect: () => {} }))} />
+  <FormatList label="THE GAME" rows={["team_singles", "fourball", "alt_shot", "trifecta", "lowdown", "scramble", "team_skins"].map((k) => ({ key: k, name: k, desc: FORMAT_DESC[k], selected: k === "lowdown", onSelect: () => {} }))} />
+  <FormatList label="THE GAME" rows={["match", "colosseum"].map((k) => ({ key: k, name: k === "match" ? "Singles" : "Colosseum", desc: FORMAT_DESC[k], selected: k === "colosseum", onSelect: () => {} }))} />
+</div>);
   add("81-games-list-after", <div>{rows.map((r) => <GameRow key={r.g.id} g={r.g} summary={r.s} onOpen={() => {}} />)}</div>);
 }
 add("13-rounds-list", <RoundsList rounds={pbSampleRounds.slice(0, 4)} onOpen={() => {}} />);   // the Rounds tab list (212.121)

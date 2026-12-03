@@ -1,4 +1,5 @@
 "use client";
+import { GameIcon } from "@/components/game/game-icon";
 import { askConfirm } from "@/components/confirm";
 import { trace } from "@/lib/save-trace";
 import { SaveTraceView, useSaveTraceOn } from "@/components/save-trace-view";
@@ -4348,8 +4349,8 @@ function GameRoom({
 
       {roomTab === "play" && (
       <div style={{ marginTop: 16, background: isEnded ? "#3A3A3A" : game.game_type === "match" || game.game_type === "fourball" || game.game_type === "trifecta" || game.game_type === "alt_shot" || game.game_type === "colosseum" ? "#1E3A8A" : C.green, borderRadius: 12, padding: "12px 16px", display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-        <span style={{ color: C.cream, fontFamily: "Georgia, serif", fontSize: 18, fontWeight: 800 }}>
-          {game.game_type === "lowdown" ? "⛳ Lowdown" : game.game_type === "scramble" ? "⛳ Scramble" : game.game_type === "colosseum" ? "🏛 Colosseum" : game.game_type === "match" ? "⛳ Singles Match Play" : game.game_type === "fourball" ? (game.team_score_mode === "aggregate" ? "⛳ Four-Ball · Shootout" : "⛳ Four-Ball Match (Best Net)") : game.game_type === "trifecta" ? (game.team_score_mode === "aggregate" ? "⛳ Trifecta · Shootout" : "⛳ Trifecta") : game.game_type === "alt_shot" ? "⛳ Alternate Shot Match" : game.game_type === "skins" ? "🪙 Skins (Net)" : game.game_type === "stroke" ? (game.stroke_basis === "gross" ? "⛳ Stroke Play (Gross)" : "⛳ Stroke Play (Net)") : "🏆 Stableford Tournament"}
+        <span data-game-header-name style={{ color: C.cream, fontFamily: "Georgia, serif", fontSize: 18, fontWeight: 800, display: "inline-flex", alignItems: "center", gap: 8 }}>
+          <GameIcon type={game.game_type} size={20} /><span>{game.game_type === "lowdown" ? "Lowdown" : game.game_type === "scramble" ? "Scramble" : game.game_type === "colosseum" ? "Colosseum" : game.game_type === "match" ? "Singles Match Play" : game.game_type === "fourball" ? (game.team_score_mode === "aggregate" ? "Four-Ball · Shootout" : "Four-Ball Match (Best Net)") : game.game_type === "trifecta" ? (game.team_score_mode === "aggregate" ? "Trifecta · Shootout" : "Trifecta") : game.game_type === "alt_shot" ? "Alternate Shot Match" : game.game_type === "skins" ? "Skins (Net)" : game.game_type === "stroke" ? (game.stroke_basis === "gross" ? "Stroke Play (Gross)" : "Stroke Play (Net)") : "Stableford Tournament"}</span>
         </span>
         {isEnded ? (
           <span style={{ fontSize: 12, fontWeight: 800, background: C.gold, color: C.cream, borderRadius: 14, padding: "3px 10px" }}>FINAL · GAME ENDED</span>

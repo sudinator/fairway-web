@@ -21,7 +21,7 @@ ok("email: 9 &amp; 7 held", noSplitHtml("Raj won 9 &amp; 7") === 'Raj won <span 
 ok("email: 3 up held", noSplitHtml("Reds 3 up").includes('<span style="white-space:nowrap">3 up</span>'), noSplitHtml("Reds 3 up"));
 ok("email: &lt; kept as text", noSplitHtml("a &lt; b").replace(/<span[^>]*>|<\/span>/g, "") === "a &lt; b", noSplitHtml("a &lt; b"));
 // 212.145 (owner): the last line carries a phrase — the last two words ride together
-const tailOf = (x: string) => (html(x).match(/<span data-no-split-tail="true" style="white-space:nowrap">(.*)<\/span><\/div>$/)?.[1] || "").replace(/<[^>]+>/g, "").replace(/&amp;/g, "&");
+const tailOf = (x: string) => (html(x).match(/<span data-no-split-tail="true" style="display:inline-block;max-width:100%;overflow-wrap:normal">(.*)<\/span><\/div>$/)?.[1] || "").replace(/<[^>]+>/g, "").replace(/&amp;/g, "&");
 for (const [x, want] of [
   ["8 points left · Eagles need 3½ more to win, Hawks need 4½", "need 4½"],
   ["The field averaged -1.1 over its handicaps (a normal day is about 3).", "about 3)."],
@@ -29,9 +29,11 @@ for (const [x, want] of [
   ["Birdies", ""], ["Two words", ""],
 ] as [string, string][]) ok(`tail ${JSON.stringify(x)}`, tailOf(x) === want, tailOf(x));
 ok("a long last phrase is not held (it could run off a narrow phone)", tailStart("one two Supercalifragilistic expialidocious") === -1);
-ok("a badge rides with the last word", /<span data-no-split-tail="true" style="white-space:nowrap">streak<b>NEW<\/b><\/span>/.test(renderToStaticMarkup(<div>{noSplit("Longest streak", <b>NEW</b>)}</div>)), renderToStaticMarkup(<div>{noSplit("Longest streak", <b>NEW</b>)}</div>));
-ok("with a follower and a short limit, a score that ends the text stays whole", /data-no-split-tail="true" style="white-space:nowrap"><span data-no-split="true" style="white-space:nowrap">9 &amp; 7<\/span><b>NEW<\/b>/.test(renderToStaticMarkup(<div>{noSplit("Raj won 9 & 7", <b>NEW</b>, 0)}</div>)), renderToStaticMarkup(<div>{noSplit("Raj won 9 & 7", <b>NEW</b>, 0)}</div>));
+ok("a badge rides with the last word", /<span data-no-split-tail="true" style="display:inline-block;max-width:100%;overflow-wrap:normal">streak<b>NEW<\/b><\/span>/.test(renderToStaticMarkup(<div>{noSplit("Longest streak", <b>NEW</b>)}</div>)), renderToStaticMarkup(<div>{noSplit("Longest streak", <b>NEW</b>)}</div>));
+ok("with a follower and a short limit, a score that ends the text stays whole", /data-no-split-tail="true" style="display:inline-block;max-width:100%;overflow-wrap:normal"><span data-no-split="true" style="white-space:nowrap">9 &amp; 7<\/span><b>NEW<\/b>/.test(renderToStaticMarkup(<div>{noSplit("Raj won 9 & 7", <b>NEW</b>, 0)}</div>)), renderToStaticMarkup(<div>{noSplit("Raj won 9 & 7", <b>NEW</b>, 0)}</div>));
 ok("email: last two words held", noSplitHtml("Hawks need 4½").endsWith('<span style="white-space:nowrap">need <span style="white-space:nowrap">4½</span></span>'), noSplitHtml("Hawks need 4½"));
+ok("a player-named team may break after a slash before its held tail", renderToStaticMarkup(<div>{noSplit("Sud/Rao/Das/Parikh")}</div>).includes("Sud/<wbr/>Rao/<wbr/>"), renderToStaticMarkup(<div>{noSplit("Sud/Rao/Das/Parikh")}</div>));
+ok("email: a slash name may break, A/S is held whole", noSplitHtml("Sud/Rao won, A/S thru 9").includes("Sud/<wbr>Rao") && noSplitHtml("Sud/Rao won, A/S thru 9").includes('<span style="white-space:nowrap">A/S</span>'), noSplitHtml("Sud/Rao won, A/S thru 9"));
 const css = fs.readFileSync("app/globals.css", "utf8").replace(/\s+/g, "");
 ok("app/globals.css carries the same wrap rule", css.includes(TEXT_WRAP_CSS.replace(/\s+/g, "")));
 console.log(`no split: ${pass} passed, ${fail} failed`);

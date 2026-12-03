@@ -11,12 +11,6 @@ import type { AltShotScoreRow } from "@/lib/alt-shot-side-scores";
 
 const toPar = (n: number) => (n === 0 ? "E" : n > 0 ? `+${n}` : String(n));
 
-// 212.144/145: a player-named team ("Sud/Rao/Das/Parikh") may break after a "/", but the last two names stay together
-const slashName = (name: string) => {
-  const parts = name.split("/");
-  if (parts.length < 3) return name;
-  return <>{parts.slice(0, -2).map((x, i) => <React.Fragment key={i}>{x}/<wbr /></React.Fragment>)}<span style={{ whiteSpace: "nowrap" }}>{parts.slice(-2).join("/")}</span></>;
-};
 
 export function ScrambleView({ game, players, altShotScores }: { game: Game; players: Player[]; altShotScores: AltShotScoreRow[] }) {
   const r = scrambleResults(game, players, altShotScores);
@@ -55,7 +49,7 @@ export function ScrambleView({ game, players, altShotScores }: { game: Game; pla
                 <React.Fragment key={row.key}>
                 <tr>
                   <td style={{ ...td, textAlign: "left", color: C.gold, fontWeight: 800 }}>{row.pos}</td>
-                  <td style={{ ...td, textAlign: "left", overflowWrap: "anywhere" }}><b>{slashName(row.name)}</b></td>
+                  <td style={{ ...td, textAlign: "left", overflowWrap: "anywhere" }}><b>{noSplit(row.name)}</b></td>
                   <td style={td}>{row.thru || "—"}</td>
                   <td style={td}>{row.thru ? row.gross : "—"}</td>
                   {r.gross ? null : <td style={td}>{row.handicap}</td>}

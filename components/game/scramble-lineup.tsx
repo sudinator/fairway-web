@@ -3,6 +3,7 @@
 // handicap shown as the INPUT it is (index → course handicap), and the METHOD that turns those into the team
 // handicap — under USGA the actual sum ("3.7 + 2.9 + 2.2 + 2.2 = 11.0 → 11"), under agreed the agreed number.
 // ONE component for the public line-up page and the line-up share card, so they can't disagree; and one text form.
+import { noSplit } from "@/lib/no-split";
 import React from "react";
 import { C } from "@/lib/golf";
 import { chBasis, pkey, scrambleMethodOf } from "@/lib/game-shape";
@@ -76,9 +77,10 @@ export function ScrambleLineupCard({ game, players, title }: { game: Game; playe
         <React.Fragment key={t.key}>
           {t.matchName ? <div style={{ color: C.gold, fontSize: 11, letterSpacing: 1.6, fontWeight: 800, marginTop: 12 }}>{t.matchName.toUpperCase()}</div> : null}
           <div data-lineup-team style={{ borderRadius: 10, overflow: "hidden", marginTop: 8, border: `1px solid ${C.borderGreen}` }}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", background: C.greenMid, padding: "8px 12px" }}>
-              <span style={{ color: C.cream, fontSize: 15, fontWeight: 800 }}>{t.name}</span>
-              <span data-team-hcp style={{ color: C.gold, fontSize: 13, fontWeight: 800, whiteSpace: "nowrap" }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, background: C.greenMid, padding: "8px 12px" }}>
+              {/* 212.147: the player-named team may wrap (after a "/") so "Team handicap 9" keeps its line on a 320px phone */}
+              <span style={{ color: C.cream, fontSize: 15, fontWeight: 800, minWidth: 0 }}>{noSplit(t.name)}</span>
+              <span data-team-hcp style={{ color: C.gold, fontSize: 13, fontWeight: 800, whiteSpace: "nowrap", flex: "none" }}>
                 Team handicap <span style={{ color: C.cream, fontSize: 20, fontFamily: "Georgia, serif" }}>{method === "gross" ? "—" : t.handicap}</span>
               </span>
             </div>

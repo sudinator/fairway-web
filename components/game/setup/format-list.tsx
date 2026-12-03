@@ -6,6 +6,7 @@
  * format"); step 3 is the games as a list, one row each: a name, one line on what it is, and a radio. The chosen game's
  * settings sit below the list. Shared by Create and Manage Game's Format tab.
  */
+import { GameIcon } from "@/components/game/game-icon";
 import React from "react";
 import { C } from "@/lib/golf";
 
@@ -51,7 +52,12 @@ export function FormatList({ rows, label }: { rows: FormatRow[]; label?: string 
           <button key={r.key} type="button" role="radio" aria-checked={r.selected} data-format-row={r.key} disabled={r.disabled} title={r.disabled ? r.reason : undefined}
             onClick={() => { if (!r.disabled && !r.selected) r.onSelect(); }}
             style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", textAlign: "left", background: r.selected ? C.green : "transparent", border: "none",
-              borderTop: i ? `1px solid ${C.borderGreen}` : "none", padding: "12px 14px", minHeight: 48, cursor: r.disabled ? "not-allowed" : "pointer", opacity: r.disabled ? 0.45 : 1 }}>
+              borderTop: i ? `1px solid ${r.selected ? "transparent" : C.borderGreen}` : "none", padding: "12px 14px", minHeight: 48, cursor: r.disabled ? "not-allowed" : "pointer", opacity: r.disabled ? 0.45 : 1,
+              // 212.147 (owner: every selection has a gold border): the chosen game carries the same 1.5px gold border as the
+              // Match play / Stroke play and Individual / Team cards — drawn inside the row, so nothing moves or widens
+              ...(r.selected ? { boxShadow: `inset 0 0 0 1.5px ${C.gold}`, borderRadius: 12 } : null) }}>
+            {/* 212.147: the game's icon (components/game/game-icon), gold when chosen, sage when not */}
+            <GameIcon type={r.key} size={20} color={r.selected ? C.gold : C.sage} />
             <span style={{ flex: 1, minWidth: 0 }}>
               <span style={{ display: "block", color: C.cream, fontWeight: 800, fontSize: 14 }}>{r.name}</span>
               <span style={{ display: "block", color: C.sage, fontSize: 12, marginTop: 2, lineHeight: 1.35 }}>{r.disabled && r.reason ? r.reason : r.desc}</span>

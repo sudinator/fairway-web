@@ -15,7 +15,7 @@ checks = {
     'Alternate shot surfaces partner-row conflicts': 'Those holes are excluded from the match result until the scores agree.' in s,
     'Alternate shot has its own results heading': 'ALTERNATE SHOT MATCHES' in s,
     'Scorecard running line reads both partner rows': 'readAltShotSideScores(rows[0].scores, rows[1].scores' in t,
-    'Play header identifies alternate shot': '"⛳ Alternate Shot Match"' in t,
+    'Play header identifies alternate shot': '"Alternate Shot Match"' in t and '<GameIcon type={game.game_type}' in t,   # 212.147: the icon, not an emoji
     'Play subtitle identifies one-ball match play': '"2 v 2 · one ball per side · match play"' in t,
     'Alternate shot conflicts block group finish': 'Fix those scores before finishing the group.' in t,
     'Alternate shot conflicts block game end': 'Fix those scores before ending the game.' in t,

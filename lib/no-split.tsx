@@ -15,6 +15,11 @@ import * as React from "react";
 import { SCORE_TOKEN, tailStart } from "./no-split-core";
 export { TEXT_WRAP_CSS, SCORE_TOKEN, noSplitHtml, tailStart } from "./no-split-core";
 
+/** 212.147: the held phrase is an inline-block, not white-space:nowrap — it moves to the next line whole when it fits
+ *  there, and wraps inside itself only when it is wider than the whole column (a narrow tile on a 320px phone), so a
+ *  held phrase can never run out of its column */
+const TAIL_STYLE: React.CSSProperties = { display: "inline-block", maxWidth: "100%", overflowWrap: "normal" };   // normal: a cell's overflow-wrap:anywhere (for a long one-word nickname) must not chop the held phrase mid-word
+
 /** text → nodes with every score token held together on one line */
 function scores(s: string, key: string): React.ReactNode[] {
   const out: React.ReactNode[] = [];
@@ -46,8 +51,15 @@ export function noSplit(text: string | null | undefined, after?: React.ReactNode
     while ((m = SCORE_TOKEN.exec(s))) if (m.index < t && m.index + m[0].length > t) t = m.index;
   }
   const head = t > 0 ? s.slice(0, t) : t === 0 ? "" : s, tail = t >= 0 ? s.slice(t) : "";
-  const out = scores(head, "h");
-  if (tail || after != null) out.push(<span key="tail" data-no-split-tail style={{ whiteSpace: "nowrap" }}>{scores(tail, "t")}{after}</span>);
+  // 212.147: a player-named team ("Sud/Rao/Das/Parikh") may break after a "/" between letters (not "12/3", "9/9")
+  // before its held tail — browsers don't
+  // a break opportunity after a "/" between letters — a player-named team ("Sud/Rao/Das/Parikh") may wrap there, in
+  // the held tail too (it only wraps inside itself when the whole column is narrower than it, e.g. a table on a 320px
+  // phone) — unless its last name is 4 letters or fewer ("Patel/Lee"), which would be left alone on a line
+  const slashes = (nodes: React.ReactNode[], key: string): React.ReactNode[] => nodes.flatMap((n, i): React.ReactNode[] => typeof n === "string" && /\p{L}\/\p{L}/u.test(n) ? n.split(/(?<=\p{L})\/(?=\p{L})/u).flatMap((x, j, a): React.ReactNode[] => j < a.length - 1 ? [x + "/", <wbr key={`${key}${i}-${j}`} />] : [x]) : [n]);
+  const out = slashes(scores(head, "h"), "wh");
+  if (/\p{L}\/$/u.test(head) && tail) out.push(<wbr key="wt" />);   // "Sud/Rao/" | "Das/Parikh"
+  if (tail || after != null) out.push(<span key="tail" data-no-split-tail style={TAIL_STYLE}>{/\/[^/]{1,4}$/.test(tail) ? scores(tail, "t") : slashes(scores(tail, "t"), "wt")}{after}</span>);
   if (out.length === 1 && typeof out[0] === "string") return out[0];
   return <>{out}</>;
 }

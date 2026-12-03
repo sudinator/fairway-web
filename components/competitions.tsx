@@ -60,17 +60,21 @@ export function CupRosterRow({ p, t, playing, teamA, teamB, onIn, onOut, onAssig
   onIn: () => void; onOut: () => void; onAssign: (team: "A" | "B") => void;
 }) {
   // 212.74 (owner, Oct 30): the avatar shows; the name keeps at least 10 characters before it truncates; the team
+  // 212.147: on a phone too narrow for the name's 10 characters and the three buttons (320px), the buttons move to a
+  // second line together (flex-wrap) instead of running off the screen; the name floor stays 10ch (owner rule)
   // buttons carry a SHORT label (shortTeamLabel) so a long team name never squeezes the name
-  return <div style={{ background: C.greenLight, borderRadius: 12, padding: "8px 12px", display: "flex", alignItems: "center", gap: 8, minWidth: 0, maxWidth: "100%" }} data-cup-roster-row>
+  return <div style={{ background: C.greenLight, borderRadius: 12, padding: "8px 12px", display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, rowGap: 6, minWidth: 0, maxWidth: "100%" }} data-cup-roster-row>
     <Avatar src={p.avatar_url ?? null} name={p.display_name} size={28} enlargeable={false} />
-    <div style={{ minWidth: "10ch", flex: 1 }}><div style={{ color: C.cream, fontSize: 13, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} data-cup-roster-name>{p.display_name}</div><div style={{ color: C.sage, fontSize: 11 }}>{p.handicap_index != null ? `HI ${p.handicap_index}` : "no index"}</div></div>
+    <div style={{ minWidth: "10ch", flex: "1 1 10ch" }}><div style={{ color: C.cream, fontSize: 13, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} data-cup-roster-name>{p.display_name}</div><div style={{ color: C.sage, fontSize: 11 }}>{p.handicap_index != null ? `HI ${p.handicap_index}` : "no index"}</div></div>
+    <div data-cup-roster-buttons style={{ display: "flex", gap: 8, marginLeft: "auto", flex: "none" }}>
     {playing ? (
       <button onClick={onOut} aria-pressed title="Playing — tap to leave out" style={{ ...btn(false), background: C.gold, color: C.green, border: `1px solid ${C.gold}`, padding: "8px 12px", fontSize: 12, minWidth: 44, flexShrink: 0 }}>✓ In</button>
     ) : (
       <button onClick={onIn} aria-pressed={false} title="Not playing — tap to include" style={{ ...btn(false), background: C.greenMid, color: C.cream, border: `1px solid ${C.borderCard}`, padding: "8px 12px", fontSize: 12, minWidth: 44, flexShrink: 0 }}>In</button>
     )}
-    <button onClick={() => onAssign("A")} title={teamA || "Team 1"} data-cup-team-btn="A" style={{ ...btn(false), background: C.greenMid, border: t === "A" ? `2px solid ${C.gold}` : `1px solid ${C.borderGreen}`, padding: "8px 12px", fontSize: 11, color: C.cream, flexShrink: 0, whiteSpace: "nowrap" }}>{shortTeamLabel(teamA, "Team 1")}</button>
-    <button onClick={() => onAssign("B")} title={teamB || "Team 2"} data-cup-team-btn="B" style={{ ...btn(false), background: C.greenMid, border: t === "B" ? `2px solid ${C.gold}` : `1px solid ${C.borderGreen}`, padding: "8px 12px", fontSize: 11, color: C.cream, flexShrink: 0, whiteSpace: "nowrap" }}>{shortTeamLabel(teamB, "Team 2")}</button>
+    <button onClick={() => onAssign("A")} title={teamA || "Team 1"} data-cup-team-btn="A" style={{ ...btn(false), background: C.greenMid, border: t === "A" ? `2px solid ${C.gold}` : `1px solid ${C.borderGreen}`, padding: "8px 12px", fontSize: 11, color: C.cream, flexShrink: 0, minWidth: 44, whiteSpace: "nowrap" }}>{shortTeamLabel(teamA, "Team 1")}</button>
+    <button onClick={() => onAssign("B")} title={teamB || "Team 2"} data-cup-team-btn="B" style={{ ...btn(false), background: C.greenMid, border: t === "B" ? `2px solid ${C.gold}` : `1px solid ${C.borderGreen}`, padding: "8px 12px", fontSize: 11, color: C.cream, flexShrink: 0, minWidth: 44, whiteSpace: "nowrap" }}>{shortTeamLabel(teamB, "Team 2")}</button>
+  </div>
   </div>;
 }
 

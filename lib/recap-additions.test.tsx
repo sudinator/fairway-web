@@ -49,8 +49,8 @@ t = renderScreen(<RecapBody game={game} recap={r} mode="app" contests={contests}
 ok(!!t.el.querySelector("[data-recap-segments-box]") && sx.statTiles.every((x) => (t.el.textContent || "").includes(x.label.toUpperCase()) || (t.el.textContent || "").includes(x.label)), "app: the segments box and every stat tile");
 t.unmount();
 // ── the email: segments, contests, stats; no money ──
-const html = recapEmailHtml(r, null, contests).replace(/<span style="white-space:nowrap">|<\/span>/g, "");   // 212.145: read past held phrases
-ok(html.includes("SEGMENTS") && html.includes("SIDE CONTESTS") && html.replace(/<span style="white-space:nowrap">|<\/span>/g, "").includes("Closest to the pin")   /* 212.145: phrases held together */ && html.includes("STATS &amp; STREAKS"), "email: segments, side contests, stats and streaks");
+const html = recapEmailHtml(r, null, contests).replace(/<span style="white-space:nowrap">|<\/span>|<wbr>/g, "");   // 212.145: read past held phrases
+ok(html.includes("SEGMENTS") && html.includes("SIDE CONTESTS") && html.replace(/<span style="white-space:nowrap">|<\/span>|<wbr>/g, "").includes("Closest to the pin")   /* 212.145: phrases held together */ && html.includes("STATS &amp; STREAKS"), "email: segments, side contests, stats and streaks");
 ok(html.includes("Field avg (net)") && html.includes("· out ") && html.includes("· in "), "email: the field line in its new form");
 for (const [label, out] of [["app", (() => { const x = renderScreen(<RecapBody game={game} recap={r} mode="app" contests={contests} />); const s = x.el.innerHTML; x.unmount(); return s; })()], ["share", share], ["email", html]] as const)
   ok(!/winnings|Money tab|\$\d|data-recap-money/i.test(out), `${label}: no money anywhere`);
@@ -75,5 +75,5 @@ if (sixScored.highlights.standouts?.rows.length) {
   ok((hs.el.textContent || "").includes("best against their own handicap (fewer than 8 scored"), "fewer than 8: the heading says 'against their own handicap'");
   hs.unmount();
 }
-ok(recapEmailHtml(eight, null, []).replace(/<span style="white-space:nowrap">|<\/span>/g, "").includes("best against the field (8+ scored)"), "email: the field basis named");
+ok(recapEmailHtml(eight, null, []).replace(/<span style="white-space:nowrap">|<\/span>|<wbr>/g, "").includes("best against the field (8+ scored)"), "email: the field basis named");
 report("recap additions");

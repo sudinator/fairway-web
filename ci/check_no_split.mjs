@@ -41,7 +41,7 @@ for (const w of [320, 360, 390, 430]) {
     await fontTag.evaluate((el, ff) => { el.textContent = ff ? `body, body *:not([style*="Georgia"]) { font-family: ${ff} !important; }` : ""; }, font);
     const found = await page.evaluate((src) => {
       const SCORE = new RegExp(src, "gu"); const res = [];
-      const isInline = (el) => getComputedStyle(el).display.startsWith("inline") && getComputedStyle(el).display !== "inline-block" && getComputedStyle(el).display !== "inline-flex";
+      const isInline = (el) => el.hasAttribute("data-no-split-tail") || (getComputedStyle(el).display.startsWith("inline") && getComputedStyle(el).display !== "inline-block" && getComputedStyle(el).display !== "inline-flex");   // a held phrase is part of its sentence
       const blocks = new Set(); const tw = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
       while (tw.nextNode()) { const t = tw.currentNode; if (!t.data.trim()) continue; let el = t.parentElement; while (el && isInline(el)) el = el.parentElement; if (el) blocks.add(el); }
       const rg = document.createRange();
@@ -59,7 +59,10 @@ for (const w of [320, 360, 390, 430]) {
         // 212.145 (owner): the last line carries a phrase, never one word ("need 4½", "about 3)." — not "4½" or "3).")
         // (a two-word label that wraps has no choice; three or more words — a sentence, a list of names — do)
         const words = text.trim().split(/[\s/]+/).filter(Boolean).length, lastWords = last.split(/[\s/]+/).filter(Boolean).length;
-        if (words >= 3 && lastWords < 2 && prev.length > last.length) why.push(`"${last}" alone on the last line`);
+        // 212.147: a short fragment alone (≤ 4 characters: "7", "4½", "3).", "Lee", a broken-off letter) always fails; a
+        // longer single word fails unless the block is a short label (under 6 words) that must take three or more lines in a
+        // narrow tile — that may end on one full word ("Longest par-or-better / streak"); two lines never
+        if (words >= 3 && lastWords < 2 && prev.length > last.length && (last.length <= 4 || words >= 6 || n < 3)) why.push(`"${last}" alone on the last line`);
         SCORE.lastIndex = 0; let m;
         while ((m = SCORE.exec(text))) { const ls = new Set(); for (let i = m.index; i < m.index + m[0].length; i++) if (chars[i].c.trim()) ls.add(line(chars[i])); ls.delete(-1); if (ls.size > 1) why.push(`score "${m[0]}" split across lines`); }
         if (why.length) res.push(why.join("; ") + " — " + text.replace(/\s+/g, " ").trim().slice(0, 80));
@@ -71,6 +74,16 @@ for (const w of [320, 360, 390, 430]) {
         const ys = new Set(); const w3 = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
         while (w3.nextNode()) { const t = w3.currentNode; for (let i = 0; i < t.length; i++) { if (!t.data[i].trim()) continue; rg.setStart(t, i); rg.setEnd(t, i + 1); const rc = rg.getClientRects()[0]; if (rc && rc.width > 0) ys.add(Math.round((rc.top + rc.height / 2) / 6)); } }
         if (ys.size > 1 && [...ys].some((y) => [...ys].some((z) => Math.abs(y - z) > 1))) res.push(`no-wrap text wraps — ${el.textContent.replace(/\s+/g, " ").trim().slice(0, 60)}`);
+      }
+      // 212.147: text held on one line (white-space: nowrap) must fit its own column, not only the screen — unless the code
+      // clips it on purpose (overflow hidden / an ellipsis on it or an ancestor up to that column)
+      for (const el of document.querySelectorAll("body *")) {
+        const cs = getComputedStyle(el); if (cs.whiteSpace !== "nowrap" || !el.textContent.trim()) continue;
+        let col = el.parentElement, clipped = cs.overflow !== "visible" || cs.textOverflow === "ellipsis";
+        while (col && getComputedStyle(col).display.startsWith("inline")) { if (getComputedStyle(col).overflow !== "visible") clipped = true; col = col.parentElement; }
+        if (!col || clipped || getComputedStyle(col).overflow !== "visible") continue;
+        const c = col.getBoundingClientRect(), pr = parseFloat(getComputedStyle(col).paddingRight) || 0, r = el.getBoundingClientRect();
+        if (r.width > 0 && r.right > c.right - pr + 1.5) res.push(`held text runs out of its column (${Math.round(r.right - (c.right - pr))}px) — ${el.textContent.trim().slice(0, 60)}`);
       }
       // 212.146 (cold review): a phrase or score held on one line must still fit the phone — it may move down whole,
       // never run off the screen

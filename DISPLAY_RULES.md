@@ -440,10 +440,13 @@ fix: keep the top line full; "need 4½" and "about 3)." go to the second line to
    result text goes through `noSplit(text, after?)` (lib/no-split): scores held whole, the last two words held together,
    and a trailing badge or short score ("NEW", "FINAL", " · 17–1") riding with the last word. Emails do the same through
    `noSplitHtml` (lib/no-split-core) — escaped text only, never inside an attribute.
-4. **A held phrase still fits the phone.** The last two words are held only up to 20 characters (longer, nothing is
-   held). With a trailing badge or score, the last two words ride with it only up to 12 characters (the recap headline:
-   never), otherwise the last word alone. The guard fails if a held phrase runs past the screen edge. (Known gap: it
-   checks `noSplit`'s spans against the screen, not every hand-written no-wrap span against its own column.)
+4. **A held phrase still fits its column.** The last two words are held up to 20 characters (longer, nothing is held);
+   with a trailing badge or score, the last two words ride with it up to 12 characters (the recap headline: never),
+   otherwise the last word alone. In the app the held phrase is an inline-block (212.147): it moves down whole when it fits and
+   wraps inside itself only when it is wider than the whole column; emails keep white-space:nowrap (mail apps handle
+   inline-block unevenly). A player-named team may break after a "/" between letters.
+   A short label (under 6 words) that must take three lines in a narrow tile may end on one full word; two lines never,
+   and a fragment of 4 characters or less never.
 5. **Enforced by** `ci/check_no_split.mjs`: every design-gallery screen, with its own names and with long names, at
    320 / 360 / 390 / 430px in four fonts (the page's, Inter, Liberation Sans, DejaVu Sans). Fails on a split score, a
-   lone last word, no-wrap text that wraps, or a held phrase past the screen edge. Every new screen gets a gallery entry.
+   lone last fragment, no-wrap text that wraps, held text past its column or the screen edge. Every new screen gets a gallery entry.

@@ -29,6 +29,9 @@ export function noSplitHtml(escapedText: string): string {
   const keep = (x: string) => x.replace(SCORE_TOKEN_HTML, (t) => `<span style="white-space:nowrap">${t}</span>`);
   // 212.145: and the last two words ride together (scores already held whole inside them)
   const at = tailStart(escapedText, SCORE_TOKEN_HTML);
-  if (at < 0) return keep(escapedText);
-  return keep(escapedText.slice(0, at)) + `<span style="white-space:nowrap">${keep(escapedText.slice(at))}</span>`;
+  if (at < 0) return keep(escapedText).replace(/(<span style="white-space:nowrap">[^<]*<\/span>)|(?<=\p{L})\/(?=\p{L})/gu, (m, held) => held ? held : "/<wbr>");
+  // 212.147: the head may break after a "/" between letters (a player-named team) — never inside a held score ("A/S"),
+  // never in "12/3" or "9/9"
+  const head = keep(escapedText.slice(0, at)).replace(/(<span style="white-space:nowrap">[^<]*<\/span>)|(?<=\p{L})\/(?=\p{L})/gu, (m, held) => held ? held : "/<wbr>");
+  return head + (/\p{L}\/$/u.test(escapedText.slice(0, at)) ? "<wbr>" : "") + `<span style="white-space:nowrap">${keep(escapedText.slice(at))}</span>`;
 }
