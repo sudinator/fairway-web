@@ -13,11 +13,11 @@ import { scrambleTeamHandicap, customAllowanceFor } from "./scramble";
  * The single ball is what drives everything else — a side has one score rather than two, and the
  * handicap allowance is 50% of the partners' combined Course Handicaps.
  */
-export type GameType = "stableford" | "stroke" | "match" | "fourball" | "skins" | "trifecta" | "alt_shot" | "scramble";
+export type GameType = "stableford" | "stroke" | "match" | "fourball" | "skins" | "trifecta" | "alt_shot" | "scramble" | "colosseum" | "lowdown";
 
 /** Every game type, for exhaustiveness tests and for building pickers without hardcoding a list. */
 export const GAME_TYPES: GameType[] = [
-  "stableford", "stroke", "match", "fourball", "skins", "trifecta", "alt_shot", "scramble",
+  "stableford", "stroke", "match", "fourball", "skins", "trifecta", "alt_shot", "scramble", "colosseum", "lowdown",
 ];
 export type TeamDef = { key: string; name: string };
 export type FoursomeDef = { id: string; name: string; a: string[]; b: string[]; swap?: boolean; a_first?: string | null; b_first?: string | null };
@@ -45,6 +45,10 @@ export const skinsTieOf = (game: { skins_mode?: string | null }): "carryover" | 
 //   absolute          → computeSkins / allocateStrokes  (stableford, stroke, individual skins)
 //   relative_pair     → matchAllowance                  (singles & team match; 1:1 team skins / computeHeadToHeadSkins)
 //   relative_foursome → fourballNets                    (four-ball, trifecta; 2v2 best-ball skins / computeTeamBestBallSkins)
+//   absolute          → lib/colosseum                    (212.136: every pair of players is a match, net vs net off each
+//                                                         player's OWN card — the Stableford basis, no pairings, no teams)
+//   absolute          → lib/lowdown                      (212.141: own-ball teams, best N nets off each player's OWN card;
+//                                                         teams stored as foursomes, like a scramble)
 export type GameShape = {
   type: GameType;
   skinsStyle: "individual" | "team_11" | "team_2v2" | null;
@@ -52,7 +56,7 @@ export type GameShape = {
   usesMatchups: boolean;
   usesFoursomes: boolean;
   dotBasis: "absolute" | "relative_pair" | "relative_foursome" | "alt_shot_side" | "scramble_team";
-  view: "stableford" | "stroke" | "match" | "fourball" | "trifecta" | "alt_shot" | "scramble" | "skins_individual" | "skins_team_11" | "skins_team_2v2";
+  view: "stableford" | "stroke" | "match" | "fourball" | "trifecta" | "alt_shot" | "scramble" | "colosseum" | "lowdown" | "skins_individual" | "skins_team_11" | "skins_team_2v2";
 };
 export function shapeOf(game: ShapeGame): GameShape {
   const gt = game.game_type;
@@ -61,19 +65,25 @@ export function shapeOf(game: ShapeGame): GameShape {
   const skinsStyle: GameShape["skinsStyle"] =
     gt !== "skins" ? null : !teams2 ? "individual" : hasFour ? "team_2v2" : "team_11";
   const usesFoursomes =
-    gt === "fourball" || gt === "trifecta" || gt === "alt_shot" || gt === "scramble" || skinsStyle === "team_2v2";
+    gt === "fourball" || gt === "trifecta" || gt === "alt_shot" || gt === "scramble" || gt === "lowdown" || skinsStyle === "team_2v2";
   // The global Teams step applies when two named teams actually exist. New Four-Ball and
   // Alternate Shot games always have two global teams; legacy games without them retain
   // their historical local-foursome matchup structure for backward compatibility.
   const usesTeams =
     teams2 && (gt === "match" || gt === "fourball" || gt === "trifecta" || gt === "skins" || gt === "alt_shot"
+      // 212.136: a Ryder Cup Colosseum has the Cup's two sides; only cross-side pairs are matches
+      || gt === "colosseum"
       // 212.5: a Ryder Cup scramble has the Cup's two teams; its matches are built from groups, like four-ball
-      || gt === "scramble");
+      || gt === "scramble"
+      // 212.141: a Ryder Cup Lowdown — side A's team v side B's in every group, built like a Cup scramble
+      || gt === "lowdown");
   const usesMatchups =
     gt === "match" || gt === "trifecta" || ((gt === "fourball" || gt === "alt_shot") && !teams2) || (gt === "skins" && skinsStyle !== "individual" && skinsStyle !== null)
     // 211.1: scramble teams (2–4 players each) are built in setup's Teams editor, which sits in the matchups slot —
     // except a Ryder Cup scramble (two teams), built in Groups like the other Cup team formats (212.5).
-    || (gt === "scramble" && !teams2);
+    || (gt === "scramble" && !teams2)
+    // 212.141: Lowdown teams are built in the same Teams editor (the scramble builder), except a Ryder Cup Lowdown
+    || (gt === "lowdown" && !teams2);
   const dotBasis: GameShape["dotBasis"] =
     gt === "match"
       ? "relative_pair"

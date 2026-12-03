@@ -29,7 +29,7 @@ const teams = teamRoundsFrom([
 ], "me");
 ok(teams.length === 3, `three team rounds — a 5-hole team and a game still in play don't count (got ${teams.map((t) => t.gameId)})`);
 const f = teams.find((t) => t.gameId === "g1")!, m = teams.find((t) => t.gameId === "g2")!, a = teams.find((t) => t.gameId === "g3")!;
-ok(f.team === "Team 1" && f.result === "1st of 2" && f.holes === 18, `leaderboard scramble: Team 1, 1st of 2 (got ${f.team}, ${f.result})`);
+ok(f.team === "ME/X" && f.result === "1st of 2" && f.holes === 18, `leaderboard scramble: ME/X (named after its players, 212.143), 1st of 2 (got ${f.team}, ${f.result})`);
 ok(m.team === "Reds" && (m.result || "").startsWith("Reds won"), `Cup scramble: Reds, the match line (got ${m.team}, ${m.result})`);
 ok(a.team === "with Raj" && a.holes === 10 && a.format === "alt_shot", `older alternate shot: the card on the player's row, partner named (got ${a.team}, ${a.holes})`);
 
@@ -48,7 +48,7 @@ ok(only.rounds === 3 && (only.cards[0] as any).kind === "short" && (only.cards[0
 // the team-round email
 const recap = buildRecap(field, ps, [...rowsFor("g1", "t1", "a", 18, 4), ...rowsFor("g1", "t2", "a", 18, 5)] as never);
 const e = teamRoundEmail({ format: "scramble", course: "Oak", recap, personalLine: recap.personal["me"] ?? null, firstName: "Amit", gameUrl: "https://bnn.example/?tab=games&game=111111", unsubscribeUrl: "https://bnn.example/u" });
-ok(e.subject.startsWith("Scramble at Oak — ") && e.html.includes(recap.headline) && e.html.includes("Hi Amit"), `email: subject, headline, greeting (${e.subject})`);
-ok(e.html.includes("counts as a round played, not in your personal stats") && e.text.includes("Open the game"), "email: says it's played, not personal stats; links the game");
+ok(e.subject.startsWith("Scramble at Oak — ") && e.html.replace(/<span style="white-space:nowrap">|<\/span>|<wbr>/g, "").includes(recap.headline) && e.html.includes("Hi Amit"), `email: subject, headline, greeting (${e.subject})`);
+ok(e.html.replace(/<span style="white-space:nowrap">|<\/span>|<wbr>/g, "").includes("counts as a round played, not in your personal stats") && e.text.includes("Open the game"), "email: says it's played, not personal stats; links the game");
 ok(parseAppLink("/?tab=games&game=111111").game === "111111", "the game link is one the app understands (lib/app-links)");
 report("team rounds");

@@ -1,4 +1,5 @@
 "use client";
+import { GameIcon } from "@/components/game/game-icon";
 import { askConfirm } from "@/components/confirm";
 import { trace } from "@/lib/save-trace";
 import { SaveTraceView, useSaveTraceOn } from "@/components/save-trace-view";
@@ -6,7 +7,13 @@ import { scrambleFinishGaps } from "@/lib/scramble-game";
 import { SCRAMBLE_METHOD_LABEL, scrambleMethodText, OFFERED_METHODS } from "@/lib/scramble-method";
 import { ScrambleAllowanceEditor, type ScrambleAllowance } from "@/components/game/scramble-allowance-editor";
 import { ScrambleView } from "@/components/game/scramble-view";
-import { cupScrambleMatches, scrambleTeamsOf, cupSideNames, type ScrambleGroup, scrambleTeeGroups } from "@/lib/scramble-teams";
+import { LowdownView, LowdownResults } from "@/components/game/lowdown-view";
+import { LowdownSettings, type LowdownSettingsPatch } from "@/components/game/lowdown-settings";
+import { lowdownDefaultAllowance, lowdownSetupProblem, lowdownResults, lowdownSubtitle } from "@/lib/lowdown";
+import { ColosseumResults } from "@/components/game/colosseum-view";
+import { IndividualLeaderboard } from "@/components/game/individual-leaderboard";
+import { colosseumMatchCountFor, isCupColosseum } from "@/lib/colosseum";
+import { cupScrambleMatches, scrambleTeamsOf, cupSideNames, type ScrambleGroup, scrambleTeeGroups, cupLowdownTeeGroups } from "@/lib/scramble-teams";
 import type { ScramblePatch } from "@/components/game/scramble-settings";
 import { rpcAll } from "@/lib/fetch-all";
 import { TeamColourDot } from "@/components/team-colour-dot";
@@ -63,7 +70,7 @@ import {
   type BetPlayer,
   type BetSplit,
   markerOwnsMyRow,
-  mergeBackupRow } from "@/lib/golf";
+  mergeBackupRow, resultHoles } from "@/lib/golf";
 import { pkey, chBasis, shapeOf, dotStrokes, fullStrokes, strokeSets, hasCourseHandicap } from "@/lib/game-shape";
 import { decideSetupChange, type SetupAction, type SetupDecision } from "@/lib/game-setup-policy";
 import { applyTeamGroupSlotMove, balancedTeamGroups, balancedTeamMatchups, randomTeeGroups, allowsOneShortGroup, teamSizesFitGroups, fieldFitsTeamGroups, type GPlayer } from "@/lib/grouping";
@@ -118,7 +125,7 @@ import { manualHandicapPatch } from "@/lib/manual-handicap";
 import { isOneStep, createSectionsFor, SECTION_LABEL, teamsStepLabel, cupSessionHint, plannedMatchesLine, groupsProblem, groupsFromMatches, playerCountHint, defaultScrambleSize, isTeamGroupOneStep, teamGroupLineupProblem, isMatchOneStep, matchLineupProblem, matchupsProblem } from "@/lib/one-step-create";
 import { PlayerCountHint, OneStepReview } from "@/components/game/setup/one-step";
 import { ScrambleTeamsBuilder as DraftTeamsBuilder } from "@/components/game/scramble-teams-builder";
-import { balanceScrambleTeams, scrambleSetupProblem } from "@/lib/scramble-teams";
+import { balanceScrambleTeams, scrambleSetupProblem, scrambleTeamSizes } from "@/lib/scramble-teams";
 import type { FinishGap } from "@/lib/finish-gaps";
 import { GroupScorecard } from "@/components/game/scorecard-views";
 import { BettingPanel, type OrganizerPanelProps } from "@/components/game/organizer-panel";
@@ -130,9 +137,10 @@ import { CreateGameWorkspace, type CreateGameSection } from "@/components/game/s
 import { buildFormatPatch, buildSkinsStylePatch, buildMatchTeamPatch, deriveTeamFoursomesFromGroups } from "@/lib/game-structure";
 import { gameTeeOptions } from "@/lib/game-tee-options";
 import { resolveCreateGameTee, teeSourceLabel } from "@/lib/game-tee-assignment";
-import { formatReviewLabel, selectGuidedFamily, selectGuidedMatchKind, selectGuidedStrokeFormat, selectGuidedTeamFormat, setGuidedTeamMode, type CreateFormatPatch, type GuidedFormatState } from "@/lib/create-game-format";
+import { formatReviewLabel, selectGuidedFamily, selectGuidedMatchKind, selectGuidedIndividualFormat, selectGuidedStrokeFormat, selectGuidedTeamFormat, setGuidedTeamMode, setGuidedTeamVersus, type CreateFormatPatch, type GuidedFormatState } from "@/lib/create-game-format";
 import { commitAllowance, editAllowance } from "@/lib/handicap-allowance";
 import { FormatFamilySelector } from "@/components/game/setup/format-family-selector";
+import { FormatList, WhoIsPlaying, FORMAT_DESC } from "@/components/game/setup/format-list";
 import { Competitions } from "@/components/competitions";
 
 // Stable match identity for a player. Real players key on user_id (so nothing
@@ -340,10 +348,20 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
   const [scrambleHandicap, setScrambleHandicap] = useState<"usga" | "gross" | "agreed">("usga");
   const [scrambleMinDrives, setScrambleMinDrives] = useState<number | null>(null);
   const [scrambleAllowance, setScrambleAllowance] = useState<ScrambleAllowance | null>(null);   // 211.9: null = USGA's
+  // 212.141: the Lowdown — team size (a Ryder Cup session's is fixed), scores that count, the sit-out rotation
+  const cupLowdownSize = seed?.competitionSession?.format === "lowdown" ? ((seed.competitionSession.scrambleTeamSize ?? 2) as 2 | 3 | 4) : null;
+  const [lowdownTeamSize, setLowdownTeamSize] = useState<2 | 3 | 4>(cupLowdownSize ?? 3);
+  const [lowdownCount, setLowdownCount] = useState<1 | 2 | 3 | 4>(((seed?.competitionSession?.lowdownCount ?? 2) as 1 | 2 | 3 | 4));
+  const [lowdownRotation, setLowdownRotation] = useState(true);
+  // 212.142: Scramble and Lowdown are Match play → Team. Two teams may play team v team instead of one leaderboard
+  // (owner: "team v team only really applies to the Ryder Cup … otherwise it would always be one leaderboard");
+  // a Ryder Cup session always is. The scramble's team size is picked here on Format (null = suggested for the field).
+  const [teamVersus, setTeamVersus] = useState(false);
+  const [scrambleSize, setScrambleSize] = useState<2 | 3 | 4 | null>(null);
   const [strokeBasis, setStrokeBasis] = useState<"gross" | "net">("net");
-  const [fmtFamily, setFmtFamily] = useState<"stroke" | "match">(seed?.gameType === "match" || seed?.gameType === "fourball" || seed?.gameType === "alt_shot" || seed?.gameType === "trifecta" || (seed?.gameType === "scramble" && !!seed?.competitionSession) ? "match" : "stroke");
-  const [matchKind, setMatchKind] = useState<"ind" | "team">(seed?.gameType ? "team" : "ind");
-  const [teamMode, setTeamMode] = useState(seed?.gameType === "match");
+  const [fmtFamily, setFmtFamily] = useState<"stroke" | "match">(seed?.gameType === "match" || seed?.gameType === "colosseum" || seed?.gameType === "fourball" || seed?.gameType === "alt_shot" || seed?.gameType === "trifecta" || seed?.gameType === "scramble" || seed?.gameType === "lowdown" ? "match" : "stroke");
+  const [matchKind, setMatchKind] = useState<"ind" | "team">(seed?.gameType ? (seed.gameType === "colosseum" ? "ind" : "team") : "ind");   // 212.136: a Cup Colosseum is Individual → Colosseum with the Cup's sides
+  const [teamMode, setTeamMode] = useState(seed?.gameType === "match" || seed?.gameType === "colosseum");
   const [skinsTeamStyle, setSkinsTeamStyle] = useState<"head_to_head" | "best_ball">("head_to_head");
   const [skinsMode, setSkinsMode] = useState<"carryover" | "split">("carryover");
   // 212.41: the one-step draft's teams (and the fixed ids its guests get) — kept in the local draft with everything else
@@ -372,6 +390,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
     if (patch.teamScoreMode) setTeamScoreMode(patch.teamScoreMode);
     if (patch.strokeBasis) setStrokeBasis(patch.strokeBasis);
     if (patch.skinsMode) setSkinsMode(patch.skinsMode);
+    if (patch.teamVersus !== undefined) setTeamVersus(patch.teamVersus);
   };
 
   // Draft-time tee inheritance only: player override > flight tee > game default.
@@ -545,10 +564,15 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
     if (d.oneStepLineup) { draftIds.current = { ...draftIds.current, ...d.oneStepLineup.ids }; setDraftLineup({ team: d.oneStepLineup.team, group: d.oneStepLineup.group, foursomes: d.oneStepLineup.foursomes as any[], pairings: d.oneStepLineup.pairings }); }   // 212.43
     setName(d.name); setMatchDate(d.matchDate); setTeeIdx(d.teeIdx); setIdxStr(d.idxStr);
     setGameType(d.gameType as any); setAllowancePct(d.allowancePct); setAllowanceInput(String(d.allowancePct ?? 100)); setMatchLength((d.matchLength ?? "18") as MatchLength); setTeamScoreMode(d.teamScoreMode as any);
-    setStrokeBasis(d.strokeBasis as any); setFmtFamily(d.fmtFamily as any);
-    setMatchKind(d.matchKind as any); setTeamMode(d.teamMode); setSkinsTeamStyle(d.skinsTeamStyle as any);
+    setStrokeBasis(d.strokeBasis as any);
+    // 212.142: a Scramble / Lowdown draft saved under Stroke play comes back under Match play → Team, as one leaderboard
+    // unless it was saved as team v team (older drafts have no teamVersus — one leaderboard)
+    const teamFmt = d.gameType === "scramble" || d.gameType === "lowdown";
+    setFmtFamily((teamFmt ? "match" : d.fmtFamily) as any); setTeamVersus(teamFmt && d.teamVersus === true); setScrambleSize(d.scrambleSize ?? null);
+    setMatchKind((teamFmt ? "team" : d.matchKind) as any); setTeamMode(d.teamMode); setSkinsTeamStyle(d.skinsTeamStyle as any);
     setSkinsMode(d.skinsMode as any); setTeam1(d.team1); setTeam2(d.team2); setTeamColours(d.teamColors ?? [null, null]);
     if (d.scrambleTeamSize) setScrambleTeamSize(d.scrambleTeamSize); if (d.scrambleHandicap) setScrambleHandicap(d.scrambleHandicap); setScrambleMinDrives(d.scrambleMinDrives ?? null); setScrambleAllowance(d.scrambleAllowance ?? null);
+    if (d.lowdownTeamSize) setLowdownTeamSize(d.lowdownTeamSize); if (d.lowdownCount) setLowdownCount(d.lowdownCount); if (d.lowdownRotation != null) setLowdownRotation(d.lowdownRotation);   // 212.141
     setFlightMode((d.flightMode as any) === "oneoff" ? "oneoff" : "off");
     setFlightCount(d.flightCount && d.flightCount >= 2 && d.flightCount <= 4 ? d.flightCount : 3);
     setTeeAssignments({ player: d.playerTeeOverrides || {}, flight: d.flightTeeIdx || {} });
@@ -579,13 +603,13 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
     ...toLegacySetupData(buildGameSetupDraft({
       name, matchDate, favName: pickedFav?.name ?? null, teeIdx, idxStr, gameType, allowancePct, matchLength,
       teamScoreMode, strokeBasis, fmtFamily, matchKind, teamMode, skinsTeamStyle,
-      skinsMode, team1, team2, teamColors: teamColours, scrambleTeamSize, scrambleHandicap, scrambleMinDrives, scrambleAllowance, selectedPlayers, guestPlayers, hcpOverrides, flightMode, flightCount,
+      skinsMode, team1, team2, teamColors: teamColours, scrambleTeamSize, scrambleHandicap, scrambleMinDrives, scrambleAllowance, lowdownTeamSize, lowdownCount, lowdownRotation, teamVersus, scrambleSize, selectedPlayers, guestPlayers, hcpOverrides, flightMode, flightCount,
       flightTeeIdx: teeAssignments.flight, playerTeeOverrides: teeAssignments.player,
     })),
     createSection,
     oneStepTeams: draftGroups ? { groups: draftGroups, ids: { ...draftIds.current } } : undefined,   // 212.41
     oneStepLineup: draftLineup ? { ...draftLineup, ids: { ...draftIds.current } } : undefined,   // 212.43
-  }), [draftGroups, draftLineup, name, matchDate, pickedFav, teeIdx, idxStr, gameType, allowancePct, matchLength, teamScoreMode, strokeBasis, fmtFamily, matchKind, teamMode, skinsTeamStyle, skinsMode, team1, team2, selectedPlayers, guestPlayers, hcpOverrides, flightMode, flightCount, teeAssignments, createSection, teamColours, scrambleTeamSize, scrambleHandicap, scrambleMinDrives, scrambleAllowance]);
+  }), [draftGroups, draftLineup, name, matchDate, pickedFav, teeIdx, idxStr, gameType, allowancePct, matchLength, teamScoreMode, strokeBasis, fmtFamily, matchKind, teamMode, skinsTeamStyle, skinsMode, team1, team2, selectedPlayers, guestPlayers, hcpOverrides, flightMode, flightCount, teeAssignments, createSection, teamColours, scrambleTeamSize, scrambleHandicap, scrambleMinDrives, scrambleAllowance, lowdownTeamSize, lowdownCount, lowdownRotation, teamVersus, scrambleSize]);
   const latestDraftRef = React.useRef(draftSnapshot);
   latestDraftRef.current = draftSnapshot;
 
@@ -671,7 +695,8 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
         teeYardages: tee?.yardages, coursePar, matchDate, allowancePct, gameType, teamMode, team1, team2, teamColors: teamColours,
         skinsTeamStyle, teamScoreMode, strokeBasis, skinsMode, flightsSupported, flightMode, flightBands,
         sideContestsEnabled: !seed?.competitionSession,
-        scramble: GC.scrambleCreateSettings({ gameType, cupScrambleSize, scrambleTeamSize, scrambleHandicap, scrambleMinDrives, scrambleAllowance, fmtFamily }),   // 212.38: moved verbatim
+        scramble: GC.scrambleCreateSettings({ gameType, cupScrambleSize, scrambleTeamSize, scrambleHandicap, scrambleMinDrives, scrambleAllowance, versus: versusNow }),   // 212.38: moved verbatim; 212.142: versus
+        lowdown: GC.lowdownCreateSettings({ gameType, cupSize: cupLowdownSize, count: lowdownCount, mode: versusNow ? "match" : "stroke", rotation: lowdownRotation, teamSize: lowdownTeamSize }),   // 212.141; 212.142: versus
       });
   const buildCreateRows = (gameId: string, holesCount: number) => GC.buildPlayerRows({
         gameId, userId: user.id, displayName, idxVal, selectedPlayers, groupRoster, guestPlayers,
@@ -698,7 +723,18 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
   useEffect(() => { setVisitedSteps((v) => (v.has(createSection) ? v : new Set([...v, createSection]))); }, [createSection]);
   const stepAt = (d: number) => createSteps[Math.min(createSteps.length - 1, Math.max(0, createSteps.indexOf(createSection) + d))];
   const idFor = (k: string) => (draftIds.current[k] ??= crypto.randomUUID());
-  const scrambleModeNow: "field" | "match" = fmtFamily === "match" ? "match" : "field";
+  // 212.142: how many teams the field makes at the chosen size — the drafted teams once there are some. "Team v team" is
+  // offered for exactly two (never a round robin); a Ryder Cup session is always team v team.
+  const fieldN = groupRoster.filter((p) => selectedPlayers[p.id] || p.id === user.id).length + guestPlayers.length;
+  const scrambleSizeNow: 1 | 2 | 3 | 4 = scrambleTeamSize === 1 ? 1 : (scrambleSize ?? defaultScrambleSize(fieldN));
+  const teamsNow = draftGroups && draftGroups.length
+    ? draftGroups.reduce((n, g) => n + (g.a.length ? 1 : 0) + (g.b.length ? 1 : 0), 0)
+    : (scrambleTeamSizes(fieldN, gameType === "lowdown" ? lowdownTeamSize : scrambleSizeNow)?.length ?? 0);
+  const versusOffered = !session && (gameType === "lowdown" || (gameType === "scramble" && scrambleTeamSize !== 1)) && teamsNow === 2;
+  const versusNow = !!session || (versusOffered && teamVersus);
+  // 212.141: a Lowdown's teams are always stored one-leaderboard style (each group one team) — team v team reads them as
+  // one match; a Ryder Cup Lowdown's groups are its matches, built by the Cup rule below
+  const scrambleModeNow: "field" | "match" = gameType === "lowdown" ? "field" : versusNow ? "match" : "field";
   // 212.65 (v1.0 parity): BEST-BALL team skins is a 2 v 2 game — teams plus foursomes, built with the four-ball builders
   // (Match play → Team → Skins); head-to-head team skins is teams plus 1 v 1 matchups (Stroke play → Skins → Team skins)
   const bestBallTeamSkins = gameType === "skins" && teamMode && skinsTeamStyle === "best_ball";
@@ -707,7 +743,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
   const matchOneStep = oneStep && isMatchOneStep(gameType as GC.GameTypeOpt) && !bestBallTeamSkins;
   // the format the four-ball-family rules (field sizes, groups unlocking, Review) should apply: best-ball team skins plays as four-ball
   const lineupKind = (bestBallTeamSkins ? "fourball" : gameType) as GC.GameTypeOpt;
-  const matchHasMatchups = matchOneStep && (gameType === "match" || teamMode);
+  const matchHasMatchups = matchOneStep && gameType !== "colosseum" && (gameType === "match" || teamMode);   // 212.136: a Colosseum pairs everyone itself
   const draft = (() => {
     if (!oneStep || !pickedFav || !tee) return null;
     const holesCount = holesForLength(pickedFav.holes, matchLength).length;
@@ -739,7 +775,8 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
     : teamGroupOneStep ? teamGroupLineupProblem(lineupKind, draft.players as never, (draft.game.foursomes ?? []) as never)
     : matchOneStep ? matchLineupProblem(gameType as GC.GameTypeOpt, { teamMode, players: draft.players as never, pairings: (draft.game.pairings ?? []) as never, teams: (draft.game.teams ?? null) as never, keyOf: pkey as never })
     : !(draftGroups ?? []).length ? "Put the players into teams."
-    : scrambleSetupProblem(draftGroups, draftKeys, scrambleModeNow, { size: scrambleTeamSize === 1 ? 1 : null, method: scrambleTeamSize === 1 ? "agreed" : scrambleHandicap });
+    : gameType === "lowdown" ? lowdownSetupProblem(draftGroups, draftKeys, { count: lowdownCount, exact: cupLowdownSize, sideNames: session ? [team1, team2] : undefined })   // 212.141
+    : scrambleSetupProblem(draftGroups, draftKeys, scrambleModeNow, { size: scrambleTeamSize === 1 ? 1 : null, method: scrambleTeamSize === 1 ? "agreed" : scrambleHandicap, exact: cupScrambleSize, sideNames: session ? [team1, team2] : undefined });
   // The Teams step opens on balanced teams. If players are added later the teams are suggested afresh (and it says
   // so); a removed player simply leaves their team.
   useEffect(() => {
@@ -750,19 +787,58 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
     const keys = draftKeys, placed = new Set((draftGroups ?? []).flatMap((g) => [...g.a, ...g.b]));
     const unplaced = keys.some((k) => !placed.has(k));
     if (!draftGroups || unplaced) {
-      const size = scrambleTeamSize === 1 ? 1 : defaultScrambleSize(keys.length);
+      const size = gameType === "lowdown" ? lowdownTeamSize : scrambleSizeNow;   // 212.141 / 212.142: the size chosen on Format
       // the same handicap rule the Teams screen balances with (chBasis — a manual course handicap wins)
       const nh = (draft.game.holes_meta as unknown[]).length;
       const tp = draft.players.map((p: any) => ({ key: pkey(p), ch: Number(chBasis(p, draft.game.course_par, nh >= 18 ? undefined : nh) ?? 0), side: p.user_id ? seed?.participantTeams?.[p.user_id] ?? null : null }));
       // 212.68: a Cup scramble session — teams built WITHIN each side, side v side, at the session's team size
       setDraftGroups(session
-        ? cupScrambleMatches(tp.filter((x) => x.side === "A"), tp.filter((x) => x.side === "B"), ((session.scrambleTeamSize ?? 2) as 2 | 3 | 4))
+        ? cupScrambleMatches(tp.filter((x) => x.side === "A"), tp.filter((x) => x.side === "B"), ((session.scrambleTeamSize ?? 2) as 2 | 3 | 4))   // 212.141: a Cup Lowdown too
         : (balanceScrambleTeams(tp, size, scrambleModeNow) ?? []));
       setDraftResuggested(!!draftGroups);
     } else if ([...placed].some((k) => !keys.includes(k))) {
       setDraftGroups(draftGroups.map((g) => ({ ...g, a: g.a.filter((k) => keys.includes(k)), b: g.b.filter((k) => keys.includes(k)) })).filter((g) => g.a.length + g.b.length > 0));
     }
-  }, [createSection, oneStep, draftKeys.join("|"), scrambleTeamSize, scrambleModeNow]);
+  }, [createSection, oneStep, draftKeys.join("|"), scrambleTeamSize, scrambleModeNow, gameType === "lowdown" ? lowdownTeamSize : 0]);
+  // 212.142: a new size or scoring (one leaderboard ↔ team v team) chosen on Format re-suggests the scramble's teams
+  const chooseScrambleSize = (n: 2 | 3 | 4) => { setScrambleSize(n); if (!session) setDraftGroups(null); };
+  // 212.142 (cold review): a scramble's drafted teams must match how it's scored — match-shaped teams under one
+  // leaderboard (an older draft, or a field that grew past two teams) or one-team groups under team v team are suggested
+  // again at the chosen size, never left half-hidden
+  useEffect(() => {
+    if (gameType !== "scramble" || session || !draftGroups || !draftGroups.length || scrambleTeamSize === 1) return;
+    const matchShaped = draftGroups.some((g) => g.b.length > 0);
+    if (matchShaped !== (scrambleModeNow === "match")) setDraftGroups(null);
+  }, [gameType, scrambleModeNow, draftGroups, scrambleTeamSize]);
+  const chooseVersus = (v: boolean) => { applyGuidedFormatPatch(setGuidedTeamVersus(v)); if (gameType === "scramble" && !session) setDraftGroups(null); };
+  // 212.141: a Lowdown's allowance follows its scores-that-count and team size (USGA's table; the owner's for threes) —
+  // set whenever they change; the organizer can still type another figure in the allowance field
+  // 212.141 (cold review): once teams are drafted, the scores to choose from are the smallest team's (the rotation) —
+  // 5 players in teams of 3 make 3 + 2, so "best 2" is "all 2 count" (100%), not best 2 of 3 (90%)
+  const draftPool = (() => { const sz = (draftGroups ?? []).map((g) => g.a.length).filter((n) => n > 0); return sz.length && !session ? Math.min(...sz) : null; })();
+  const lowdownSizeNow = (cupLowdownSize ?? (lowdownRotation ? draftPool : null) ?? lowdownTeamSize) as 2 | 3 | 4;
+  const applyLowdown = (patch: LowdownSettingsPatch) => {
+    const size = (cupLowdownSize ?? patch.teamSize ?? (lowdownRotation ? draftPool : null) ?? lowdownTeamSize) as 2 | 3 | 4;
+    const count = Math.min(patch.count ?? lowdownCount, size) as 1 | 2 | 3 | 4;
+    if (patch.teamSize) setLowdownTeamSize(patch.teamSize);
+    setLowdownCount(count);
+    if (patch.rotation != null) setLowdownRotation(patch.rotation);
+    // the rotation alone doesn't change the default — a typed allowance survives it
+    if (patch.teamSize != null || patch.count != null || Object.keys(patch).length === 0) {
+      const pct = lowdownDefaultAllowance(count, size, versusNow ? "match" : "stroke").pct;
+      setAllowancePct(pct); setAllowanceInput(String(pct));
+    }
+    if (patch.teamSize && patch.teamSize !== lowdownTeamSize && !session) setDraftGroups(null);   // re-suggest teams at the new size
+  };
+  // on choosing the Lowdown, switching family, or when the drafted teams change the pool — never on resuming a draft
+  // (the organizer's saved allowance comes back as they left it; the cold review caught a resume resetting it)
+  const lowdownApplied = React.useRef(false);
+  useEffect(() => {
+    if (gameType !== "lowdown") { lowdownApplied.current = false; return; }
+    if (resumedRef.current && !lowdownApplied.current) { lowdownApplied.current = true; return; }
+    lowdownApplied.current = true;
+    applyLowdown({});
+  }, [gameType, versusNow, draftPool]);
   // ── 212.43: the four-ball family's draft line-up — Manage Game's own editors, given draft handlers that apply the
   // SAME shared rules as its save handlers (lib/structure-ops, lib/grouping, lib/balance-teams) to the phone's draft.
   // 212.60 (owner, Oct 27: moving a matchup moved only one player): every change is applied to the LATEST line-up — the
@@ -865,14 +941,14 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
       return [
         { ok: !!pickedFav && !!tee, label: "Course", value: pickedFav ? `${pickedFav.name}${tee ? ` · ${tee.name} tees` : ""}` : "Pick a course" },
         { ok: true, label: "Date", value: new Date(`${matchDate}T12:00:00`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }) },
-        { ok: !!gameType, label: "Game", value: formatReviewLabel({ gameType, teamMode, skinsTeamStyle, teamScoreMode, strokeBasis, skinsMode, scrambleTeamSize, scrambleHandicap, scrambleMinDrives, fmtFamily } as never) },
+        { ok: !!gameType, label: "Game", value: formatReviewLabel({ gameType, teamMode, skinsTeamStyle, teamScoreMode, strokeBasis, skinsMode, scrambleTeamSize, scrambleHandicap, scrambleMinDrives, fmtFamily, teamVersus: versusNow, lowdownTeamSize: lowdownSizeNow, lowdownCount, lowdownRotation } as never) },
         { ok: draft.players.length > 0, label: "Players", value: String(draft.players.length) },
         ...(teamMode ? [{ ok: draft.players.every((x: any) => !!x.team), label: "Teams", value: t.map((x) => `${x.name} ${draft.players.filter((y: any) => y.team === x.key).length}`).join(" · ") }] : []),
         ...(matchHasMatchups ? [(() => { const mp = matchupsProblem(gameType as GC.GameTypeOpt, { teamMode, players: draft.players as never, pairings: (draft.game.pairings ?? []) as never, teams: (draft.game.teams ?? null) as never, keyOf: pkey as never });
           return { ok: !mp, label: "Matchups", value: mp ?? `${pairs.length} ${pairs.length === 1 ? "match" : "matches"}` }; })()] : []),
         { ok: !groupsProblem(draft.players as never), label: "Groups", value: groupsProblem(draft.players as never) ?? (grouped ? `${groupCount} ${groupCount === 1 ? "group" : "groups"}` : "None — everyone keeps their own card") },
         ...(session ? [(() => { const made = matchOneStep ? ((draft.game.pairings ?? []) as { a: string; b: string }[]).filter((x) => x.a && x.b).length
-          : gameType === "scramble" ? (draftGroups ?? []).filter((g) => g.a.length && g.b.length).length
+          : gameType === "scramble" || gameType === "lowdown" ? (draftGroups ?? []).filter((g) => g.a.length && g.b.length).length
           : ((draft.game.foursomes ?? []) as { a: string[]; b: string[] }[]).filter((f) => f.a.length === 2 && f.b.length === 2).length * (gameType === "trifecta" ? 3 : 1);
           const pl = plannedMatchesLine(session.plannedMatchCount, made); return { ok: pl.ok, label: `${session.name}`, value: pl.value }; })()] : []),
         { ok: !flightBlocked, label: "Flights", value: flightMode === "oneoff" ? `${flightCount} flights ready` : "Off" },
@@ -886,13 +962,13 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
       return [
         { ok: !!pickedFav && !!tee, label: "Course", value: pickedFav ? `${pickedFav.name}${tee ? ` · ${tee.name} tees` : ""}` : "Pick a course" },
         { ok: true, label: "Date", value: new Date(`${matchDate}T12:00:00`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }) },
-        { ok: !!gameType, label: "Game", value: formatReviewLabel({ gameType, teamMode, skinsTeamStyle, teamScoreMode, strokeBasis, skinsMode, scrambleTeamSize, scrambleHandicap, scrambleMinDrives, fmtFamily } as never) },
+        { ok: !!gameType, label: "Game", value: formatReviewLabel({ gameType, teamMode, skinsTeamStyle, teamScoreMode, strokeBasis, skinsMode, scrambleTeamSize, scrambleHandicap, scrambleMinDrives, fmtFamily, teamVersus: versusNow, lowdownTeamSize: lowdownSizeNow, lowdownCount, lowdownRotation } as never) },
         { ok: draft.players.length > 0, label: "Players", value: String(draft.players.length) },
         { ok: draft.players.every((x: any) => !!x.team), label: "Teams", value: t.map((x) => `${x.name} ${draft.players.filter((y: any) => y.team === x.key).length}`).join(" · ") },
         { ok: lineupOk, label: "Groups", value: lineupOk ? (fs.some((f) => (f.a ?? []).length !== 2 || (f.b ?? []).length !== 2)
             ? `${fs.length} groups — one plays 2 v 1` : `${fs.length} group${fs.length === 1 ? "" : "s"} of 2 v 2`) : (draftProblem as string) },
         ...(session ? [(() => { const made = matchOneStep ? ((draft.game.pairings ?? []) as { a: string; b: string }[]).filter((x) => x.a && x.b).length
-          : gameType === "scramble" ? (draftGroups ?? []).filter((g) => g.a.length && g.b.length).length
+          : gameType === "scramble" || gameType === "lowdown" ? (draftGroups ?? []).filter((g) => g.a.length && g.b.length).length
           : ((draft.game.foursomes ?? []) as { a: string[]; b: string[] }[]).filter((f) => f.a.length === 2 && f.b.length === 2).length * (gameType === "trifecta" ? 3 : 1);
           const pl = plannedMatchesLine(session.plannedMatchCount, made); return { ok: pl.ok, label: `${session.name}`, value: pl.value }; })()] : []),
         { ok: !flightBlocked, label: "Flights", value: flightMode === "oneoff" ? `${flightCount} flights ready` : "Off" },
@@ -903,12 +979,12 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
     return [
       { ok: !!pickedFav && !!tee, label: "Course", value: pickedFav ? `${pickedFav.name}${tee ? ` · ${tee.name} tees` : ""}` : "Pick a course" },
       { ok: true, label: "Date", value: new Date(`${matchDate}T12:00:00`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }) },
-      { ok: !!gameType, label: "Game", value: formatReviewLabel({ gameType, teamMode, skinsTeamStyle, teamScoreMode, strokeBasis, skinsMode, scrambleTeamSize, scrambleHandicap, scrambleMinDrives, fmtFamily } as never) },
+      { ok: !!gameType, label: "Game", value: formatReviewLabel({ gameType, teamMode, skinsTeamStyle, teamScoreMode, strokeBasis, skinsMode, scrambleTeamSize, scrambleHandicap, scrambleMinDrives, fmtFamily, teamVersus: versusNow, lowdownTeamSize: lowdownSizeNow, lowdownCount, lowdownRotation } as never) },
       { ok: n > 0, label: "Players", value: String(n) },
-      { ok: !draftProblem, label: scrambleModeNow === "match" ? "Matches" : "Teams", value: draftProblem ? draftProblem : scrambleModeNow === "match" ? `${groups.length} match${groups.length === 1 ? "" : "es"}` : (new Set(sizes).size === 1 ? `${groups.length} team${groups.length === 1 ? "" : "s"} of ${sizes[0]}` : `${groups.length} teams of ${[...new Set(sizes)].sort().join(" and ")}`) },
+      { ok: !draftProblem, label: scrambleModeNow === "match" || (gameType === "lowdown" && session) ? "Matches" : "Teams", value: draftProblem ? draftProblem : scrambleModeNow === "match" || (gameType === "lowdown" && session) ? `${groups.length} match${groups.length === 1 ? "" : "es"}` : (new Set(sizes).size === 1 ? `${groups.length} team${groups.length === 1 ? "" : "s"} of ${sizes[0]}` : `${groups.length} teams of ${[...new Set(sizes)].sort().join(" and ")}`) },
       { ok: !draftProblem, label: "Groups", value: tees.size ? `${tees.size} group${tees.size === 1 ? "" : "s"} on the course` : "—" },
         ...(session && draft ? [(() => { const made = matchOneStep ? ((draft.game.pairings ?? []) as { a: string; b: string }[]).filter((x) => x.a && x.b).length
-          : gameType === "scramble" ? (draftGroups ?? []).filter((g) => g.a.length && g.b.length).length
+          : gameType === "scramble" || gameType === "lowdown" ? (draftGroups ?? []).filter((g) => g.a.length && g.b.length).length
           : ((draft.game.foursomes ?? []) as { a: string[]; b: string[] }[]).filter((f) => f.a.length === 2 && f.b.length === 2).length * (gameType === "trifecta" ? 3 : 1);
           const pl = plannedMatchesLine(session.plannedMatchCount, made); return { ok: pl.ok, label: `${session.name}`, value: pl.value }; })()] : []),
       { ok: !flightBlocked, label: "Flights", value: flightMode === "oneoff" ? `${flightCount} flights ready` : "Off" },
@@ -984,8 +1060,8 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
       setErr(`This Ryder Cup session is ${GC.gameTypeLabel(seed.competitionSession.format)}. Keep that format here, or cancel and change the session from the Ryder Cup.`);
       return;
     }
-    if (seed?.competitionSession && gameType === "match" && !teamMode) {
-      setErr("Ryder Cup Singles is a team match. Keep Team match turned on so the result can roll into the Ryder Cup score.");
+    if (seed?.competitionSession && (gameType === "match" || gameType === "colosseum") && !teamMode) {
+      setErr(gameType === "colosseum" ? "A Ryder Cup Colosseum plays side against side. Keep Team Colosseum turned on so the result can roll into the Ryder Cup score." : "Ryder Cup Singles is a team match. Keep Team match turned on so the result can roll into the Ryder Cup score.");
       return;
     }
     if (seed?.competitionSession?.format === "trifecta" && teamScoreMode !== "best_ball") {
@@ -1065,7 +1141,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
       // Lean Create owns the core game only. Persisted structure stays authoritative in
       // Manage Game, so formats that need teams/matchups/foursomes hand off there.
       const destination = seed?.competitionSession
-        ? { roomTab: "setup" as const, setupTab: (gameType === "match" ? "matchups" : "groups") as SetupTab }
+        ? { roomTab: "setup" as const, setupTab: (gameType === "match" ? "matchups" : gameType === "colosseum" ? "teams" : "groups") as SetupTab }
         : GC.postCreateDestination(gameType, teamMode);
       // Set BEFORE the clear, so nothing between here and unmount can write the draft back.
       doneRef.current = true;
@@ -1218,7 +1294,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
         {createSection === "players" && (
           <div>
       {/* 212.41: what this many players can make in the chosen format (scramble first) */}
-      <PlayerCountHint hint={oneStep ? (session ? cupSessionHint(session.format, session.scrambleTeamSize, groupRoster.filter((p) => selectedPlayers[p.id] || p.id === user.id).map((p) => seed?.participantTeams?.[p.id] ?? null), team1, team2) : playerCountHint(lineupKind, { players: groupRoster.filter((p) => selectedPlayers[p.id] || p.id === user.id).length + guestPlayers.length, captains: scrambleTeamSize === 1, scrambleMode: fmtFamily === "match" ? "match" : "field", teamMode })) : null} />
+      <PlayerCountHint hint={oneStep ? (session ? cupSessionHint(session.format, session.scrambleTeamSize, groupRoster.filter((p) => selectedPlayers[p.id] || p.id === user.id).map((p) => seed?.participantTeams?.[p.id] ?? null), team1, team2) : playerCountHint(lineupKind, { players: groupRoster.filter((p) => selectedPlayers[p.id] || p.id === user.id).length + guestPlayers.length, captains: scrambleTeamSize === 1, scrambleMode: versusNow ? "match" : "field", teamMode })) : null} />
       <div style={{ marginTop: 14 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <label style={{ color: C.sage, fontSize: 12, flex: 1 }}>
@@ -1332,7 +1408,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
                     {g.display_name}
                     <span style={{ color: C.sage, fontSize: 11 }}> · guest of {g.guest_of === user.id ? "me" : (groupRoster.find((m) => m.id === g.guest_of)?.display_name || "member")}</span>
                     {resolved ? <span style={{ display: "block", color: C.sage, fontSize: 11 }}>{resolved.tee.name} · {teeSourceLabel(resolved.source, resolved.flight)}</span> : null}
-                    {hasIdx ? <span style={{ color: C.sage, fontSize: 11 }}> · idx {g.handicap_index}{ch != null ? ` · ch ${ch}` : ""} <button onClick={() => { setGuestIdxEdits((m) => ({ ...m, [g.id]: String(g.handicap_index) })); setGuestPlayers((prev) => prev.map((p) => (p.id === g.id ? { ...p, handicap_index: null } : p))); }} style={{ background: "none", border: "none", color: "#f6c66b", cursor: "pointer", fontSize: 11, padding: 0, textDecoration: "underline" }}>edit</button></span> : null}
+                    {hasIdx ? <span style={{ color: C.sage, fontSize: 11 }}> · idx {g.handicap_index}{ch != null ? ` · ch ${ch}` : ""} <button onClick={() => { setGuestIdxEdits((m) => ({ ...m, [g.id]: String(g.handicap_index) })); setGuestPlayers((prev) => prev.map((p) => (p.id === g.id ? { ...p, handicap_index: null } : p))); }} style={{ minHeight: 24, background: "none", border: "none", color: "#f6c66b", cursor: "pointer", fontSize: 11, padding: 0, textDecoration: "underline" }}>edit</button></span> : null}
                   </span>
                   {!hasIdx && (
                     <>
@@ -1375,7 +1451,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
                   ) : null}
                   <button
                     onClick={() => { setGuestPlayers((prev) => prev.filter((p) => p.id !== g.id)); setGuestIdxEdits((m) => { const n = { ...m }; delete n[g.id]; return n; }); setTeeAssignments((cur) => { const player = { ...cur.player }; delete player[g.id]; return { ...cur, player }; }); }}
-                    style={{ background: "none", border: "none", color: C.overRedDark, cursor: "pointer", fontSize: 14, padding: 0 }}
+                    style={{ minHeight: 24, background: "none", border: "none", color: C.overRedDark, cursor: "pointer", fontSize: 14, padding: 0 }}
                   >
                     ✕
                   </button>
@@ -1439,31 +1515,32 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
           value={fmtFamily}
           onChange={(family) => applyGuidedFormatPatch(selectGuidedFamily(guidedFormatState(), family))}
         />
+        {/* 212.142 — the game picker, Option A (owner, Dec 2): family → (Match play) who's playing → the games as a list,
+            each with one line on what it is; the chosen game's settings below. Scramble and Lowdown are Match play → Team. */}
         {fmtFamily === "stroke" ? (
-          <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
-            <button onClick={() => applyGuidedFormatPatch(selectGuidedStrokeFormat("stableford"))} style={{ ...btn(gameType === "stableford"), flex: 1, minWidth: 100, fontSize: 13 }}>Stableford</button>
-            <button onClick={() => applyGuidedFormatPatch(selectGuidedStrokeFormat("stroke"))} style={{ ...btn(gameType === "stroke"), flex: 1, minWidth: 100, fontSize: 13 }}>Stroke play</button>
-            <button onClick={() => applyGuidedFormatPatch(selectGuidedStrokeFormat("skins"))} style={{ ...btn(gameType === "skins" && fmtFamily === "stroke"), flex: 1, minWidth: 100, fontSize: 13 }}>Skins</button>
-            <button onClick={() => applyGuidedFormatPatch(selectGuidedStrokeFormat("scramble"))} style={{ ...btn(gameType === "scramble"), flex: 1, minWidth: 100, fontSize: 13 }}>Scramble</button>
-          </div>
+          <FormatList rows={[
+            { key: "stableford", name: "Stableford", desc: FORMAT_DESC.stableford, selected: gameType === "stableford", onSelect: () => applyGuidedFormatPatch(selectGuidedStrokeFormat("stableford")) },
+            { key: "stroke", name: "Stroke play", desc: FORMAT_DESC.stroke, selected: gameType === "stroke", onSelect: () => applyGuidedFormatPatch(selectGuidedStrokeFormat("stroke")) },
+            { key: "skins", name: "Skins", desc: FORMAT_DESC.skins, selected: gameType === "skins", onSelect: () => applyGuidedFormatPatch(selectGuidedStrokeFormat("skins")) },
+          ]} />
         ) : (
           <>
-            <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-              <button onClick={() => applyGuidedFormatPatch(selectGuidedMatchKind(guidedFormatState(), "ind"))} style={{ ...btn(matchKind === "ind"), flex: 1, fontSize: 13 }}>Individual</button>
-              <button onClick={() => applyGuidedFormatPatch(selectGuidedMatchKind(guidedFormatState(), "team"))} style={{ ...btn(matchKind === "team"), flex: 1, fontSize: 13 }}>Team</button>
-            </div>
+            <WhoIsPlaying value={matchKind} onChange={(k) => applyGuidedFormatPatch(selectGuidedMatchKind(guidedFormatState(), k))} />
             {matchKind === "ind" ? (
-              <div style={{ marginTop: 8 }}>
-                <button onClick={() => applyGuidedFormatPatch(selectGuidedMatchKind(guidedFormatState(), "ind"))} style={{ ...btn(gameType === "match"), width: "100%", fontSize: 13 }}>Singles match</button>
-              </div>
+              <FormatList label="THE GAME" rows={[
+                { key: "match", name: "Singles", desc: FORMAT_DESC.match, selected: gameType === "match", onSelect: () => applyGuidedFormatPatch(selectGuidedIndividualFormat("match")) },
+                { key: "colosseum", name: "Colosseum", desc: FORMAT_DESC.colosseum, selected: gameType === "colosseum", onSelect: () => applyGuidedFormatPatch(selectGuidedIndividualFormat("colosseum")) },
+              ]} />
             ) : (
-              <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
-                <button onClick={() => applyGuidedFormatPatch(selectGuidedTeamFormat("fourball"))} style={{ ...btn(gameType === "fourball"), flex: 1, minWidth: 150, fontSize: 13 }}>Four-ball</button>
-                <button onClick={() => applyGuidedFormatPatch(selectGuidedTeamFormat("alt_shot"))} style={{ ...btn(gameType === "alt_shot"), flex: 1, minWidth: 150, fontSize: 13 }}>Alternate Shot</button>
-                <button onClick={() => applyGuidedFormatPatch(selectGuidedTeamFormat("trifecta"))} style={{ ...btn(gameType === "trifecta"), flex: 1, minWidth: 150, fontSize: 13 }}>Trifecta</button>
-                <button onClick={() => applyGuidedFormatPatch(selectGuidedTeamFormat("skins"))} style={{ ...btn(gameType === "skins"), flex: 1, minWidth: 150, fontSize: 13 }}>Skins</button>
-                <button onClick={() => applyGuidedFormatPatch(selectGuidedTeamFormat("scramble"))} style={{ ...btn(gameType === "scramble"), flex: 1, minWidth: 150, fontSize: 13 }}>Scramble</button>
-              </div>
+              <FormatList label="THE GAME" rows={[
+                { key: "team_singles", name: "Team Singles · Ryder Cup style", desc: FORMAT_DESC.team_singles, selected: gameType === "match" && teamMode, onSelect: () => applyGuidedFormatPatch(selectGuidedTeamFormat("team_singles")) },
+                { key: "fourball", name: "Four-ball", desc: FORMAT_DESC.fourball, selected: gameType === "fourball", onSelect: () => applyGuidedFormatPatch(selectGuidedTeamFormat("fourball")) },
+                { key: "alt_shot", name: "Alternate Shot", desc: FORMAT_DESC.alt_shot, selected: gameType === "alt_shot", onSelect: () => applyGuidedFormatPatch(selectGuidedTeamFormat("alt_shot")) },
+                { key: "trifecta", name: "Trifecta", desc: FORMAT_DESC.trifecta, selected: gameType === "trifecta", onSelect: () => applyGuidedFormatPatch(selectGuidedTeamFormat("trifecta")) },
+                { key: "lowdown", name: "Lowdown", desc: FORMAT_DESC.lowdown, selected: gameType === "lowdown", onSelect: () => applyGuidedFormatPatch(selectGuidedTeamFormat("lowdown")) },
+                { key: "scramble", name: "Scramble", desc: FORMAT_DESC.scramble, selected: gameType === "scramble", onSelect: () => applyGuidedFormatPatch(selectGuidedTeamFormat("scramble")) },
+                { key: "skins", name: "Skins", desc: FORMAT_DESC.team_skins, selected: gameType === "skins", onSelect: () => applyGuidedFormatPatch(selectGuidedTeamFormat("skins")) },
+              ]} />
             )}
           </>
         )}
@@ -1479,13 +1556,31 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
             : gameType === "trifecta"
             ? `Each 2-v-2 foursome plays for three points per hole: the two singles (each player vs their opposite number) plus a team point. Three points per hole riding on every group — ${teamGroupOneStep ? "you'll set up the foursomes on the Teams step" : "set up the foursomes after creating"}.`
             : gameType === "scramble"
-            ? (fmtFamily === "match"
+            ? (versusNow
               ? "Every player hits, the team picks the best shot and everyone plays from there — one score per team. Teams play team v team, hole by hole. Scramble rounds don't count toward handicaps."
               : "Every player hits, the team picks the best shot and everyone plays from there — one score per team. Every team on one leaderboard. Scramble rounds don't count toward handicaps.")
             : gameType === "stroke"
             ? "Everyone plays their own ball; lowest total wins. Pick gross or net below — every stroke counts, with no Stableford safety net."
+            : gameType === "lowdown"
+            ? (versusNow
+              ? "Two teams, everyone playing their own ball. Each hole a team counts its best net scores; the lower team total wins the hole. Rounds count toward handicaps."
+              : lowdownTeamSize === 2 && lowdownCount === 1
+              ? "Pairs across the whole field, everyone playing their own ball — best ball across the field: every pair against every other pair, on one leaderboard. Rounds count toward handicaps."
+              : "Teams of 2 to 4 across the whole field, everyone playing their own ball. Each hole a team counts its best net scores — every team on one leaderboard. Rounds count toward handicaps.")
+            : gameType === "colosseum"
+            ? "Everyone plays everyone: every pair of players is a match, read off the scorecards you already keep — 8 players is 28 matches, nothing extra to enter. Net v net off each player's own card. 1 point a win, ½ a halve; a race to the top of the table. No pairings to set."
             : "Players are paired 1-on-1. After friends join, you'll set the matchups. Lower handicap plays off scratch; opponent gets the difference."}
         </div>
+        {/* 212.142: exactly two teams — one leaderboard (the default) or team v team. Never a round robin. */}
+        {versusOffered ? (
+          <div data-team-versus style={{ background: C.greenLight, borderRadius: 12, padding: 12, marginTop: 10 }}>
+            <div style={{ color: C.sage, fontSize: 11, fontWeight: 800, letterSpacing: 1 }}>TWO TEAMS · HOW THEY&apos;RE SCORED</div>
+            <div style={{ display: "flex", gap: 8, marginTop: 6 }}>
+              <button data-team-versus-opt="board" onClick={() => chooseVersus(false)} style={{ ...btn(!teamVersus), flex: 1, fontSize: 13 }}>One leaderboard<span style={{ display: "block", fontSize: 11, fontWeight: 500 }}>lowest total</span></button>
+              <button data-team-versus-opt="versus" onClick={() => chooseVersus(true)} style={{ ...btn(teamVersus), flex: 1, fontSize: 13 }}>Team v team<span style={{ display: "block", fontSize: 11, fontWeight: 500 }}>win holes</span></button>
+            </div>
+          </div>
+        ) : null}
         {gameType === "scramble" && (
           <div data-scramble-settings style={{ background: C.greenLight, borderRadius: 12, padding: 12, marginTop: 10 }}>
             {cupScrambleSize ? (
@@ -1499,7 +1594,16 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
               <button onClick={() => setScrambleTeamSize(4)} style={{ ...btn(scrambleTeamSize !== 1), flex: 1, fontSize: 13 }}>Every player</button>
               <button onClick={() => { setScrambleTeamSize(1); setScrambleHandicap("agreed"); }} style={{ ...btn(scrambleTeamSize === 1), flex: 1, fontSize: 13 }}>Captains only</button>
             </div>
-            <div style={{ color: C.sage, fontSize: 11, marginTop: 6 }}>{scrambleTeamSize === 1 ? "Each team is represented by its captain, who enters the team's score — the teammates play outside the app." : (oneStep ? "Make the teams on the Teams step, after Players: balanced teams of 2, 3 or 4, or pick them yourself. Teams may differ in size." : "Make the teams in Setup → Teams: balanced teams of 2, 3 or 4, or pick them yourself. Teams may differ in size.")}</div>
+            <div style={{ color: C.sage, fontSize: 11, marginTop: 6 }}>{scrambleTeamSize === 1 ? "Each team is represented by its captain, who enters the team's score — the teammates play outside the app." : "Every player on the app, in teams of the size you pick here."}</div>
+            {/* 212.142 (owner: "once i select the format the next screen shouldn't ask … to rebalance"): the team size is
+                picked once, here; the Teams step balances at this size or lets you pick your own */}
+            {scrambleTeamSize !== 1 ? (<>
+              <div style={{ color: C.sage, fontSize: 11, fontWeight: 800, letterSpacing: 1, marginTop: 12 }}>TEAM SIZE</div>
+              <div data-scramble-size style={{ display: "flex", gap: 8, marginTop: 6 }}>
+                {([2, 3, 4] as const).map((n) => <button key={n} data-scramble-size-opt={n} onClick={() => chooseScrambleSize(n)} style={{ ...btn(scrambleSizeNow === n), flex: 1, fontSize: 13 }}>Teams of {n}</button>)}
+              </div>
+              <div style={{ color: C.sage, fontSize: 11, marginTop: 6 }}>{fieldN >= 2 ? `${fieldN} players make ${(scrambleTeamSizes(fieldN, scrambleSizeNow) ?? []).join(" + ") || "—"}. ` : ""}{oneStep ? "Balanced on the Teams step — change anyone there." : "Make the teams in Setup → Teams."}</div>
+            </>) : null}
             </>)}
             <div style={{ color: C.sage, fontSize: 11, fontWeight: 800, letterSpacing: 1, marginTop: 12 }}>HANDICAPS</div>
             <div style={{ display: "flex", gap: 8, marginTop: 6, flexWrap: "wrap" }}>
@@ -1515,6 +1619,10 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
             </div>
             {scrambleMinDrives ? <div style={{ color: C.sage, fontSize: 11, marginTop: 6 }}>Each player&apos;s tee shot must be used at least {scrambleMinDrives} times. The scorecard reminds the team — it never blocks a score.</div> : null}
           </div>
+        )}
+        {gameType === "lowdown" && (
+          <LowdownSettings value={{ teamSize: lowdownTeamSize, count: lowdownCount, rotation: lowdownRotation }} mode={versusNow ? "match" : "stroke"}
+            allowancePct={allowancePct} cupSize={cupLowdownSize} pool={lowdownSizeNow} onChange={applyLowdown} />
         )}
         {gameType === "trifecta" && !teamGroupOneStep && (
           <div style={{ background: C.greenLight, borderRadius: 12, padding: 12, marginTop: 10 }}>
@@ -1591,15 +1699,19 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
           );
         })()}
         {/* 212.45 (owner, Oct 26): no team tile for one-step formats — the teams are named and picked on the Teams step */}
-        {!teamGroupOneStep && ((gameType === "match" || gameType === "fourball" || gameType === "alt_shot") || (fmtFamily === "stroke" && gameType === "skins")) && (
+        {/* 212.142: Singles and Team Singles are separate rows in the list — no team toggle under a singles match */}
+        {!teamGroupOneStep && (((gameType === "match" && teamMode) || gameType === "colosseum" || gameType === "fourball" || gameType === "alt_shot") || (fmtFamily === "stroke" && gameType === "skins")) && (
           <div style={{ background: C.greenLight, borderRadius: 12, padding: 12, marginTop: 10 }}>
+            {gameType === "match" ? <div style={{ color: C.cream, fontWeight: 700, fontSize: 14 }}>Team Singles · Ryder Cup style</div> : (
             <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
               <input type="checkbox" checked={(gameType === "fourball" || gameType === "alt_shot") ? true : teamMode} disabled={gameType === "fourball" || gameType === "alt_shot"} onChange={(e) => applyGuidedFormatPatch(setGuidedTeamMode(e.target.checked))} />
-              <span style={{ color: C.cream, fontWeight: 700, fontSize: 14 }}>{gameType === "skins" ? "Team skins" : gameType === "fourball" || gameType === "alt_shot" ? "Create Team Names (Red vs Blue)" : "Team match (e.g. 4 v 4)"}</span>
-            </label>
+              <span style={{ color: C.cream, fontWeight: 700, fontSize: 14 }}>{gameType === "skins" ? "Team skins" : gameType === "colosseum" ? "Team Colosseum (side v side)" : "Create Team Names (Red vs Blue)"}</span>
+            </label>)}
             <div style={{ color: C.sage, fontSize: 11, marginTop: 4 }}>
               {gameType === "skins"
                 ? "Two teams, 1:1 pairings \u2014 skins roll into each team's total. A halved hole carries the pot forward. (For 2-v-2 better-ball, use Match \u00b7 Team \u00b7 Best-ball skins.)"
+                : gameType === "colosseum"
+                ? "Two sides. Everyone on one side plays everyone on the other (6 v 6 is 36 matches); only cross-side matches count, each worth a point to the winning side, \u00bd each when halved. The sides need not be equal. " + (teamGroupOneStep ? "You'll put players on sides on the Teams step." : "You'll assign players to sides after creating.")
                 : gameType === "alt_shot"
                 ? "Two teams. Each 2-v-2 foursome plays one ball per side and is worth a point; the team total is the sum across foursomes (a halved foursome = ½ each)."
                 : gameType === "fourball"
@@ -1830,7 +1942,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
               Suggested teams, balanced by handicap — change anything. Nothing is saved until you create the game.
             </div>
             {draftResuggested ? <div data-teams-resuggested style={{ color: C.gold, fontSize: 12, marginBottom: 10 }}>The players changed, so the teams were suggested again.</div> : null}
-            <DraftTeamsBuilder game={draft.game as any} players={draft.players as any} readOnly={false} onSave={(g) => setDraftGroups(g)} />
+            <DraftTeamsBuilder game={draft.game as any} players={draft.players as any} readOnly={false} onSave={(g) => setDraftGroups(g)} teamSize={gameType === "lowdown" ? (cupLowdownSize ?? lowdownTeamSize) : (cupScrambleSize ?? scrambleSizeNow)} />
           </div>
         )}
         {createSection === "review" && oneStep && (
@@ -3113,6 +3225,14 @@ function GameRoom({
   // a transient duplicate in two group dropdowns.
   // 211.7: a scramble's settings, from Setup → Format — until scoring starts. A change that no longer fits the
   // teams (team size, how teams compete) clears them and their tee groups; the organizer remakes them in Teams.
+  // 212.141: a Lowdown's settings, from Setup → Format — until scoring starts (the server refuses them after, 0244)
+  const setLowdownSettings = async (patch: { lowdown_count?: number; lowdown_rotation?: boolean; lowdown_team_size?: number; allowance_pct?: number; lowdown_mode?: "stroke" | "match" }) => {
+    if (!game || game.game_type !== "lowdown") return;
+    if (players.some((p) => (p.scores || []).some((x) => x != null))) { notifyError("The Lowdown's settings can't change once scoring has started."); return; }
+    const { error } = await supabase.from("games").update(patch).eq("id", game.id);
+    if (error) { notifyError("Couldn't save the Lowdown settings — please try again."); return; }
+    await load();
+  };
   const setScrambleSettings = async (patch: ScramblePatch, clearTeams: boolean) => {
     if (!game || game.game_type !== "scramble") return;
     if (players.some((p) => (p.scores || []).some((x) => x != null)) || game.alt_shot_scoring_started_at) { notifyError("Scramble settings can't change once scoring has started."); return; }
@@ -3125,7 +3245,7 @@ function GameRoom({
   // 211.1: scramble teams — saved as the game's groups, each group's players in one tee group (so scoring
   // permissions and markers work as for alternate shot). Not once scoring has started.
   const setScrambleTeams = async (groups: ScrambleGroup[]) => {
-    if (!game || game.game_type !== "scramble") return;
+    if (!game || (game.game_type !== "scramble" && game.game_type !== "lowdown")) return;   // 212.141: + the Lowdown's teams
     if (players.some((p) => (p.scores || []).some((x) => x != null)) || game.alt_shot_scoring_started_at) { notifyError("Teams can't change once scoring has started."); return; }
     const { error } = await supabase.from("games").update({ foursomes: groups }).eq("id", game.id);
     if (error) { notifyError("Couldn't save the teams — please try again."); return; }
@@ -3166,14 +3286,20 @@ function GameRoom({
   // (snake-drafted by course handicap, lib/scramble-teams cupScrambleMatches), team i of each side in Group i, and
   // save groups + matches in one transaction, as the other Cup team formats do.
   const buildCupScrambleGroups = async () => {
-    if (!game || game.game_type !== "scramble" || !Array.isArray(game.teams) || game.teams.length !== 2) return;
+    if (!game || (game.game_type !== "scramble" && game.game_type !== "lowdown") || !Array.isArray(game.teams) || game.teams.length !== 2) return;
     if (!canRandomize || !(await allowSetupChange({ type: "randomize_groups" }))) return;
-    const size = (Number(game.scramble_team_size) || 2) as 2 | 3 | 4;
+    // 212.141: a Ryder Cup Lowdown builds its matches the same way, at the session's team size
+    const size = (Number(game.game_type === "lowdown" ? game.lowdown_team_size : game.scramble_team_size) || 2) as 2 | 3 | 4;
     const live = players.filter((p) => !p.no_show);
     const side = (k: string) => live.filter((p) => p.team === k).map((p) => ({ key: p.id, ch: Number(chBasis(p, game.course_par, game.holes_meta?.length) ?? 0) }));
     const matches = cupScrambleMatches(side(game.teams[0].key), side(game.teams[1].key), size);
     const groupOf = new Map<string, number>();
-    matches.forEach((m, i) => [...m.a, ...m.b].forEach((id) => groupOf.set(id, i + 1)));
+    const lowdown = game.game_type === "lowdown";
+    if (lowdown) {
+      // 212.142: a Cup Lowdown — 2 v 2 shares a foursome, 3 v 3 / 4 v 4 each team its own group (cupLowdownTeeGroups)
+      const tee = cupLowdownTeeGroups(matches);
+      matches.forEach((m) => { m.a.forEach((id) => groupOf.set(id, tee.get(`${m.id}:a`)!)); m.b.forEach((id) => groupOf.set(id, tee.get(`${m.id}:b`)!)); });
+    } else matches.forEach((m, i) => [...m.a, ...m.b].forEach((id) => groupOf.set(id, i + 1)));
     const overflow = live.filter((p) => !groupOf.has(p.id)).map((p) => p.id);
     const nextPlayers = players.map((p) => p.no_show ? p : ({ ...p, tee_group: groupOf.get(p.id) ?? null }));
     setPlayers(nextPlayers);
@@ -3181,7 +3307,11 @@ function GameRoom({
     setRandomizing(true);
     try {
       const payload = live.map((p) => ({ player: p.id, group: groupOf.get(p.id) ?? null }));
-      const next = deriveTeamFoursomesFromGroups(nextPlayers, game.teams, game.foursomes);
+      // a Cup Lowdown's matches are saved as built (keyed like every foursome); a Cup scramble's come from its groups
+      const keyById = new Map(players.map((p) => [p.id, pkey(p)]));
+      const next = lowdown
+        ? matches.map((m) => ({ ...m, a: m.a.map((id) => keyById.get(id) ?? id), b: m.b.map((id) => keyById.get(id) ?? id) }))
+        : deriveTeamFoursomesFromGroups(nextPlayers, game.teams, game.foursomes);
       const { error } = await supabase.rpc("apply_game_structure", { p_game: game.id, p_teams: [], p_groups: payload, p_foursomes: next });
       if (error) throw error;
       await load();
@@ -3194,7 +3324,7 @@ function GameRoom({
   };
 
   const randomizeGroups = async () => {
-    if (game?.game_type === "scramble" && Array.isArray(game.teams) && game.teams.length === 2) return buildCupScrambleGroups();
+    if ((game?.game_type === "scramble" || game?.game_type === "lowdown") && Array.isArray(game.teams) && game.teams.length === 2) return buildCupScrambleGroups();
     if (!game || !canRandomize || !(await allowSetupChange({ type: "randomize_groups" }))) return;
     const teamFormat = (game.game_type === "fourball" || game.game_type === "alt_shot" || game.game_type === "trifecta") && Array.isArray(game.teams) && game.teams.length === 2;
     let assignments: { playerId: string; group: number }[];
@@ -3262,7 +3392,7 @@ function GameRoom({
   };
 
   const balanceMatchups = async () => {
-    if (game?.game_type === "scramble" && Array.isArray(game.teams) && game.teams.length === 2) return buildCupScrambleGroups();
+    if ((game?.game_type === "scramble" || game?.game_type === "lowdown") && Array.isArray(game.teams) && game.teams.length === 2) return buildCupScrambleGroups();
     if (!game || !canRandomize || !(await allowSetupChange({ type: "randomize_groups" }))) return;
     const teamFormat = (game.game_type === "fourball" || game.game_type === "alt_shot" || game.game_type === "trifecta") && Array.isArray(game.teams) && game.teams.length === 2;
     if (!teamFormat) return;
@@ -3629,7 +3759,7 @@ function GameRoom({
     if (!game || (game.game_type !== "alt_shot" && game.game_type !== "scramble") || !Array.isArray(game.foursomes)) return FG.computeFinishGaps(scope, game?.holes_meta || []);
     // 212.11: a scramble's scores are its TEAMS' (players' own cards are always empty) — it said "no scores entered"
     // for every player of a fully scored scramble
-    if (game.game_type === "scramble") return scrambleFinishGaps(game, altShotScores, new Set(scope.map((p) => pkey(p))));
+    if (game.game_type === "scramble") return scrambleFinishGaps(game, altShotScores, new Set(scope.map((p) => pkey(p))), players);
     const scopeGroups = new Set(scope.map((p) => p.tee_group).filter((g): g is number => g != null));
     const gaps: FinishGap[] = [];
     for (const f of game.foursomes) {
@@ -4197,7 +4327,7 @@ function GameRoom({
           canDelete: !completedGame, deleteRestriction: "Only a system admin can delete a completed game. Posted own-ball rounds remain in player history; Alternate Shot rounds are removed.",
           onEnd: requestEndGame, onReopen: reopenGame, onReset: resetScores, onShare: setShare,
           eligibleMembers, onAddMember: addMemberToGame, onAddGuest: addGuestToGame,
-          onSetAllowance: setAllowance, onSetFormat: setFormat, onSetScrambleSettings: setScrambleSettings, courseHoles, onSetMatchLength: setMatchLength, onSetTeamScoreMode: setTeamScoreMode, onSetSkinsMode: updateSkinsMode, onSetSkinsStyle: setSkinsStyle, onSetMatchTeam: setMatchTeam, anyScores,
+          onSetAllowance: setAllowance, onSetFormat: setFormat, onSetScrambleSettings: setScrambleSettings, onSetLowdownSettings: setLowdownSettings, courseHoles, onSetMatchLength: setMatchLength, onSetTeamScoreMode: setTeamScoreMode, onSetSkinsMode: updateSkinsMode, onSetSkinsStyle: setSkinsStyle, onSetMatchTeam: setMatchTeam, anyScores,
         } satisfies OrganizerPanelProps;
         const workspaceProps = {
           game, players, setupTab, onSetupTabChange: setSetupTab, organizerPanelProps: panelProps, onSetGameDate: setGameDate, courseOptions, onChangeCourse: changeGameCourse,
@@ -4218,15 +4348,17 @@ function GameRoom({
       })()}
 
       {roomTab === "play" && (
-      <div style={{ marginTop: 16, background: isEnded ? "#3A3A3A" : game.game_type === "match" || game.game_type === "fourball" || game.game_type === "trifecta" || game.game_type === "alt_shot" ? "#1E3A8A" : C.green, borderRadius: 12, padding: "12px 16px", display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-        <span style={{ color: C.cream, fontFamily: "Georgia, serif", fontSize: 18, fontWeight: 800 }}>
-          {game.game_type === "match" ? "⛳ Singles Match Play" : game.game_type === "fourball" ? (game.team_score_mode === "aggregate" ? "⛳ Four-Ball · Shootout" : "⛳ Four-Ball Match (Best Net)") : game.game_type === "trifecta" ? (game.team_score_mode === "aggregate" ? "⛳ Trifecta · Shootout" : "⛳ Trifecta") : game.game_type === "alt_shot" ? "⛳ Alternate Shot Match" : game.game_type === "skins" ? "🪙 Skins (Net)" : game.game_type === "stroke" ? (game.stroke_basis === "gross" ? "⛳ Stroke Play (Gross)" : "⛳ Stroke Play (Net)") : "🏆 Stableford Tournament"}
+      <div style={{ marginTop: 16, background: isEnded ? "#3A3A3A" : game.game_type === "match" || game.game_type === "fourball" || game.game_type === "trifecta" || game.game_type === "alt_shot" || game.game_type === "colosseum" ? "#1E3A8A" : C.green, borderRadius: 12, padding: "12px 16px", display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+        <span data-game-header-name style={{ color: C.cream, fontFamily: "Georgia, serif", fontSize: 18, fontWeight: 800, display: "inline-flex", alignItems: "center", gap: 8 }}>
+          <GameIcon type={game.game_type} size={20} /><span>{game.game_type === "lowdown" ? "Lowdown" : game.game_type === "scramble" ? "Scramble" : game.game_type === "colosseum" ? "Colosseum" : game.game_type === "match" ? "Singles Match Play" : game.game_type === "fourball" ? (game.team_score_mode === "aggregate" ? "Four-Ball · Shootout" : "Four-Ball Match (Best Net)") : game.game_type === "trifecta" ? (game.team_score_mode === "aggregate" ? "Trifecta · Shootout" : "Trifecta") : game.game_type === "alt_shot" ? "Alternate Shot Match" : game.game_type === "skins" ? "Skins (Net)" : game.game_type === "stroke" ? (game.stroke_basis === "gross" ? "Stroke Play (Gross)" : "Stroke Play (Net)") : "Stableford Tournament"}</span>
         </span>
         {isEnded ? (
           <span style={{ fontSize: 12, fontWeight: 800, background: C.gold, color: C.cream, borderRadius: 14, padding: "3px 10px" }}>FINAL · GAME ENDED</span>
         ) : (
           <span style={{ color: C.cream, opacity: 0.8, fontSize: 12 }}>
-            {game.game_type === "match" ? "1-on-1 pairings" : game.game_type === "fourball" ? (game.team_score_mode === "aggregate" ? "2 v 2 · aggregate net (both balls)" : "2 v 2 better-net-ball") : game.game_type === "trifecta" ? "2 singles + a team match · 3 pts/foursome" : game.game_type === "alt_shot" ? "2 v 2 · one ball per side · match play" : game.game_type === "skins" ? "net skins · carryovers" : game.game_type === "stroke" ? "lowest total wins" : "net Stableford leaderboard"}
+            {game.game_type === "lowdown" ? (() => { const lr = lowdownResults(game as never, players as never); return `${lowdownSubtitle(lr.count, lr.pool)} · own ball, net · ${lr.mode === "stroke" ? "one leaderboard" : "team v team"}`; })()
+              : game.game_type === "scramble" ? `one score per team · ${game.scramble_mode === "match" ? "team v team" : "one leaderboard"}`
+              : game.game_type === "colosseum" ? `${isCupColosseum(game) ? "side v side" : "everyone plays everyone"} · ${colosseumMatchCountFor(game, players)} matches · net v net` : game.game_type === "match" ? "1-on-1 pairings" : game.game_type === "fourball" ? (game.team_score_mode === "aggregate" ? "2 v 2 · aggregate net (both balls)" : "2 v 2 better-net-ball") : game.game_type === "trifecta" ? "2 singles + a team match · 3 pts/foursome" : game.game_type === "alt_shot" ? "2 v 2 · one ball per side · match play" : game.game_type === "skins" ? "net skins · carryovers" : game.game_type === "stroke" ? "lowest total wins" : "net Stableford leaderboard"}
           </span>
         )}
       </div>
@@ -4355,7 +4487,7 @@ function GameRoom({
                       </div>
                     ))}
                   </div>
-                  <div style={{ color: C.sage, fontSize: 12.5, marginTop: 12, lineHeight: 1.5 }}>{lockMsg} You can finish anyway — missing scores just won't count.</div>
+                  <div style={{ color: C.sage, fontSize: 12.5, marginTop: 12, lineHeight: 1.5 }}>{lockMsg} You can finish anyway. {game ? FG.missingScoreEffect(game as never) : ""}</div>
                 </>
               )}
               <div style={{ display: "flex", gap: 10, marginTop: 16, justifyContent: "flex-end" }}>
@@ -4491,6 +4623,10 @@ function GameRoom({
               Results tab, header and pair boxes suppressed (the scorecard already names the group). */}
           {/* 212.2: a scramble's leaderboard (or matches) under the card, as the other team formats show theirs */}
           {game.game_type === "scramble" && <ScrambleView game={game} players={players} altShotScores={altShotScores} />}
+          {/* 212.137 (owner): everyone's card under the scorecard, with "v you" and the head-to-head card a tap away */}
+          {game.game_type === "colosseum" && <IndividualLeaderboard game={game} players={players} user={user} />}
+          {/* 212.141: the Lowdown's team board under the card (the whole field), as the Colosseum shows its leaderboard */}
+          {game.game_type === "lowdown" && <LowdownView game={game} players={players} user={user} />}
           {(game.game_type === "fourball" || game.game_type === "trifecta" || game.game_type === "alt_shot") && (() => {
             const keys = new Set(cardPlayers.map((p) => pkey(p)));
             const mineF = (game.foursomes || []).find((f) => f.a.some((k) => keys.has(k)) || f.b.some((k) => keys.has(k)));
@@ -4518,6 +4654,10 @@ function GameRoom({
         />
       ) : game.game_type === "scramble" && roomTab === "play" ? (
         <ScrambleView game={game} players={players} altShotScores={altShotScores} />
+      ) : game.game_type === "colosseum" && roomTab === "play" ? (
+        <ColosseumResults game={game} players={players} user={user} />
+      ) : game.game_type === "lowdown" && roomTab === "play" ? (
+        <LowdownResults game={game} players={players} user={user} />
       ) : game.game_type === "skins" && (roomTab === "play" || (roomTab === "setup" && setupTab === "matchups")) ? (
         <SkinsView game={game} players={players} user={user}
           isCreator={game.created_by === user.id} mode={roomTab} onChanged={load} />
@@ -4801,8 +4941,7 @@ function GameRoom({
                 const oppP = players.find((p) => pkey(p) === oppId);
                 if (!oppP) return undefined;
                 // Compute from MY perspective: me = A.
-                const prog = matchProgress(
-                  game.holes_meta,
+                const prog = matchProgress(resultHoles(game),
                   me.scores || [],
                   oppP.scores || [],
                   chBasis(me, game.course_par, game.holes_meta?.length),
@@ -4823,7 +4962,7 @@ function GameRoom({
                   const p = players.find((pp) => pkey(pp) === uid);
                   return { id: uid, gross: p?.scores || [], ch: p ? chBasis(p, game.course_par, game.holes_meta?.length) : null, noShow: !!p?.no_show };
                 });
-                const prog = fourballProgress(game.holes_meta, members, myIds, oppIds, game.allowance_pct ?? 100, game.team_score_mode === "aggregate" ? "aggregate" : "best_ball");
+                const prog = fourballProgress(resultHoles(game), members, myIds, oppIds, game.allowance_pct ?? 100, game.team_score_mode === "aggregate" ? "aggregate" : "best_ball");
                 return prog.map((lead) => matchLeadLabel(lead));
               }
               if (game.game_type === "trifecta" && Array.isArray(game.foursomes)) {
@@ -4840,7 +4979,7 @@ function GameRoom({
                 // Same engine call as Results (scoring-views) and the Cup tally (competition.ts). Until 183.0 a
                 // second per-hole path existed and the card fell into it, disagreeing with Results from the 14th
                 // on (Architects, Jul 5 2026 — lib/trifecta-card-scoring.test.ts). One rule now.
-                const res = computeTrifecta(game.holes_meta, members, f.a, f.b, game.allowance_pct ?? 100, game.team_score_mode === "aggregate" ? "aggregate" : "best_ball", !!(f as any).swap);
+                const res = computeTrifecta(resultHoles(game), members, f.a, f.b, game.allowance_pct ?? 100, game.team_score_mode === "aggregate" ? "aggregate" : "best_ball", !!(f as any).swap);
                 const mine = res.contests.find((c) => c.kind === "single" && (c.aIds[0] === myKey || c.bIds[0] === myKey));
                 if (!mine) return undefined;
                 const iAmA = mine.aIds[0] === myKey;

@@ -1,13 +1,14 @@
 // A scramble game's results (211.1) — teams, the leaderboard or the matches — from the game, its players and the
 // team scores. ONE implementation for the game screen, the recap and the emails. Pure.
 import type { Game, Player } from "@/lib/game-types";
+import { resultHoles } from "@/lib/golf";
 import type { AltShotScoreRow } from "@/lib/alt-shot-side-scores";
 import { canonicalAltShotGross } from "@/lib/alt-shot-side-scores";
 import { pkey, scrambleTeamHandicapFor, scrambleMethodOf } from "@/lib/game-shape";
 import { scrambleLeaderboard, scrambleMatch, scrambleCard, type LeaderboardRow, type ScrambleMatch } from "@/lib/scramble";
 import { scrambleTeamsOf, cupSideNames, type ScrambleGroup } from "@/lib/scramble-teams";
 
-export type ScrambleTeamResult = { key: string; name: string; groupId: string; side: "a" | "b"; memberNames: string[]; handicap: number; scores: (number | null)[] };
+export type ScrambleTeamResult = { key: string; name: string; short: string; groupId: string; side: "a" | "b"; memberNames: string[]; handicap: number; scores: (number | null)[] };
 export type ScrambleResults = {
   mode: "field" | "match"; gross: boolean;
   teams: ScrambleTeamResult[];
@@ -16,13 +17,13 @@ export type ScrambleResults = {
 };
 
 export function scrambleResults(game: Game, players: Player[], rows: AltShotScoreRow[]): ScrambleResults {
-  const holes = Array.isArray(game.holes_meta) ? game.holes_meta : [];
+  const holes = resultHoles(game);   // 212.143: closed once the game has ended
   const gross = scrambleMethodOf(game) === "gross";   // legacy games only — gross is no longer offered (211.9)
   const mode = game.scramble_mode === "match" ? "match" : "field";
   const groups = (Array.isArray(game.foursomes) ? game.foursomes : []) as unknown as ScrambleGroup[];
   const byKey = new Map(players.map((p) => [pkey(p), p]));
-  const teams: ScrambleTeamResult[] = scrambleTeamsOf(groups, cupSideNames(game)).map((t) => ({
-    key: `${t.groupId}:${t.side}`, name: t.name, groupId: t.groupId, side: t.side,
+  const teams: ScrambleTeamResult[] = scrambleTeamsOf(groups, cupSideNames(game), (k) => byKey.get(k)?.display_name).map((t) => ({
+    key: `${t.groupId}:${t.side}`, name: t.name, short: t.short, groupId: t.groupId, side: t.side,
     memberNames: t.members.map((k) => byKey.get(k)?.display_name ?? "?"),
     handicap: scrambleTeamHandicapFor(game, players, t.members[0]) ?? 0,
     scores: canonicalAltShotGross(rows, t.groupId, t.side, holes.length, null),
@@ -64,10 +65,11 @@ export function scrambleScoreText(toPar: number, thru: number, holes: number, gr
 
 /** 212.11: what's missing before a scramble ends — per TEAM (players' own cards are always empty in a scramble).
  *  scopeKeys: only teams with a player in this scope (empty = every team). */
-export function scrambleFinishGaps(game: Game, rows: AltShotScoreRow[], scopeKeys: Set<string>): { name: string; noScores: boolean; missScores: number[]; missPutts: number[]; missFw: number[] }[] {
+export function scrambleFinishGaps(game: Game, rows: AltShotScoreRow[], scopeKeys: Set<string>, players: Player[] = []): { name: string; noScores: boolean; missScores: number[]; missPutts: number[]; missFw: number[] }[] {
   const holes = Array.isArray(game.holes_meta) ? game.holes_meta : [];
   const gaps: { name: string; noScores: boolean; missScores: number[]; missPutts: number[]; missFw: number[] }[] = [];
-  for (const t of scrambleTeamsOf((game.foursomes || []) as unknown as ScrambleGroup[], cupSideNames(game))) {
+  const nm = new Map(players.map((p) => [pkey(p), p.display_name]));
+  for (const t of scrambleTeamsOf((game.foursomes || []) as unknown as ScrambleGroup[], cupSideNames(game), players.length ? (k) => nm.get(k) : undefined)) {
     if (scopeKeys.size && !t.members.some((k) => scopeKeys.has(k))) continue;
     const gross = canonicalAltShotGross(rows, t.groupId, t.side, holes.length, null);
     const entered = gross.filter((v) => v != null && v > 0).length;

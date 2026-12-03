@@ -36,17 +36,33 @@ def scan():
         for f in sorted((ROOT / d).rglob("*.tsx")):
             t = f.read_text(encoding="utf-8", errors="replace")
             for m in re.finditer(r"<button\b", t):
-                w = t[m.start():m.start() + 560]
-                pm = re.search(r'padding:\s*"([^"]+)"', w)
+                w = t[m.start():m.start() + 900]
+                # 212.144: read only THIS button's opening tag (a long style object is seen whole; the next
+                # element's styles are not) — the tag ends at the first "}}>" or '">' after <button
+                close = re.search(r"\}\}>|\">", w)
+                body = w[close.end():] if close else ""
+                w = w[:close.end()] if close else w[:560]
+                # 212.144: padding written as a number (padding: 4 → 4px; padding: 0), one value ("6px" → all
+                # sides), or four ("4px 8px 6px 8px" → top + bottom); a minHeight of the floor or more clears it
+                mh = re.search(r"(?<![A-Za-z])(?:minHeight|height):\s*(\d+)", w)
+                if mh and int(mh.group(1)) >= FLOOR:
+                    continue
+                # a button whose first child is a block (a card row, a tab with its icon, a toggle) takes its
+                # height from that content, not from its padding
+                if close and re.match(r"\s*(?:\{[^}]*\}\s*)?<(?:div|Toggle|Avatar)\b", body):
+                    continue
+                pm = re.search(r'padding:\s*(?:"([^"]+)"|(\d+)\b)', w)
                 fm = re.search(r"fontSize:\s*(\d+)", w)
                 if not pm:
                     continue
-                parts = pm.group(1).split()
-                if len(parts) != 2:
-                    continue
-                v, h = px(parts[0]), px(parts[1])
-                if v is None or h is None:
-                    continue
+                if pm.group(2) is not None:
+                    top = bottom = int(pm.group(2))
+                else:
+                    parts = [px(x) for x in pm.group(1).split()]
+                    if not parts or any(x is None for x in parts):
+                        continue
+                    top, bottom = parts[0], parts[2] if len(parts) >= 3 else parts[0]
+                v = (top + bottom) / 2
                 ctx = t[max(0, m.start() - 260):m.start()]
                 if 'alignItems: "stretch"' in ctx or 'alignSelf: "stretch"' in ctx:
                     continue

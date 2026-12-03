@@ -93,7 +93,8 @@ function click(container: HTMLElement, label: string, exact = false) {
   const shown = text(v.container);
   ok(!!v.container.querySelector("[data-scramble-teams]"), "the Teams step opens scramble's own Teams editor");
   ok(!shown.includes("RYDER CUP TEAMS"), "…not the two-team editor");
-  click(v.container, "4 players");
+  // 212.142: the size comes from Format (8 players → teams of 4); the Teams step only balances at it
+  click(v.container, "Make balanced teams of 4");
   ok(Array.isArray(saved) && (saved as unknown[]).length === 2, `balanced teams of 4 saves two teams of four (got ${JSON.stringify(saved)?.slice(0, 80)})`);
   v.unmount();
 }

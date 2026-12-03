@@ -1,4 +1,6 @@
 "use client";
+import { noSplit } from "@/lib/no-split";
+import { HeadToHeadCard } from "@/components/game/head-to-head-card";
 import { askConfirm } from "@/components/confirm";
 import { shortNamer } from "@/lib/short-names";
 import { sortByName } from "@/lib/names";
@@ -22,7 +24,6 @@ import {
   netBySix,
   matchStatus,
   matchStrokesFor,
-  matchProgress,
   matchLeadLabel,
   trifectaRowState,
   matchAllowance,
@@ -48,9 +49,8 @@ import {
   type BetPlayer,
   type BetSplit,
   markerOwnsMyRow,
-  mergeBackupRow,
-} from "@/lib/golf";
-import { pkey, chBasis, hasCourseHandicap, shapeOf, dotStrokes, fullStrokes, altShotSides, skinsTieOf } from "@/lib/game-shape";
+  mergeBackupRow, resultHoles } from "@/lib/golf";
+import { pkey, chBasis, hasCourseHandicap, shapeOf, dotStrokes, fullStrokes, altShotSides, skinsTieOf, strokeSets } from "@/lib/game-shape";
 import { readAltShotSideScores } from "@/lib/alt-shot-scores";
 import { canonicalAltShotGross, type AltShotScoreRow } from "@/lib/alt-shot-side-scores";
 import { decideSetupChange, type SetupAction } from "@/lib/game-setup-policy";
@@ -83,7 +83,6 @@ import type { TrifectaRowSide } from "@/lib/golf";
 import type { Game, Player } from "@/lib/game-types";
 import { singlesTeamStandings, foursomeTeamStandings, trifectaResults, membersOf, altShotInputsFor, fmtPoints } from "@/lib/game-results";
 import { teamAccent, teamColour, TEAM_COLOR_BY_NAME } from "@/lib/game-colors";
-import { HScroll } from "@/components/hscroll";
 import { addPairing as nextPairingAdd, removePairing as nextPairingRemove, addFoursome as nextFoursomeAdd, removeFoursome as nextFoursomeRemove, renameFoursome as nextFoursomeRename, assignFoursomePlayer, unassignFoursomePlayer, deriveTeeGroupsFromFoursomes } from "@/lib/game-structure";
 
 const supabase = createClient();
@@ -185,7 +184,7 @@ export function SkinsView({ game, players, user, isCreator, mode, onChanged }: {
         const p = playerOf(uid);
         return { id: uid, gross: p?.scores || [], ch: p ? chBasis(p, game.course_par, game.holes_meta?.length) : null, noShow: !!p?.no_show };
       });
-      const result = computeTeamBestBallSkins(game.holes_meta, members, f.a, f.b, game.allowance_pct ?? 100, game.team_score_mode === "aggregate" ? "aggregate" : "best_ball", skinsTieOf(game));
+      const result = computeTeamBestBallSkins(resultHoles(game), members, f.a, f.b, game.allowance_pct ?? 100, game.team_score_mode === "aggregate" ? "aggregate" : "best_ball", skinsTieOf(game));
       return { f, result };
     });
     const carrying = cards.reduce((s, c) => s + c.result.carryAtEnd, 0);
@@ -223,7 +222,7 @@ export function SkinsView({ game, players, user, isCreator, mode, onChanged }: {
               <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
                 <div style={{ color: C.cream, fontWeight: 800, fontSize: 15 }}>{f.name}{mine ? " · your match" : ""}</div>
                 <div style={{ flex: 1 }} />
-                <div style={{ color: C.cream, fontWeight: 800, fontFamily: "Georgia, serif" }}>{fmtSkins(result.skinsBySide.a || 0)}–{fmtSkins(result.skinsBySide.b || 0)}</div>
+                <div style={{ color: C.cream, fontWeight: 800, fontFamily: "Georgia, serif", whiteSpace: "nowrap" }}>{fmtSkins(result.skinsBySide.a || 0)}–{fmtSkins(result.skinsBySide.b || 0)}</div>
               </div>
               <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
                 <div style={{ flex: 1, background: C.greenLight, borderRadius: 8, padding: "8px 10px" }}>
@@ -262,7 +261,7 @@ export function SkinsView({ game, players, user, isCreator, mode, onChanged }: {
     const matchCards = game.pairings.map((pr, idx) => {
       const pa = skinPlayerOf(pr.a), pb = skinPlayerOf(pr.b);
       if (!pa || !pb) return null;
-      return { idx, pr, pa, pb, result: computeHeadToHeadSkins(game.holes_meta, pa, pb, game.allowance_pct ?? 100, skinsTieOf(game)) };
+      return { idx, pr, pa, pb, result: computeHeadToHeadSkins(resultHoles(game), pa, pb, game.allowance_pct ?? 100, skinsTieOf(game)) };
     }).filter(Boolean) as { idx: number; pr: { a: string; b: string }; pa: SkinPlayer; pb: SkinPlayer; result: ReturnType<typeof computeHeadToHeadSkins> }[];
     const totals: Record<string, number> = {};
     matchCards.forEach(({ result }) => Object.entries(result.skinsBySide).forEach(([id, n]) => { totals[id] = (totals[id] || 0) + n; }));
@@ -319,7 +318,7 @@ export function SkinsView({ game, players, user, isCreator, mode, onChanged }: {
             <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
               <div style={{ color: C.cream, fontWeight: 800, fontSize: 15 }}>{pa.name}{isTeamSkins ? ` (${teamName(playerOf(pa.id)?.team)})` : ""} <span style={{ color: C.sage, fontWeight: 500 }}>vs</span> {pb.name}{isTeamSkins ? ` (${teamName(playerOf(pb.id)?.team)})` : ""}</div>
               <div style={{ flex: 1 }} />
-              <div style={{ color: C.cream, fontWeight: 800, fontFamily: "Georgia, serif" }}>{fmtSkins(result.skinsBySide[pa.id] || 0)}–{fmtSkins(result.skinsBySide[pb.id] || 0)}</div>
+              <div style={{ color: C.cream, fontWeight: 800, fontFamily: "Georgia, serif", whiteSpace: "nowrap" }}>{fmtSkins(result.skinsBySide[pa.id] || 0)}–{fmtSkins(result.skinsBySide[pb.id] || 0)}</div>
             </div>
             <div style={{ marginTop: 10 }}>
               {result.holes.map((h) => {
@@ -368,7 +367,7 @@ export function SkinsView({ game, players, user, isCreator, mode, onChanged }: {
         {result.holes.map((h) => {
           const won = h.decided && h.winnerId;
           const tiedCarry = h.decided && !h.winnerId;
-          return <div key={h.hole} style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 4px", borderBottom: `1px solid ${C.greenLight}` }}><span style={{ width: 26, color: h.decided ? C.cream : C.sage, fontWeight: 700, fontSize: 13 }}>{h.hole}</span><span style={{ flex: 1, color: won ? C.cream : C.sage, fontSize: 13 }}>{won ? `${nameById[h.winnerId!] || "—"} · net ${h.netById[h.winnerId!]}` : tiedCarry ? (isSplit ? `Split · ${(h.splitIds || []).map((id) => nameById[id] || "—").join(", ")}` : "Tied — carries") : "Not played yet"}</span>{won ? <span style={{ background: C.greenLight, color: C.gold, fontSize: 12, padding: "3px 9px", borderRadius: 999 }}>{h.value} skin{h.value > 1 ? "s" : ""}</span> : tiedCarry ? (isSplit ? <span style={{ background: C.greenLight, color: C.sage, fontSize: 12, padding: "3px 9px", borderRadius: 999 }}>split</span> : <span style={{ background: "#5A3210", color: ORANGE, fontSize: 12, padding: "3px 9px", borderRadius: 999 }}>push →</span>) : <span style={{ color: C.faint, fontSize: 12 }}>{h.value} at stake</span>}</div>;
+          return <div key={h.hole} style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 4px", borderBottom: `1px solid ${C.greenLight}` }}><span style={{ width: 26, color: h.decided ? C.cream : C.sage, fontWeight: 700, fontSize: 13 }}>{h.hole}</span><span style={{ flex: 1, color: won ? C.cream : C.sage, fontSize: 13 }}>{won ? `${nameById[h.winnerId!] || "—"} · net ${h.netById[h.winnerId!]}` : tiedCarry ? (isSplit ? noSplit(`Split · ${(h.splitIds || []).map((id) => nameById[id] || "—").join(", ")}`) : "Tied — carries") : "Not played yet"}</span>{won ? <span style={{ background: C.greenLight, color: C.gold, fontSize: 12, padding: "3px 9px", borderRadius: 999 }}>{h.value} skin{h.value > 1 ? "s" : ""}</span> : tiedCarry ? (isSplit ? <span style={{ background: C.greenLight, color: C.sage, fontSize: 12, padding: "3px 9px", borderRadius: 999 }}>split</span> : <span style={{ background: "#5A3210", color: ORANGE, fontSize: 12, padding: "3px 9px", borderRadius: 999 }}>push →</span>) : <span style={{ color: C.faint, fontSize: 12 }}>{h.value} at stake</span>}</div>;
         })}
       </div>
     </div>
@@ -579,31 +578,11 @@ export function MatchView({
   // 207.2: one implementation (lib/game-results), shared with the completion recap.
   const teamStandings = isTeam ? singlesTeamStandings(game, players) : null;
 
-  const fmtPts = fmtPoints;
 
   return (
     <div style={{ marginTop: 18 }}>
-      {mode === "play" && isTeam && teamStandings && (
-        <div style={{ background: C.green, borderRadius: 14, padding: 16, marginBottom: 16 }}>
-          <div style={{ color: C.cream, fontSize: 11, letterSpacing: 2, fontWeight: 800, opacity: 0.8 }}>TEAM MATCH · RUNNING SCORE</div>
-          <div style={{ display: "flex", alignItems: "center", marginTop: 10 }}>
-            <div style={{ flex: 1, textAlign: "center" }}>
-              <div style={{ color: teamColour(teams![0], 0), fontFamily: "Georgia, serif", fontSize: 16, fontWeight: 700 }}>{teams![0].name}</div>
-              <div style={{ color: teamStandings.decidedPts.A >= teamStandings.decidedPts.B ? "#FFE08A" : C.cream, fontSize: 40, fontWeight: 800, fontFamily: "Georgia, serif", lineHeight: 1 }}>{fmtPts(teamStandings.decidedPts.A)}</div>
-            </div>
-            <div style={{ color: C.cream, fontSize: 18, opacity: 0.7, padding: "0 8px" }}>–</div>
-            <div style={{ flex: 1, textAlign: "center" }}>
-              <div style={{ color: teamColour(teams![1], 1), fontFamily: "Georgia, serif", fontSize: 16, fontWeight: 700 }}>{teams![1].name}</div>
-              <div style={{ color: teamStandings.decidedPts.B >= teamStandings.decidedPts.A ? "#FFE08A" : C.cream, fontSize: 40, fontWeight: 800, fontFamily: "Georgia, serif", lineHeight: 1 }}>{fmtPts(teamStandings.decidedPts.B)}</div>
-            </div>
-          </div>
-          <div style={{ color: C.cream, opacity: 0.7, fontSize: 11, textAlign: "center", marginTop: 8 }}>
-            {teamStandings.out > 0 && <span data-points-outlook>If every match ended now: <b style={{ color: C.cream, fontFamily: "Georgia, serif", fontSize: 15 }}>{teams?.[0]?.name ?? "A"} {fmtPts(teamStandings.pts.A)} · {teams?.[1]?.name ?? "B"} {fmtPts(teamStandings.pts.B)}</b></span>}
-          </div>
-          {teams && teamStandings && (
-            <TeamClinchLine aPts={teamStandings.decidedPts.A} bPts={teamStandings.decidedPts.B} unclaimed={teamStandings.out} aName={teams[0].name} bName={teams[1].name} metric="matches" />
-          )}
-        </div>
+      {mode === "play" && isTeam && teamStandings && teams && (
+        <TeamRunningScore label="TEAM MATCH · RUNNING SCORE" teams={[teams[0], teams[1]]} decided={{ A: teamStandings.decidedPts.A ?? 0, B: teamStandings.decidedPts.B ?? 0 }} projected={{ A: teamStandings.pts.A ?? 0, B: teamStandings.pts.B ?? 0 }} out={teamStandings.out} />
       )}
 
       {/* Team assignments now live in Organizer · Manage Game so each player is configured once. */}
@@ -729,8 +708,7 @@ export function MatchView({
         const pa = reverseTeamDisplay ? rawB : rawA;
         const pb = reverseTeamDisplay ? rawA : rawB;
 
-        const st = matchStatus(
-          game.holes_meta,
+        const st = matchStatus(resultHoles(game),
           pa.scores || [],
           pb.scores || [],
           chBasis(pa, game.course_par, game.holes_meta?.length),
@@ -745,24 +723,7 @@ export function MatchView({
           : st.lead === 0
             ? "All square"
             : `${leader} ${Math.abs(st.lead)} UP`;
-        const progressionLeads = matchProgress(
-          game.holes_meta,
-          pa.scores || [],
-          pb.scores || [],
-          chBasis(pa, game.course_par, game.holes_meta?.length),
-          chBasis(pb, game.course_par, game.holes_meta?.length),
-          game.allowance_pct ?? 100,
-        );
-        const progressionRows = game.holes_meta.map((hole, h) => {
-          const lead = progressionLeads[h];
-          const ga = pa.scores?.[h] ?? null;
-          const gb = pb.scores?.[h] ?? null;
-          if (lead == null || ga == null || gb == null || ga <= 0 || gb <= 0) return null;
-          const allocHoles = game.holes_meta.map((x) => ({ hole_number: x.n, stroke_index: x.si }));
-          const aNet = ga - matchStrokesFor(allow.a, hole.si, allocHoles);
-          const bNet = gb - matchStrokesFor(allow.b, hole.si, allocHoles);
-          return { hole: hole.n, aNet, bNet, lead };
-        }).filter((row): row is { hole: number; aNet: number; bNet: number; lead: number } => row != null);
+        // (the per-hole net rows this view built itself were retired in 212.137 — the head-to-head card below draws them)
         const myKey = players.find((p) => p.user_id === user.id)?.user_id ?? user.id;
         const iAmIn = pr.a === myKey || pr.b === myKey;
         const toggleProgress = () => setOpenProgress((v) => v === idx ? null : idx);
@@ -830,35 +791,18 @@ export function MatchView({
 
               {openProgress === idx && (
                 <div style={{ background: C.greenLight, padding: "8px 12px", borderLeft: `1px solid ${iAmIn ? C.gold : C.borderGreen}`, borderRight: `1px solid ${iAmIn ? C.gold : C.borderGreen}`, borderBottom: `1px solid ${iAmIn ? C.gold : C.borderGreen}` }}>
-                  <div style={{ color: C.sage, fontSize: 11, fontWeight: 800, letterSpacing: 1, marginBottom: 7 }}>MATCH PROGRESSION</div>
-                  {progressionRows.length === 0 ? (
-                    <div style={{ color: C.sage, fontSize: 12 }}>No holes scored yet.</div>
-                  ) : (
-                    <HScroll>
-                      <div style={{ minWidth: 330 }}>
-                        <div style={{ display: "grid", gridTemplateColumns: "42px minmax(82px, 1fr) minmax(82px, 1fr) 76px", gap: 8, color: C.sage, fontSize: 11, fontWeight: 800, letterSpacing: 0.5, padding: "4px 10px" }}>
-                          <span>HOLE</span>
-                          <span>{shortOf(pa)} NET</span>
-                          <span>{shortOf(pb)} NET</span>
-                          <span style={{ textAlign: "right" }}>MATCH</span>
-                        </div>
-                        {progressionRows.map((row) => {
-                          const aWon = row.aNet < row.bNet;
-                          const bWon = row.bNet < row.aNet;
-                          const label = matchLeadLabel(row.lead);
-                          return (
-                            <div key={row.hole} style={{ display: "grid", gridTemplateColumns: "42px minmax(82px, 1fr) minmax(82px, 1fr) 76px", gap: 8, alignItems: "center", padding: "8px 12px", borderTop: `1px solid ${C.borderGreen}`, color: C.cream, fontSize: 12 }}>
-                              <span style={{ color: C.sage }}>{row.hole}</span>
-                              <span style={{ fontWeight: aWon ? 800 : 500, color: aWon ? C.gold : C.cream }}>{row.aNet}</span>
-                              <span style={{ fontWeight: bWon ? 800 : 500, color: bWon ? C.gold : C.cream }}>{row.bNet}</span>
-                              <span style={{ textAlign: "right", fontWeight: 800, color: label === "AS" ? C.cream : row.lead > 0 ? C.gold : C.sage }}>{label}</span>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </HScroll>
-                  )}
-                  <div style={{ color: C.sage, fontSize: 11, marginTop: 6 }}>Net scores drive the running match position. Bold gold marks the lower net on each hole.</div>
+                  {/* 212.137 (owner): the head-to-head card — both players' gross and net, who won each hole, the running
+                      state, what is needed from here, the strokes to come and the swing. The viewer is on the left when in it. */}
+                  {(() => {
+                    const viewerIsB = pkey(pb) === myKey;   // pa/pb may already be swapped for team display — test the players, not the stored pairing
+                    const [L, R, aL, aR] = viewerIsB ? [pb, pa, allow.b, allow.a] : [pa, pb, allow.a, allow.b];
+                    // each side's strokes from strokeSets' opponent set — the one source for every dot (185.0), the same
+                    // numbers matchStatus scores with (pairStrokes → matchStrokesFor off the difference)
+                    const sideOf = (p: typeof pa) => ({ name: p.display_name, gross: game.holes_meta.map((_, h) => p.scores?.[h] ?? null), strokes: game.holes_meta.map((x) => strokeSets(game, p, x.si, players).find((set) => set.key === "opponent")?.strokes ?? 0) });
+                    const give = Math.round(aL) - Math.round(aR);
+                    const stakes = `${give > 0 ? `${iAmIn ? "You get" : `${L.display_name} gets`} ${give}` : give < 0 ? `${R.display_name} gets ${-give}` : "Level"} · strokes off the difference`;
+                    return <HeadToHeadCard holes={resultHoles(game)} a={sideOf(L)} b={sideOf(R)} basis="opponent" aIsViewer={iAmIn} stakes={stakes} host="greenLight" />;
+                  })()}
                 </div>
               )}
 
@@ -953,6 +897,39 @@ export function SweepAchievedBanner({ name, potNote }: { name: string; potNote?:
       {potNote ? (
         <div style={{ display: "inline-block", marginTop: 9, background: "#1a1206", color: C.gold, fontWeight: 800, fontSize: 13, padding: "5px 12px", borderRadius: 999 }}>{potNote}</div>
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * The running team score every BNN two-team format shows (212.137: extracted from the team singles view so the team
+ * Colosseum draws the SAME block — owner: "the original color and format we show for all other BNN team scores"):
+ * team names in their colours, decided points large in Georgia (the leader's in gold), "If every match ended now" while
+ * matches are out, then the matches still out and the clinch line.
+ */
+export function TeamRunningScore({ label, teams, decided, projected, out }: {
+  label: string; teams: [{ key: string; name: string; color?: string | null }, { key: string; name: string; color?: string | null }];
+  decided: { A: number; B: number }; projected: { A: number; B: number }; out: number;
+}) {
+  const f = fmtPoints;
+  return (
+    <div data-team-running-score style={{ background: C.green, borderRadius: 14, padding: 16, marginBottom: 16 }}>
+      <div style={{ color: C.cream, fontSize: 11, letterSpacing: 2, fontWeight: 800, opacity: 0.8 }}>{label}</div>
+      <div style={{ display: "flex", alignItems: "center", marginTop: 10 }}>
+        <div style={{ flex: 1, textAlign: "center" }}>
+          <div style={{ color: teamColour(teams[0], 0), fontFamily: "Georgia, serif", fontSize: 16, fontWeight: 700 }}>{teams[0].name}</div>
+          <div style={{ color: decided.A >= decided.B ? "#FFE08A" : C.cream, fontSize: 40, fontWeight: 800, fontFamily: "Georgia, serif", lineHeight: 1 }}>{f(decided.A)}</div>
+        </div>
+        <div style={{ color: C.cream, fontSize: 18, opacity: 0.7, padding: "0 8px" }}>–</div>
+        <div style={{ flex: 1, textAlign: "center" }}>
+          <div style={{ color: teamColour(teams[1], 1), fontFamily: "Georgia, serif", fontSize: 16, fontWeight: 700 }}>{teams[1].name}</div>
+          <div style={{ color: decided.B >= decided.A ? "#FFE08A" : C.cream, fontSize: 40, fontWeight: 800, fontFamily: "Georgia, serif", lineHeight: 1 }}>{f(decided.B)}</div>
+        </div>
+      </div>
+      <div style={{ color: C.cream, opacity: 0.7, fontSize: 11, textAlign: "center", marginTop: 8 }}>
+        {out > 0 && <span data-points-outlook>If every match ended now: <b style={{ color: C.cream, fontFamily: "Georgia, serif", fontSize: 15 }}>{teams[0].name} {f(projected.A)} · {teams[1].name} {f(projected.B)}</b></span>}
+      </div>
+      <TeamClinchLine aPts={decided.A} bPts={decided.B} unclaimed={out} aName={teams[0].name} bName={teams[1].name} metric="matches" />
     </div>
   );
 }
@@ -1187,7 +1164,7 @@ export function FourballView({
       if (!f.a.length || !f.b.length) return;
       const ta = playerOf(f.a[0])?.team, tb = playerOf(f.b[0])?.team;
       if (!ta || !tb || ta === tb) return;
-      const r = computeTrifecta(game.holes_meta, members4(f), f.a, f.b, game.allowance_pct ?? 100, teamScoreMode, !!f.swap);
+      const r = computeTrifecta(resultHoles(game), members4(f), f.a, f.b, game.allowance_pct ?? 100, teamScoreMode, !!f.swap);
       r.contests.forEach((c) => {
         const aLive = c.aIds.some((id) => !playerOf(id)?.no_show);
         const bLive = c.bIds.some((id) => !playerOf(id)?.no_show);
@@ -1357,13 +1334,13 @@ export function FourballView({
         const alt = full ? altShotInputs(f) : null;
         const st = full
           ? (isAltShot
-            ? (alt ? altShotStatus(game.holes_meta, alt.a as never, alt.b as never) : null)
-            : fourballStatus(game.holes_meta, ms, f.a, f.b, game.allowance_pct ?? 100, game.team_score_mode === "aggregate" ? "aggregate" : "best_ball"))
+            ? (alt ? altShotStatus(resultHoles(game), alt.a as never, alt.b as never) : null)
+            : fourballStatus(resultHoles(game), ms, f.a, f.b, game.allowance_pct ?? 100, game.team_score_mode === "aggregate" ? "aggregate" : "best_ball"))
           : null;
         const myKey = players.find((p) => p.user_id === user.id)?.user_id ?? user.id;
         const mine = f.a.includes(myKey) || f.b.includes(myKey);
         const matchDecided = !!st && st.thru > 0 && (st.thru === game.holes_meta.length || Math.abs(st.lead) > game.holes_meta.length - st.thru);
-        const tri = isTrifecta && full ? computeTrifecta(game.holes_meta, ms, f.a, f.b, game.allowance_pct ?? 100, teamScoreMode, !!f.swap) : null;
+        const tri = isTrifecta && full ? computeTrifecta(resultHoles(game), ms, f.a, f.b, game.allowance_pct ?? 100, teamScoreMode, !!f.swap) : null;
         // Show the LIVE provisional match tally (who currently leads each contest) rather than
         // 0–0 until matches settle.
         const triTally = tri
@@ -1374,7 +1351,7 @@ export function FourballView({
             <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
               <div style={{ color: C.cream, fontWeight: 800, fontSize: 15 }}>{embedded ? "Match status" : `${f.name}${mine ? " · your match" : ""}`}</div>
               <div style={{ flex: 1 }} />
-              <div style={{ color: C.cream, fontWeight: 800, fontSize: 14, fontFamily: "Georgia, serif" }}>{isTrifecta ? (tri ? `${fmtPts(triTally ? triTally.a : tri.aPts)}–${fmtPts(triTally ? triTally.b : tri.bPts)}` : "—") : !st || st.thru === 0 ? "Not started" : matchDecided ? "Final" : "Live"}</div>
+              <div style={{ color: C.cream, fontWeight: 800, fontSize: 14, fontFamily: "Georgia, serif", whiteSpace: "nowrap" }}>{isTrifecta ? (tri ? `${fmtPts(triTally ? triTally.a : tri.aPts)}–${fmtPts(triTally ? triTally.b : tri.bPts)}` : "—") : !st || st.thru === 0 ? "Not started" : matchDecided ? "Final" : "Live"}</div>
             </div>
             {!embedded && <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
               <div style={{ flex: 1, background: C.greenLight, borderRadius: 8, padding: "8px 10px" }}>
@@ -1421,8 +1398,8 @@ export function FourballView({
               const key = `${f.id}-${isAltShot ? "as" : "fb"}`;
               const isOpen = openKey === key;
               const detail = isAltShot && alt
-                ? altShotHoleDetail(game.holes_meta, alt.a as never, alt.b as never)
-                : fourballHoleDetail(game.holes_meta, ms, f.a, f.b, game.allowance_pct ?? 100);
+                ? altShotHoleDetail(resultHoles(game), alt.a as never, alt.b as never)
+                : fourballHoleDetail(resultHoles(game), ms, f.a, f.b, game.allowance_pct ?? 100);
               return (
                 <div style={{ marginTop: 6 }}>
                   <TrifectaContestRow

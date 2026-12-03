@@ -3,7 +3,7 @@ p = Path('components/game/setup/game-setup-workspace.tsx').read_text()
 required = [
     'DESTRUCTIVE ACTIONS',
     'These actions cannot be undone.',
-    'const structureSummary = isScramble',   # 211.7: scramble's own summary first, then the team formats
+    'const structureSummary = isLowdown',   # 211.7: scramble's own summary first (212.141: the Lowdown's before it), then the team formats
     ': usesTeams\n    ? `${cWithTeam}/${total} team assignments',
     'usesMatchups',
     '${cPlaced}/${total} matched',

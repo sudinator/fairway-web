@@ -5,7 +5,8 @@
 //   * Trifecta: the golfer's single, from computeTrifecta; counted only when settled.
 //   * "Played with": everyone else (with an account) in a game the golfer played.
 // Callers pass only ENDED games whose round the golfer kept (cancelled games never reach here).
-import { matchStatus, computeTrifecta } from "./golf";
+import { matchStatus, computeTrifecta, resultHoles } from "./golf";
+import { colosseumMatches } from "./colosseum";
 import { chBasis } from "./game-shape";
 
 export type SeasonGame = {
@@ -41,16 +42,23 @@ export function seasonMatches(games: SeasonGame[], me: string): { matches: Seaso
       for (const pr of g.pairings || []) {
         if (pr.a !== me && pr.b !== me) continue;
         const a = pOf(pr.a), b = pOf(pr.b); if (!a || !b) continue;
-        const st = matchStatus(g.holes_meta, a.scores || [], b.scores || [], ch(a), ch(b), g.allowance_pct ?? 100);
+        const st = matchStatus(resultHoles(g as never) as never, a.scores || [], b.scores || [], ch(a), ch(b), g.allowance_pct ?? 100);
         if (!st.result) continue;
         matches.push({ opponentId: identity(pr.a === me ? b : a), opponent: (pr.a === me ? b : a).display_name, result: outcome(pr.a === me ? st.lead : -st.lead), played_at: g.played_at });
+      }
+    }
+    if (g.game_type === "colosseum") {   // 212.136: every decided match I was in
+      for (const m of colosseumMatches(g as never, players as never)) {
+        if ((m.a !== me && m.b !== me) || !m.status.decided) continue;
+        const opp = pOf(m.a === me ? m.b : m.a); if (!opp) continue;
+        matches.push({ opponentId: identity(opp), opponent: opp.display_name, result: outcome(m.a === me ? m.status.lead : -m.status.lead), played_at: g.played_at });
       }
     }
     if (g.game_type === "trifecta") {
       for (const f of g.foursomes || []) {
         if (!f.a.includes(me) && !f.b.includes(me)) continue;
         const ms = [...f.a, ...f.b].map((uid) => pOf(uid)).filter((p): p is NonNullable<typeof p> => !!p).map((p) => ({ id: key(p), ch: ch(p), gross: p.scores || [] }));
-        const r = computeTrifecta(g.holes_meta, ms, f.a, f.b, g.allowance_pct ?? 100, g.team_score_mode === "aggregate" ? "aggregate" : "best_ball", !!f.swap);
+        const r = computeTrifecta(resultHoles(g as never) as never, ms, f.a, f.b, g.allowance_pct ?? 100, g.team_score_mode === "aggregate" ? "aggregate" : "best_ball", !!f.swap);
         const iAmA = f.a.includes(me);
         for (const c of r.contests) {
           if (c.kind !== "single" || !c.settled || (!c.aIds.includes(me) && !c.bIds.includes(me))) continue;

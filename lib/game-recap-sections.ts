@@ -4,7 +4,7 @@ import { scoreDescription } from "./recorded-stats";
 // results library. Ordering rules agreed with the owner: team formats group results by winning team
 // (the day's winner first), then largest margin; formats without teams by largest margin; halves and
 // splits last; equal margins keep tee order.
-import { matchStatus, fourballStatus, altShotStatus, computeTrifecta, computeSkins, computeHeadToHeadSkins, computeTeamBestBallSkins, type SkinPlayer } from "@/lib/golf";
+import { matchStatus, fourballStatus, altShotStatus, computeTrifecta, computeSkins, computeHeadToHeadSkins, computeTeamBestBallSkins, type SkinPlayer, resultHoles } from "@/lib/golf";
 import { fmtSkins } from "@/lib/skins-format";
 import { pkey, chBasis, shapeOf, skinsTieOf } from "@/lib/game-shape";
 import * as PS from "@/lib/player-scoring";
@@ -14,6 +14,8 @@ import type { AltShotScoreRow } from "@/lib/alt-shot-side-scores";
 import type { Game, Player } from "@/lib/game-types";
 import { isFullCard } from "@/lib/round-rules";
 import { scrambleResults } from "@/lib/scramble-game";
+import { colosseumStandings } from "@/lib/colosseum";
+import { lowdownResults, lowdownSubtitle, lowdownScoreText, lowdownCredits, lowdownCreditLine } from "@/lib/lowdown";
 import { indivSegScheme, segRanges, segValues, segLeadersFor } from "@/lib/segments";
 
 export type MatchRow = { winners: string[]; losers: string[]; result: string; team: string | null; halved: boolean; lead: number; thru: number };
@@ -31,6 +33,22 @@ export type RecapSections = {
   individualStats: boolean;      // false for alternate shot (one ball per pair) and scramble (one per team)
   /** 211.1: a scramble's final leaderboard, or its matches. */
   scramble?: { mode: "field" | "match"; gross: boolean; rows: { pos: string; name: string; members: string; gross: number; handicap: number; net: number; toPar: number; thru: number; holes?: number }[]; matches: { name: string; line: string; a: string; b: string }[] };
+  /** 212.136: the Colosseum's final table (every player) — pos, name, record, points, holes up. */
+  colosseum?: { rows: { pos: string; name: string; won: number; lost: number; halved: number; points: number; holes: number }[]; matches: number };
+  /** 212.141: the Lowdown — the team leaderboard (stroke play), the round-robin table, or its matches; "Best 2 of 3". */
+  lowdown?: {
+    mode: "stroke" | "match"; best: string;
+    board: { pos: string; name: string; members: string; score: string }[];
+    table: { pos: string; name: string; members: string; won: number; lost: number; halved: number; points: number; holes: number }[];
+    matches: { name: string; line: string; a: string; b: string }[];
+    /** 212.142: who counted — each team's members with their credit line and share, ★ for the one who carried it, and
+     *  every hole (each member's net, counted / out, the team's counted nets to par) for "Show every hole". */
+    credits: {
+      team: string; teamShort: string; toPar: number | null;
+      members: { name: string; line: string; share: number; star: boolean }[];
+      holes: { n: number; par: number; cells: { net: number | null; counted: boolean; out: boolean }[]; toPar: number | null }[];
+    }[];
+  };
   tiles: Tile[];
   /** 212.71: the game's segments (sixes / nines) — each segment's winner(s) and value — when the game had a scheme. */
   segments?: { label: string; short: string; who: string[]; val: number; unit: "pts" | "net" }[];
@@ -100,10 +118,10 @@ export function buildRecapSections(game: Game, players: Player[], altShotScores:
     const rows: MatchRow[] = [];
     (game.pairings || []).forEach((pr) => {
       const pa = playerOf(pr.a), pb = playerOf(pr.b); if (!pa || !pb) return;
-      const st = matchStatus(game.holes_meta, pa.scores || [], pb.scores || [], ch(pa), ch(pb), game.allowance_pct ?? 100);
+      const st = matchStatus(resultHoles(game), pa.scores || [], pb.scores || [], ch(pa), ch(pb), game.allowance_pct ?? 100);
       if (!st.result) return;
       rows.push(toRow([pa.display_name], [pb.display_name], shape.usesTeams ? pa.team ?? null : null, st.lead, st.thru, st.result));
-      consider(comeback(game, (k) => matchStatus(game.holes_meta, (pa.scores || []).map((x, i) => (i < k ? x : null)), (pb.scores || []).map((x, i) => (i < k ? x : null)), ch(pa), ch(pb), game.allowance_pct ?? 100).lead, st.lead, [pa.display_name], [pb.display_name]));
+      consider(comeback(game, (k) => matchStatus(resultHoles(game), (pa.scores || []).map((x, i) => (i < k ? x : null)), (pb.scores || []).map((x, i) => (i < k ? x : null)), ch(pa), ch(pb), game.allowance_pct ?? 100).lead, st.lead, [pa.display_name], [pb.display_name]));
     });
     const to18 = rows.filter((r) => r.thru === holes).length, halves = rows.filter((r) => r.halved).length;
     out.matches = { title: shape.usesTeams ? "THE SINGLES" : "THE RESULTS", rows: shape.usesTeams ? orderTeamRows(rows, dayWinner) : orderByMargin(rows) };
@@ -116,6 +134,58 @@ export function buildRecapSections(game: Game, players: Player[], altShotScores:
       if (lose.length === 1) tiles.push({ label: `${teamName(other(teamResult.winner))}'s only win`, who: lose[0].winners.join(" & "), what: `${lose[0].result} over ${lose[0].losers.join(" & ")}` });
     }
   }
+  // ---- Lowdown (212.141): the team leaderboard, the round robin, or the matches — own ball, so player stats stay ----
+  if (game.game_type === "lowdown") {
+    const r = lowdownResults(game as never, players as never);
+    const nh = game.holes_meta?.length ?? 18;
+    const nameOfP = (k: string) => players.find((p) => pkey(p) === k)?.display_name ?? "?";
+    const members = (keys: string[]) => keys.map(nameOfP).join(" · ");
+    const best = lowdownSubtitle(r.count, r.pool);
+    const memOf = (k: string) => r.cards.find((c) => c.key === k)?.members ?? [];
+    out.lowdown = {
+      mode: r.mode, best,
+      board: r.board.map((x) => ({ pos: x.pos, name: x.name, members: members(x.members), score: x.thru ? lowdownScoreText(x, nh) : "—" })),
+      table: r.standings.map((x) => ({ pos: x.pos, name: x.name, members: members(x.members), won: x.won, lost: x.lost, halved: x.halved, points: x.points, holes: x.holes })),
+      matches: r.standings.length ? [] : r.matches.map((m) => {
+        const st = m.status, lead = st.lead;
+        const line = st.thru === 0 ? "Not started" : st.decided ? (lead === 0 ? "Halved" : `${lead > 0 ? m.aName : m.bName} won ${st.result}`) : lead === 0 ? `All square thru ${st.thru}` : `${lead > 0 ? m.aName : m.bName} ${Math.abs(lead)} UP thru ${st.thru}`;
+        return { name: m.name ?? `${m.aName} v ${m.bName}`, line, a: `${m.aName}: ${members(memOf(m.a))}`, b: `${m.bName}: ${members(memOf(m.b))}` };
+      }),
+      // 212.142 (cold review): only where scores were chosen — when every score counts there is nothing to credit (and
+      // everyone would share the ★); a member who played no complete hole (a no-show) is left out
+      credits: r.cards.filter((c) => c.thru > 0).flatMap((c) => {
+        const cr = lowdownCredits(c, game.holes_meta ?? []).filter((x) => x.played > 0);
+        if (!cr.length || cr.every((x) => x.counted === x.played)) return [];
+        const allStar = cr.every((x) => x.star);
+        return [{
+          team: c.matchName && r.cup ? `${c.name} · ${c.matchName}` : c.name, toPar: c.thru ? c.toPar : null,
+          teamShort: c.matchName && r.cup ? `${c.short} · ${c.matchName}` : c.members.length >= 3 ? c.short : c.name,
+          members: cr.map((x) => ({ name: nameOfP(x.key), line: lowdownCreditLine(x, nh, r.rotation), share: x.played ? x.counted / x.played : 0, star: x.star && !allStar })),
+          holes: (game.holes_meta ?? []).map((h, i) => {
+            const hole = c.holes[i];
+            return { n: h.n, par: h.par, toPar: hole?.complete && hole.net != null ? hole.net - hole.par : null,
+              cells: cr.map((x) => x.key).map((k) => ({ net: hole?.nets[k] ?? null, counted: !!hole?.complete && hole.counted.includes(k), out: !!hole?.sitting.includes(k) })) };
+          }),
+        }];
+      }),
+    };
+    out.sub = `${r.cards.length} teams · ${best} · ${r.mode === "stroke" ? "net, one leaderboard" : "team v team"}${r.rotation ? " · sit-outs rotated" : ""}`;
+  }
+  // ---- Colosseum (212.136): the table, and the biggest win among the decided matches ----
+  if (game.game_type === "colosseum") {
+    const st = colosseumStandings(game, players);
+    const tiedAt = (r: { rank: number }) => st.rows.filter((x) => x.rank === r.rank).length > 1;
+    out.colosseum = { rows: st.rows.map((r) => ({ pos: `${tiedAt(r) ? "T" : ""}${r.rank}`, name: r.name, won: r.won, lost: r.lost, halved: r.halved, points: r.points, holes: r.holes })), matches: st.matchCount };
+    const decided = st.matches.filter((m) => m.status.decided && m.status.lead !== 0);
+    const nameOf = (k: string) => st.rows.find((r) => r.key === k)?.name || "?";
+    const rows: MatchRow[] = decided.map((m) => toRow([nameOf(m.a)], [nameOf(m.b)], null, m.status.lead, m.status.thru, m.status.result));
+    const big = orderByMargin(rows)[0];
+    if (big) { const ties = rows.filter((r) => Math.abs(r.lead) === Math.abs(big.lead) && r.thru === big.thru); tiles.push({ label: ties.length > 1 ? "Biggest wins" : "Biggest win", who: ties.map((r) => r.winners.join(" & ")).join(" · "), what: big.result + (ties.length > 1 ? " each" : "") }); }
+    const unbeaten = st.rows.filter((r) => r.played > 0 && r.lost === 0 && r.played === st.rows.length - 1);
+    if (unbeaten.length) tiles.push({ label: unbeaten.length > 1 ? "Unbeaten" : "Unbeaten", who: unbeaten.map((r) => r.name).join(" · "), what: unbeaten.map((r) => `${r.won}-0-${r.halved}`).join(" · ") });
+    const dec = st.matches.filter((m) => m.status.decided).length;
+    out.sub = `${st.rows.length} players · ${dec} of ${st.matchCount} matches decided`;
+  }
   // ---- Four-ball / alternate shot (with or without teams) ----
   if (game.game_type === "fourball" || game.game_type === "alt_shot") {
     const isAlt = game.game_type === "alt_shot";
@@ -127,7 +197,7 @@ export function buildRecapSections(game: Game, players: Player[], altShotScores:
       const aN = f.a.map(nm), bN = f.b.map(nm);
       if (isAlt) {
         const alt = altShotInputsFor(game, players, altShotScores, f); if (!alt) return;
-        const st = altShotStatus(game.holes_meta, alt.a as never, alt.b as never);
+        const st = altShotStatus(resultHoles(game), alt.a as never, alt.b as never);
         if (!st.thru) return;
         const res = (st as any).result || (Math.abs(st.lead) > holes - st.thru ? `${Math.abs(st.lead)} & ${holes - st.thru}` : `${Math.abs(st.lead)} UP`);
         rows.push(toRow(aN, bN, teamA, st.lead, st.thru, res));
@@ -137,12 +207,12 @@ export function buildRecapSections(game: Game, players: Player[], altShotScores:
         if (bg != null) pairScores.push({ names: bN, gross: bg, net: bg - Math.round(alt.b.chs[0] as number) });
       } else {
         const mode = game.team_score_mode === "aggregate" ? "aggregate" : "best_ball";
-        const st = fourballStatus(game.holes_meta, membersOf(game, players, f), f.a, f.b, game.allowance_pct ?? 100, mode);
+        const st = fourballStatus(resultHoles(game), membersOf(game, players, f), f.a, f.b, game.allowance_pct ?? 100, mode);
         const decided = st.thru === holes || Math.abs(st.lead) > holes - st.thru;
         if (!decided) return;
         const res = st.thru < holes ? `${Math.abs(st.lead)} & ${holes - st.thru}` : st.lead === 0 ? "AS" : `${Math.abs(st.lead)} UP`;
         rows.push(toRow(aN, bN, teamA, st.lead, st.thru, res));
-        consider(comeback(game, (k) => fourballStatus(game.holes_meta, membersOf(game, truncate(players, k), f), f.a, f.b, game.allowance_pct ?? 100, mode).lead, st.lead, aN, bN));
+        consider(comeback(game, (k) => fourballStatus(resultHoles(game), membersOf(game, truncate(players, k), f), f.a, f.b, game.allowance_pct ?? 100, mode).lead, st.lead, aN, bN));
       }
     });
     const label = isAlt ? "alternate-shot" : "four-ball";
@@ -168,14 +238,14 @@ export function buildRecapSections(game: Game, players: Player[], altShotScores:
       if (!f.a?.length || !f.b?.length) return;
       const mode = game.team_score_mode === "aggregate" ? "aggregate" : "best_ball";
       const teamA = playerOf(f.a[0])?.team ?? null;
-      const r = computeTrifecta(game.holes_meta, membersOf(game, players, f), f.a, f.b, game.allowance_pct ?? 100, mode, !!f.swap);
+      const r = computeTrifecta(resultHoles(game), membersOf(game, players, f), f.a, f.b, game.allowance_pct ?? 100, mode, !!f.swap);
       (r.contests as any[]).forEach((c, ci) => {
         if (!c.settled) return;
         const aN = c.aIds.map(nm), bN = c.bIds.map(nm);
         rows.push(toRow(aN, bN, teamA, c.lead, c.thru, c.result || (c.lead === 0 ? "AS" : `${Math.abs(c.lead)} UP`)));
         if (c.kind !== "single") return;
         singles++; if (c.thru === holes) to18++;
-        consider(comeback(game, (k) => (computeTrifecta(game.holes_meta, membersOf(game, truncate(players, k), f), f.a, f.b, game.allowance_pct ?? 100, mode, !!f.swap).contests as any[])[ci].lead, c.lead, aN, bN));
+        consider(comeback(game, (k) => (computeTrifecta(resultHoles(game), membersOf(game, truncate(players, k), f), f.a, f.b, game.allowance_pct ?? 100, mode, !!f.swap).contests as any[])[ci].lead, c.lead, aN, bN));
       });
     });
     if (rows.length) out.matches = { title: "THE MATCHES · 2 SINGLES + A FOUR-BALL PER FOURSOME", rows: orderTeamRows(rows, dayWinner) };
@@ -188,13 +258,13 @@ export function buildRecapSections(game: Game, players: Player[], altShotScores:
       const rows: SkinMatchRow[] = [];
       if (shape.skinsStyle === "team_2v2") (game.foursomes || []).forEach((f: any) => {
         if (!f.a?.length || !f.b?.length) return;
-        const r = computeTeamBestBallSkins(game.holes_meta, membersOf(game, players, f), f.a, f.b, game.allowance_pct ?? 100, game.team_score_mode === "aggregate" ? "aggregate" : "best_ball", skinsTieOf(game));
+        const r = computeTeamBestBallSkins(resultHoles(game), membersOf(game, players, f), f.a, f.b, game.allowance_pct ?? 100, game.team_score_mode === "aggregate" ? "aggregate" : "best_ball", skinsTieOf(game));
         const ta = playerOf(f.a[0])?.team ?? "A"; const a = r.skinsBySide.a || 0, b = r.skinsBySide.b || 0;
         rows.push({ a: f.a.map(nm), b: f.b.map(nm), aSkins: a, bSkins: b, winnerTeam: a === b ? null : a > b ? ta : other(ta) });
       });
       else (game.pairings || []).forEach((pr) => {
         const pa = sp(pr.a), pb = sp(pr.b); if (!pa || !pb) return;
-        const r = computeHeadToHeadSkins(game.holes_meta, pa, pb, game.allowance_pct ?? 100, skinsTieOf(game));
+        const r = computeHeadToHeadSkins(resultHoles(game), pa, pb, game.allowance_pct ?? 100, skinsTieOf(game));
         const ta = playerOf(pr.a)?.team ?? "A"; const a = r.skinsBySide[pr.a] || 0, b = r.skinsBySide[pr.b] || 0;
         rows.push({ a: [pa.name], b: [pb.name], aSkins: a, bSkins: b, winnerTeam: a === b ? null : a > b ? ta : other(ta) });
       });

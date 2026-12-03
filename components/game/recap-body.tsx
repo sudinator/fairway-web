@@ -3,19 +3,24 @@
 // can never drift apart. mode "share": the 9:16 image for the group (no personal line, no money, top-5
 // net birdies). mode "app": everything, plus the viewer's own day and the full net-birdie list.
 // Every number comes from lib/game-recap (highlights + format sections). Names wrap; nothing truncates.
+import { noSplit } from "@/lib/no-split";
 import { rankTies } from "@/lib/game-highlights";
 import { shortenedNote } from "@/lib/round-rules";
 import { fmtSkins } from "@/lib/skins-format";
 import type { CupLine } from "@/lib/cup-standing";
 import React from "react";
 import { C } from "@/lib/golf";
+import { tileRows, topThreeSideBySide } from "@/lib/recap-tiles";
+import { shortNamer } from "@/lib/short-names";
+import { CountedMark } from "@/components/game/counted-mark";
+import { fmtHalf } from "@/lib/colosseum";
 import { teamAccent, teamColour } from "@/lib/game-colors";
 import { fmtMatchDate } from "@/lib/lineup-meta";
 import type { Recap } from "@/lib/game-recap";
 import type { Game } from "@/lib/game-types";
 
 export type RecapContest = { label: string; hole: number; name: string; value: string };
-const FORMAT: Record<string, string> = { match: "Singles", fourball: "Four-ball", alt_shot: "Alternate shot", scramble: "Scramble", trifecta: "Trifecta", stableford: "Stableford", stroke: "Stroke play", skins: "Skins" };
+const FORMAT: Record<string, string> = { lowdown: "Lowdown", colosseum: "Colosseum", match: "Singles", fourball: "Four-ball", alt_shot: "Alternate shot", scramble: "Scramble", trifecta: "Trifecta", stableford: "Stableford", stroke: "Stroke play", skins: "Skins" };
 const SCR_COLS = "24px minmax(0, 1fr) 44px 44px 48px";   // 212.15: the scramble leaderboard's columns
 const S = {
   eye: { color: C.gold, fontSize: 11, letterSpacing: 2, fontWeight: 800 } as React.CSSProperties,
@@ -57,21 +62,21 @@ export function RecapBody({ game, recap, mode, contests = [], myLine, myScore, c
   return (
     <div data-recap-body={mode} style={{ display: "flex", flexDirection: "column", gap: 10, color: C.cream }}>
       <div>
-        <div style={S.eye}>{recap.endedEarly ? "FINAL · ENDED EARLY" : "FINAL"} · {(game.name || game.course || "").toUpperCase()}</div>
+        <div style={S.eye}>{noSplit(`${recap.endedEarly ? "FINAL · ENDED EARLY" : "FINAL"} · ${(game.name || game.course || "").toUpperCase()}`)}</div>
         <div style={{ color: C.sage, fontSize: 12, marginTop: 2 }}>{meta}</div>
       </div>
       <div data-recap-headline style={{ fontFamily: "Georgia, serif", fontSize: 26, fontWeight: 800, lineHeight: 1.15 }}>
-        {head ? <>{head[1]}<span style={{ color: C.gold }}>{head[2]}</span></> : recap.headline}
+        {head ? noSplit(head[1].trimEnd(), <>{head[1].endsWith(" ") ? " " : ""}<span style={{ color: C.gold, whiteSpace: "nowrap" }}>{head[2]}</span></>, 0) : noSplit(recap.headline)}
       </div>
-      {s.sub && !(share && s.sub === "Tied at the top") ? <div style={{ color: C.sage, fontSize: 13, marginTop: -4 }}>{s.sub}</div> : null}
-      {recap.notes.map((n, i) => <div key={i} style={{ color: C.gold, fontSize: 12.5 }}>{n}</div>)}
+      {s.sub && !(share && s.sub === "Tied at the top") ? <div style={{ color: C.sage, fontSize: 13, marginTop: -4 }}>{noSplit(s.sub)}</div> : null}
+      {recap.notes.map((n, i) => <div key={i} style={{ color: C.gold, fontSize: 12.5 }}>{noSplit(n)}</div>)}
       {cup ? (
         <div data-recap-cup style={{ ...S.box, border: `1px solid ${C.gold}` }}>
           <div style={S.th}>{cup.name.toUpperCase()} · {cup.final ? "FINAL" : "AFTER THIS SESSION"}</div>
           <div style={{ fontFamily: "Georgia, serif", fontSize: 20, fontWeight: 800, marginTop: 2 }}>
             <span style={{ color: cup.aColour }}>{cup.aName} {cup.a}</span> – <span style={{ color: cup.bColour }}>{cup.bName} {cup.b}</span>
           </div>
-          <div style={{ color: C.sage, fontSize: 12.5, marginTop: 3 }}>{cup.detail}</div>
+          <div style={{ color: C.sage, fontSize: 12.5, marginTop: 3 }}>{noSplit(cup.detail)}</div>
         </div>
       ) : null}
 
@@ -90,7 +95,7 @@ export function RecapBody({ game, recap, mode, contests = [], myLine, myScore, c
           {s.matches.rows.map((r, i) => (
             <div key={i} style={S.row}>
               {r.team ? <Dot color={teamColor(game, r.team)} /> : null}
-              <span style={S.name}>{r.halved ? <>{r.winners.join(" & ")} halved with {r.losers.join(" & ")}</> : <><b>{r.winners.join(" & ")}</b> beat {r.losers.join(" & ")}</>}</span>
+              <span style={S.name}>{r.halved ? noSplit(`${r.winners.join(" & ")} halved with ${r.losers.join(" & ")}`) : <><b>{r.winners.join(" & ")}</b> {noSplit(`beat ${r.losers.join(" & ")}`)}</>}</span>
               <span style={{ color: C.gold, fontWeight: 800, whiteSpace: "nowrap" }}>{r.result}</span>
             </div>
           ))}
@@ -115,7 +120,7 @@ export function RecapBody({ game, recap, mode, contests = [], myLine, myScore, c
             return (
               <div key={i} style={S.row}>
                 {r.winnerTeam ? <Dot color={teamColor(game, r.winnerTeam)} /> : null}
-                <span style={S.name}>{r.winnerTeam ? <><b>{(aWin ? r.a : r.b).join(" & ")}</b> beat {(aWin ? r.b : r.a).join(" & ")}</> : <>{r.a.join(" & ")} and {r.b.join(" & ")} split</>}</span>
+                <span style={S.name}>{r.winnerTeam ? <><b>{(aWin ? r.a : r.b).join(" & ")}</b> {noSplit(`beat ${(aWin ? r.b : r.a).join(" & ")}`)}</> : noSplit(`${r.a.join(" & ")} and ${r.b.join(" & ")} split`)}</span>
                 <span style={S.num}>{fmtSkins(Math.max(r.aSkins, r.bSkins))}–{fmtSkins(Math.min(r.aSkins, r.bSkins))}</span>
               </div>
             );
@@ -130,7 +135,7 @@ export function RecapBody({ game, recap, mode, contests = [], myLine, myScore, c
               // 212.16: the match name, its result, and who played (it was one bare line)
               <div key={i} data-recap-scramble-match style={{ borderTop: `1px solid ${C.borderGreen}`, paddingTop: 8, paddingBottom: 8 }}>
                 <div style={{ color: C.gold, fontSize: 11, fontWeight: 800, letterSpacing: 1 }}>{m.name.toUpperCase()}</div>
-                <div style={{ color: C.cream, fontSize: 16, fontWeight: 800, marginTop: 2 }}>{m.line}</div>
+                <div style={{ color: C.cream, fontSize: 16, fontWeight: 800, marginTop: 2 }}>{noSplit(m.line)}</div>
                 <div style={{ color: C.sage, fontSize: 12, marginTop: 2 }}>{m.a}</div>
                 <div style={{ color: C.sage, fontSize: 12 }}>{m.b}</div>
               </div>
@@ -165,6 +170,91 @@ export function RecapBody({ game, recap, mode, contests = [], myLine, myScore, c
             )}
         </div>
       ) : null}
+      {s.lowdown ? (
+        // 212.141: the Lowdown — the team leaderboard (stroke play), the round-robin table, or the matches
+        <div style={S.box} data-recap-lowdown>
+          <div style={{ ...S.th, display: "flex", justifyContent: "space-between" }}><span>LOWDOWN · {s.lowdown.best.toUpperCase()}</span><span>{s.lowdown.mode === "stroke" ? "net" : "match play"}</span></div>
+          {s.lowdown.board.map((r, i) => (
+            <div key={i} data-recap-lowdown-row style={{ borderTop: `1px solid ${C.borderGreen}`, paddingTop: 8, paddingBottom: 8 }}>
+              <div style={{ display: "flex", gap: 8, alignItems: "baseline" }}><span style={S.pos}>{r.pos}</span><span style={{ ...S.name, fontWeight: 800 }}>{r.name}</span><span style={S.num}>{r.score}</span></div>
+              <div style={{ color: C.sage, fontSize: 12, marginTop: 2, marginLeft: 32, lineHeight: 1.4 }}>{r.members}</div>
+            </div>
+          ))}
+          {s.lowdown.table.map((r, i) => (
+            <div key={i} data-recap-lowdown-row style={{ borderTop: `1px solid ${C.borderGreen}`, paddingTop: 8, paddingBottom: 8 }}>
+              <div style={{ display: "flex", gap: 8, alignItems: "baseline" }}><span style={S.pos}>{r.pos}</span><span style={{ ...S.name, fontWeight: 800 }}>{r.name}</span>
+                <span style={{ color: C.sage, fontSize: 12, whiteSpace: "nowrap" }}>{r.won}-{r.lost}-{r.halved} · {r.holes > 0 ? `+${r.holes}` : r.holes}</span><span style={S.num}>{fmtHalf(r.points)}</span></div>
+              <div style={{ color: C.sage, fontSize: 12, marginTop: 2, marginLeft: 32, lineHeight: 1.4 }}>{r.members}</div>
+            </div>
+          ))}
+          {s.lowdown.matches.map((m, i) => (
+            <div key={i} data-recap-lowdown-match style={{ borderTop: `1px solid ${C.borderGreen}`, paddingTop: 8, paddingBottom: 8 }}>
+              <div style={{ color: C.gold, fontSize: 11, fontWeight: 800, letterSpacing: 1 }}>{m.name.toUpperCase()}</div>
+              <div style={{ color: C.cream, fontSize: 15, fontWeight: 800, marginTop: 2 }}>{noSplit(m.line)}</div>
+              <div style={{ color: C.sage, fontSize: 12, marginTop: 2 }}>{m.a}</div>
+              <div style={{ color: C.sage, fontSize: 12 }}>{m.b}</div>
+            </div>
+          ))}
+          {/* 212.142 (owner): who counted — positive framing only. The share image keeps just the ★ line. */}
+          {(s.lowdown.credits ?? []).map((t, ti) => {
+            const stars = t.members.filter((x) => x.star);
+            // 212.143: the share image's ★ line names the team short ("Sud +3") — the player who carried it is named already
+            const starLine = stars.length ? `★ ${andList(stars.map((x) => x.name))} carried ${share ? t.teamShort : t.team}` : null;
+            if (share) return starLine ? <div key={ti} data-recap-lowdown-star style={{ borderTop: `1px solid ${C.borderGreen}`, paddingTop: 6, paddingBottom: 6, color: C.cream, fontSize: 13 }}><span aria-hidden>★</span>{starLine.slice(1)}</div> : null;
+            return (
+              <div key={ti} data-recap-lowdown-credits={t.team} style={{ borderTop: `1px solid ${C.borderGreen}`, paddingTop: 8, paddingBottom: 8 }}>
+                <div style={{ color: C.cream, fontSize: 14, fontWeight: 800 }}>{t.team} · who counted</div>
+                {t.members.map((m, mi) => (
+                  <div key={mi} data-recap-credit={m.name} style={{ marginTop: 6 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 13 }}>
+                      <span style={{ color: C.cream, fontWeight: 700, overflowWrap: "anywhere" }}>{m.star ? <span aria-hidden>★ </span> : null}{m.name}{m.star ? <span style={{ color: C.sage, fontWeight: 500 }}> · carried the team</span> : null}</span>
+                    </div>
+                    <div style={{ color: C.sage, fontSize: 12 }}>{noSplit(m.line)}</div>
+                    <div aria-hidden style={{ height: 6, borderRadius: 999, background: C.green, marginTop: 4, overflow: "hidden" }}>
+                      <div style={{ width: `${Math.round(m.share * 100)}%`, height: "100%", background: C.countedRing, borderRadius: 999 }} />
+                    </div>
+                  </div>
+                ))}
+                <details data-recap-every-hole style={{ marginTop: 8 }}>
+                  <summary style={{ color: C.sage, fontSize: 12, cursor: "pointer" }}>Show every hole</summary>
+                  <table style={{ width: "100%", tableLayout: "fixed", borderCollapse: "collapse", marginTop: 6, background: C.card, color: C.ink, borderRadius: 10 }}>
+                    <thead><tr>
+                      <th style={{ color: C.faint, fontSize: 11, padding: "8px 0", textAlign: "center" }}>HOLE</th>
+                      {(() => { const short = shortNamer(t.members.map((m) => m.name)); return t.members.map((m, mi) => <th key={mi} style={{ color: C.faint, fontSize: 11, padding: "8px 0", textAlign: "center", overflowWrap: "anywhere", lineHeight: 1.25 }}>{short(m.name, "?")}</th>); })()}
+                      <th style={{ color: C.faint, fontSize: 11, padding: "8px 0", textAlign: "center" }}>TEAM</th>
+                    </tr></thead>
+                    <tbody>
+                      {t.holes.map((h) => (
+                        <tr key={h.n} data-recap-hole={h.n} style={{ borderTop: `1px solid ${C.line}` }}>
+                          <td style={{ textAlign: "center", fontSize: 12, padding: "8px 0" }}><b>{h.n}</b></td>
+                          {h.cells.map((c, ci) => <td key={ci} style={{ textAlign: "center", fontSize: 12, padding: "8px 0", color: c.out ? C.faint : C.ink }}>{c.out ? "out" : c.net == null ? "·" : c.counted ? <CountedMark>{c.net}</CountedMark> : c.net}</td>)}
+                          <td style={{ textAlign: "center", fontSize: 12, padding: "8px 0", fontWeight: 800 }}>{h.toPar == null ? "·" : h.toPar === 0 ? "E" : h.toPar > 0 ? `+${h.toPar}` : h.toPar}</td>
+                        </tr>
+                      ))}
+                      <tr style={{ borderTop: `1px solid ${C.line}`, background: C.cellChip }}>
+                        <td style={{ textAlign: "center", fontSize: 11, fontWeight: 800, padding: "8px 0" }}>TOT</td>
+                        {t.holes[0]?.cells.map((_, ci) => <td key={ci} style={{ textAlign: "center", fontSize: 11, padding: "8px 0" }}>{t.holes.filter((h) => h.cells[ci]?.counted).length}</td>)}
+                        <td style={{ textAlign: "center", fontSize: 12, fontWeight: 800, padding: "8px 0" }}>{t.toPar == null ? "·" : t.toPar === 0 ? "E" : t.toPar > 0 ? `+${t.toPar}` : t.toPar}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                  <div style={{ color: C.sage, fontSize: 11, marginTop: 4 }}>Green = the score counted. TOT under a player = holes counted.</div>
+                </details>
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+      {s.colosseum ? (
+        <div style={S.box} data-recap-colosseum>
+          <div style={{ ...S.th, display: "flex", justifyContent: "space-between" }}><span>COLOSSEUM · THE TABLE</span><span>{s.colosseum.matches} matches</span></div>
+          {s.colosseum.rows.map((r, i) => (
+            <div key={i} style={rowS}><span style={S.pos}>{r.pos}</span><span style={S.name}>{r.name}</span>
+              <span style={{ color: C.sage, fontSize: 12, whiteSpace: "nowrap" }}>{r.won}-{r.lost}-{r.halved} · {r.holes > 0 ? `+${r.holes}` : r.holes}</span>
+              <span style={S.num}>{fmtHalf(r.points)}</span></div>
+          ))}
+        </div>
+      ) : null}
       {s.leaderboard && !s.flights?.length ? (
         <div style={S.box} data-recap-leaderboard>
           <div style={S.th}>LEADERBOARD · {s.leaderboard.basis === "points" ? "POINTS" : s.leaderboard.basis.toUpperCase()}</div>
@@ -182,7 +272,8 @@ export function RecapBody({ game, recap, mode, contests = [], myLine, myScore, c
         </div>
       ))}
       {s.pairs ? (
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+        // 212.143: pair names are long — gross and net stack, each the full width
+        <div data-recap-pairs style={{ display: "grid", gridTemplateColumns: "1fr", gap: 8 }}>
           {([["TOP 3 PAIRS · GROSS", s.pairs.gross], ["TOP 3 PAIRS · NET", s.pairs.net]] as const).map(([t, rows]) => (
             <div key={t} style={S.box}><div style={S.th}>{t}</div>
               {rows.map((r, i) => <div key={i} style={S.row}><span style={S.pos}>{r.pos}</span><span style={S.name}>{r.item.names.join(" & ")}</span><span style={S.num}>{r.item.score}</span></div>)}
@@ -202,8 +293,9 @@ export function RecapBody({ game, recap, mode, contests = [], myLine, myScore, c
       <div style={{ display: "flex", flexDirection: "column", gap: 3 }} data-recap-course>
         {/* 212.71 (owner): "Field average (net) · 73.2 (+1.2) · front 36.6 (E) · back 36.6 (+0.6)" — each against its par */}
         {/* 212.74 (owner): ONE line — "Field avg (net) 70.8 (−1.3) · out 35.3 (−0.8) · in 35.5 (−0.5)" */}
+        {/* 212.143 (owner's default): one line where it fits, wrapping on a small phone rather than running off it */}
         {s.individualStats && (h.fieldNet != null || h.frontBackNet) ? (
-          <div style={{ ...S.line, whiteSpace: "nowrap" }} data-recap-field>Field avg (net){h.fieldNet != null ? <> <b style={{ color: C.cream }}>{h.fieldNet.toFixed(1)}</b> ({vsParLabel(h.fieldNet - (game.course_par ?? 72))})</> : null}{h.frontBackNet ? <> · out <b style={{ color: C.cream }}>{h.frontBackNet.front.toFixed(1)}</b> ({vsParLabel(h.frontBackNet.front - ninePar(game, 0))}) · in <b style={{ color: C.cream }}>{h.frontBackNet.back.toFixed(1)}</b> ({vsParLabel(h.frontBackNet.back - ninePar(game, 9))})</> : null}</div>
+          <div style={S.line} data-recap-field>Field avg (net){h.fieldNet != null ? <> <b style={{ color: C.cream }}>{h.fieldNet.toFixed(1)}</b> ({vsParLabel(h.fieldNet - (game.course_par ?? 72))})</> : null}{h.frontBackNet ? <> · out <b style={{ color: C.cream }}>{h.frontBackNet.front.toFixed(1)}</b> ({vsParLabel(h.frontBackNet.front - ninePar(game, 0))}) · in <b style={{ color: C.cream }}>{h.frontBackNet.back.toFixed(1)}</b> ({vsParLabel(h.frontBackNet.back - ninePar(game, 9))})</> : null}</div>
         ) : null}
         {/* 212.71: the share image puts toughest and easiest on one line */}
         {share && h.toughest ? (() => { const d = (h: { par: number; avg: number; vsPar: number; parsOrBetter: number; birdies: number }) => `par ${h.par}, avg ${h.avg.toFixed(1)}, ${h.vsPar >= 0 ? "+" : ""}${h.vsPar.toFixed(1)}; ${h.parsOrBetter === 0 ? "nobody made par" : `${h.parsOrBetter} made par or better${h.birdies ? `, ${h.birdies} birdie${h.birdies === 1 ? "" : "s"}` : ""}`}`; return <div style={S.line}>Toughest <b style={{ color: C.cream }}>hole {h.toughest.n}</b> ({d(h.toughest)}){h.easiest && h.easiest.n !== h.toughest.n ? <> · easiest <b style={{ color: C.cream }}>hole {h.easiest.n}</b> ({d(h.easiest)})</> : null}</div>; })() : null}
@@ -221,15 +313,37 @@ export function RecapBody({ game, recap, mode, contests = [], myLine, myScore, c
         ) : null}
       </div>
       {s.tiles.length || extraTiles.length || s.statTiles.length ? (
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }} data-recap-tiles>
-          {[...s.tiles, ...(share ? s.statTiles.filter((t) => t.notable).slice(0, 2) : s.statTiles), ...extraTiles].map((t) => (
-            <div key={t.label} style={{ ...S.box, display: "flex", flexDirection: "column" }}>
-              <span style={{ color: C.sage, fontSize: 11, textTransform: "uppercase", letterSpacing: 0.5 }}>{t.label}</span>
-              <b style={{ fontSize: 13.5, overflowWrap: "anywhere" }}>{t.who}</b>
-              <span style={{ color: C.gold, fontSize: 12, fontWeight: 700 }}>{t.what}</span>
+        // 212.143 (owner): a heavy tile, or an odd one out, takes the whole row (lib/recap-tiles) — the grid packs densely
+        (() => {
+          const all = [...s.tiles, ...(share ? s.statTiles.filter((t) => t.notable).slice(0, 2) : s.statTiles), ...extraTiles];
+          // 212.143 (cold review): explicit rows (lib/recap-tiles tileRows) — the same layout as the email
+          const full = (t: (typeof all)[number]) => (
+            <div key={t.label} data-recap-tile="full" style={{ ...S.box, display: "flex", gap: 10, alignItems: "baseline" }}>
+              <span style={{ color: C.sage, fontSize: 11, textTransform: "uppercase", letterSpacing: 0.5, flex: "0 0 34%" }}>{noSplit(t.label)}</span>
+              <span style={{ flex: 1, minWidth: 0 }}>
+                {/* 212.145: a short value ("17–1", "−4", "7 & 6") rides with the last name; a longer one keeps its own phrase */}
+                {String(t.what).length <= 5
+                  ? <b style={{ fontSize: 13, overflowWrap: "anywhere" }}>{noSplit(t.who, <span style={{ color: C.gold, fontSize: 12, fontWeight: 700 }}>{" \u00b7 "}{t.what}</span>)}</b>
+                  : <><b style={{ fontSize: 13, overflowWrap: "anywhere" }}>{noSplit(t.who, <span style={{ color: C.gold, fontSize: 12, fontWeight: 700 }}>{" \u00b7"}</span>)}</b>
+                    <span style={{ color: C.gold, fontSize: 12, fontWeight: 700 }}>{" "}{String(t.what).length <= 12 ? <span data-no-split style={{ whiteSpace: "nowrap" }}>{t.what}</span> : noSplit(t.what)}</span></>}
+              </span>
             </div>
-          ))}
-        </div>
+          );
+          const half = (t: (typeof all)[number]) => (
+            <div key={t.label} data-recap-tile="half" style={{ ...S.box, display: "flex", flexDirection: "column" }}>
+              <span style={{ color: C.sage, fontSize: 11, textTransform: "uppercase", letterSpacing: 0.5 }}>{noSplit(t.label)}</span>
+              <b style={{ fontSize: 13.5, overflowWrap: "anywhere" }}>{noSplit(t.who)}</b>
+              <span style={{ color: C.gold, fontSize: 12, fontWeight: 700 }}>{noSplit(t.what)}</span>
+            </div>
+          );
+          return (
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }} data-recap-tiles>
+              {tileRows(all).map((row, ri) => row.length === 1 ? <React.Fragment key={ri}>{full(all[row[0]])}</React.Fragment> : (
+                <div key={ri} style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>{row.map((k) => half(all[k]))}</div>
+              ))}
+            </div>
+          );
+        })()
       ) : null}
       {afterTiles ?? null}
       {s.segments && !share ? (
@@ -245,7 +359,7 @@ export function RecapBody({ game, recap, mode, contests = [], myLine, myScore, c
             ? ` · best against the field (8+ scored), on a course that played ${Math.abs(Math.round(h.standouts.fieldGap - 3))} shot${Math.abs(Math.round(h.standouts.fieldGap - 3)) === 1 ? "" : "s"} ${h.standouts.fieldGap - 3 >= 0.5 ? "hard" : h.standouts.fieldGap - 3 <= -0.5 ? "easy" : "about normal"}`
             : " · best against their own handicap (fewer than 8 scored, so not against the field)"}</span></div>
           {h.standouts.rows.map((r, i) => (
-            <div key={r.name} style={S.row}><span style={S.name}>{r.name}{r.exceptional ? " · exceptional round" : ""}</span>
+            <div key={r.name} style={S.row}><span style={S.name}>{noSplit(`${r.name}${r.exceptional ? " · exceptional round" : ""}`)}</span>
               <span style={{ color: C.gold, fontWeight: 800, whiteSpace: "nowrap" }}>{r.better.toFixed(1)} better{i === 0 && h.standouts!.basis === "field" ? " than the field" : h.standouts!.basis === "own" ? " than handicap" : ""}</span></div>
           ))}
           {h.standouts.basis === "field" && h.standouts.fieldGap != null ? (
@@ -255,7 +369,8 @@ export function RecapBody({ game, recap, mode, contests = [], myLine, myScore, c
       ) : null}
       {/* Shared sections */}
       {s.individualStats && !s.leaderboard && h.topGross.length ? (
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }} data-recap-top3>
+        // 212.143: side by side only when every name is short and nobody ties at the cut; otherwise they stack
+        <div style={{ display: "grid", gridTemplateColumns: topThreeSideBySide([h.topGross, h.topNet].map((rows) => ({ names: rows.map((r) => r.item.name) }))) ? "1fr 1fr" : "1fr", gap: 8 }} data-recap-top3>
           {([["TOP 3 GROSS", h.topGross], ["TOP 3 NET", h.topNet]] as const).map(([t, rows]) => (
             <div key={t} style={S.box}><div style={S.th}>{t}</div>
               {rows.map((r, i) => <div key={i} style={S.row}><span style={S.pos}>{r.pos}</span><span style={S.name}>{r.item.name}</span><span style={S.num}>{r.item.score}</span></div>)}

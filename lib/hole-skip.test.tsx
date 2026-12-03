@@ -44,4 +44,19 @@ act(() => { (pr2.el.querySelector("#sehole-2") as HTMLElement).click(); });
 pr2.click("Score hole 3");
 ok(!pr2.el.querySelector("[data-hole-skip-ask]") && (pr2.el.querySelector("[data-hole-editor]")?.textContent || "").includes("Hole 3"), "personal round: 'Score hole 3' continues on hole 3");
 pr2.unmount();
+// ── 212.143 (owner, Dec 2): ONE player's blank on a hole the group has moved past is flagged — on the cell and above
+// the card ("Hole 2: no score for Probir") — the skip pop-up only catches a hole nobody scored
+{
+  const ps2 = [P(1, "Amit", row(1, 2, 3)), P(2, "Probir", row(1, 3))];
+  const g2 = renderScreen(<GroupScorecard game={game} players={ps2} allPlayers={ps2} user={{ id: "u1" }} isMarker={true} markerName="Amit" onTakeOver={noop} onRelease={noop} onSetHole={noop} teeMode groupLabel="Group 1" />);
+  const banner = g2.el.querySelector("[data-missing-scores]")?.textContent || "";
+  ok(banner.includes("Hole 2: no score for Probir"), `the card lists the missing score (${banner})`);
+  const flagged = [...g2.el.querySelectorAll("[data-missing]")].length;
+  ok(flagged === 1, `one cell is flagged (got ${flagged})`);
+  g2.unmount();
+  const ps3 = [P(1, "Amit", row(1, 2)), P(2, "Probir", row(1))];
+  const g3 = renderScreen(<GroupScorecard game={game} players={ps3} allPlayers={ps3} user={{ id: "u1" }} isMarker={true} markerName="Amit" onTakeOver={noop} onRelease={noop} onSetHole={noop} teeMode groupLabel="Group 1" />);
+  ok(!g3.el.querySelector("[data-missing-scores]"), "the hole the group is still on isn't flagged (Probir's score may be coming)");
+  g3.unmount();
+}
 report("hole skip");

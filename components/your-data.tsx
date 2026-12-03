@@ -42,7 +42,7 @@ export function YourData() {
       <div style={{ color: C.sage, fontSize: 12, marginTop: 4, lineHeight: 1.5 }}>
         Every round, hole and game of yours as CSV files that open in Excel or Google Sheets — emailed to {status?.email ? <b style={{ color: C.cream }}>{status.email}</b> : "the address on your account"}. Only your own data; nothing from Money.
       </div>
-      {err ? <div style={{ color: C.gold, fontSize: 12, marginTop: 8 }}>Couldn’t check your data status: {err} <button type="button" onClick={() => void load()} style={{ background: "transparent", border: "none", padding: 0, color: C.gold, fontWeight: 800, cursor: "pointer", fontSize: 13 }}>Retry</button></div> : null}
+      {err ? <div style={{ color: C.gold, fontSize: 12, marginTop: 8 }}>Couldn’t check your data status: {err} <button type="button" onClick={() => void load()} style={{ minHeight: 24, background: "transparent", border: "none", padding: 0, color: C.gold, fontWeight: 800, cursor: "pointer", fontSize: 13 }}>Retry</button></div> : null}
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10, marginTop: 10 }}>
         <button type="button" data-email-my-data style={{ ...btn(true), fontSize: 13, opacity: busy || !status?.canRequest || !status?.configured ? 0.62 : 1 }} disabled={busy || !status || !status.canRequest || !status.configured} onClick={() => void send()}>
           {busy ? "Sending…" : "Email me my data"}

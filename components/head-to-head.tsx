@@ -64,7 +64,7 @@ export function HeadToHead({ user, onOpenGame }: { user: { id: string }; onOpenG
     <div data-head-to-head-error style={{ marginTop: 22, paddingTop: 18, borderTop: `1px solid ${C.borderGreen}` }}>
       <Eyebrow>HEAD-TO-HEAD & PARTNERS</Eyebrow>
       <div style={{ color: C.sage, fontSize: 13, marginTop: 6 }}>Couldn&apos;t load your match history.{" "}
-        <button type="button" onClick={() => setAttempt((a) => a + 1)} style={{ background: "transparent", border: "none", padding: 0, color: C.gold, fontWeight: 800, cursor: "pointer", fontSize: 13 }}>Retry</button>
+        <button type="button" onClick={() => setAttempt((a) => a + 1)} style={{ minHeight: 24, background: "transparent", border: "none", padding: 0, color: C.gold, fontWeight: 800, cursor: "pointer", fontSize: 13 }}>Retry</button>
       </div>
     </div>
   );

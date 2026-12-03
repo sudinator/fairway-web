@@ -2,6 +2,7 @@
 // A team's colour dot, right beside its name (209.4, owner-approved mock): tap to choose from five colours;
 // picking the other team's colour SWAPS them (nothing greyed out), with Undo; automatic colours say so; a team
 // named after a colour keeps it. Used in the create-game form and in Setup → Teams.
+import { noSplit } from "@/lib/no-split";
 import React, { useState } from "react";
 import { C } from "@/lib/golf";
 import { TEAM_PALETTE, teamColour, nameColour, isAutomaticColour, pickTeamColour } from "@/lib/game-colors";
@@ -39,7 +40,7 @@ export function TeamColourDot({ teams, index, onChange, children }: {
         <div style={{ flex: 1, minWidth: 0 }}>{children}</div>
       </div>
       <div style={{ color: C.sage, fontSize: 11.5, marginLeft: 40, marginTop: 3 }}>
-        {fromName ? "Colour from the name" : isAutomaticColour(me) ? `${label} · automatic — tap the dot to choose` : label}
+        {noSplit(fromName ? "Colour from the name" : isAutomaticColour(me) ? `${label} · automatic — tap the dot to choose` : label)}
       </div>
       {open && !fromName ? (
         <div data-colour-picker style={{ marginLeft: 40, marginTop: 6, background: C.greenMid, borderRadius: 12, padding: "8px 12px" }}>
@@ -70,7 +71,7 @@ export function TeamColourDot({ teams, index, onChange, children }: {
         <div data-colour-swapped style={{ marginLeft: 40, marginTop: 6, background: C.greenMid, borderLeft: `3px solid ${C.gold}`, borderRadius: 8, padding: "8px 12px", fontSize: 12.5, color: C.cream }}>
           {nameOf(teams[0], 0)} and {nameOf(teams[1], 1)} swapped colours.{" "}
           <button type="button" onClick={() => { const p = swap.prev; setSwap(null); void onChange(p); }}
-            style={{ background: "transparent", border: "none", padding: 0, color: C.gold, fontWeight: 800, cursor: "pointer", fontSize: 12.5 }}>Undo</button>
+            style={{ minHeight: 24, background: "transparent", border: "none", padding: 0, color: C.gold, fontWeight: 800, cursor: "pointer", fontSize: 12.5 }}>Undo</button>
         </div>
       ) : null}
     </div>

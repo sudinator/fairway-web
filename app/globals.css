@@ -135,3 +135,8 @@ html[data-kb="open"] [data-diag="nav"] { display: none; }
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
 }
+
+/* 212.144 — global display standard (owner, Dec 2): balanced lines, never a stray word or a character or two on the
+ * last line. Same rule as lib/no-split TEXT_WRAP_CSS (ci/check_no_split.mjs checks they match). 212.145: on body,
+ * inherited — on "*" the shorthand reset every child of a white-space:nowrap element back to wrapping. */
+body{text-wrap:pretty}input,textarea,[contenteditable]{text-wrap:wrap}

@@ -1,6 +1,8 @@
 import type { Game, Player } from "./game-types";
 import { scrambleMatchProgress } from "./scramble";
-import { altShotProgress, computeTrifecta, fourballProgress, matchCloseoutStatus, matchProgress, type FourballMember } from "./golf";
+import { colosseumMatches } from "./colosseum";
+import { lowdownCards, lowdownMatches } from "./lowdown";
+import { altShotProgress, computeTrifecta, fourballProgress, matchCloseoutStatus, matchProgress, type FourballMember, resultHoles } from "./golf";
 import { pkey, chBasis, altShotSides, scrambleTeamHandicapFor } from "./game-shape";
 import { readAltShotSideScores } from "./alt-shot-scores";
 import { canonicalAltShotGross, type AltShotScoreRow } from "./alt-shot-side-scores";
@@ -40,9 +42,12 @@ export type CompetitionSession = {
   id: string;
   competition_id: string;
   name: string;
-  format: "fourball" | "alt_shot" | "match" | "trifecta" | "scramble";
-  /** 212.3 (0212): a scramble session's team size — both teams in every match have this many players. */
+  format: "fourball" | "alt_shot" | "match" | "trifecta" | "scramble" | "colosseum" | "lowdown";
+  /** 212.3 (0212): a scramble session's team size — both teams in every match have this many players.
+   *  212.141 (0244): a Lowdown session's team size too. */
   scramble_team_size?: number | null;
+  /** 212.141 (0244): a Lowdown session's scores that count per hole (1–4). */
+  lowdown_count?: number | null;
   session_order: number;
   play_date: string;
   points_per_match: number;
@@ -100,13 +105,15 @@ export function fmtCompetitionPoints(n: number): string {
   if (Math.abs(n - Math.round(n)) < 1e-9) return String(Math.round(n));
   const whole = Math.floor(n);
   const fraction = n - whole;
-  const glyph = Math.abs(fraction - 0.25) < 1e-9 ? "¼" : Math.abs(fraction - 0.5) < 1e-9 ? "½" : Math.abs(fraction - 0.75) < 1e-9 ? "¾" : null;
+  const glyph = Math.abs(fraction - 0.25) < 1e-9 ? "¼" : Math.abs(fraction - 0.5) < 1e-9 ? "½" : Math.abs(fraction - 0.75) < 1e-9 ? "¾"
+    // 212.136: a Colosseum session at ¼ a match halves to an eighth
+    : Math.abs(fraction - 0.125) < 1e-9 ? "⅛" : Math.abs(fraction - 0.375) < 1e-9 ? "⅜" : Math.abs(fraction - 0.625) < 1e-9 ? "⅝" : Math.abs(fraction - 0.875) < 1e-9 ? "⅞" : null;
   if (glyph) return whole ? `${whole}${glyph}` : glyph;
   return Number(n.toFixed(2)).toString();
 }
 
 export function competitionFormatLabel(format: CompetitionSession["format"]): string {
-  return format === "fourball" ? "Four-Ball" : format === "alt_shot" ? "Alternate Shot" : format === "trifecta" ? "Trifecta" : format === "scramble" ? "Scramble" : "Singles";
+  return format === "fourball" ? "Four-Ball" : format === "alt_shot" ? "Alternate Shot" : format === "trifecta" ? "Trifecta" : format === "scramble" ? "Scramble" : format === "colosseum" ? "Colosseum" : format === "lowdown" ? "Lowdown" : "Singles";
 }
 
 export function competitionSchedule(sessions: CompetitionSession[], tieRule: Competition["tie_rule"] = "shared"): CompetitionSchedule {
@@ -182,7 +189,7 @@ export function scoreCompetitionGame(game: Game, players: Player[], altShotScore
       const pa = playerOf(pr.a), pb = playerOf(pr.b);
       const ta = teamOf(pr.a), tb = teamOf(pr.b);
       if (!pa || !pb || !ta || !tb || ta === tb) continue;
-      const st = matchCloseoutStatus(matchProgress(game.holes_meta, pa.scores || [], pb.scores || [], chBasis(pa, game.course_par, holesCount), chBasis(pb, game.course_par, holesCount), game.allowance_pct ?? 100), holesCount);
+      const st = matchCloseoutStatus(matchProgress(resultHoles(game), pa.scores || [], pb.scores || [], chBasis(pa, game.course_par, holesCount), chBasis(pb, game.course_par, holesCount), game.allowance_pct ?? 100), holesCount);
       const started = st.thru > 0;
       const decided = st.decided;
       const reversed = ta === "B" && tb === "A";
@@ -197,6 +204,41 @@ export function scoreCompetitionGame(game: Game, players: Player[], altShotScore
     return out;
   }
 
+  // COLOSSEUM (212.136, owner): every player on one side against every player on the other, off the same cards —
+  // lib/colosseum with the Cup filter; each match worth the session's points.
+  if (game.game_type === "colosseum") {
+    for (const m of colosseumMatches(game as never, players as never)) {
+      const ta = teamOf(m.a), tb = teamOf(m.b);
+      if (!ta || !tb || ta === tb) continue;
+      const st = m.status, started = st.thru > 0, decided = st.decided;
+      const reversed = ta === "B" && tb === "A";
+      const displayLead = reversed ? -st.lead : st.lead;
+      out.matchCount++;
+      if (decided) out.decidedCount++;
+      if (started) award(out, st.lead, decided, ta, tb, pointsPerMatch);
+      out.matches.push({ key: `${m.a}-${m.b}`, leftNames: nameOf(reversed ? m.b : m.a), rightNames: nameOf(reversed ? m.a : m.b), thru: st.thru, lead: displayLead, result: decided ? (st.result === "AS" ? "Halved" : st.result) : "", started, decided, winnerTeam: displayLead === 0 ? null : (displayLead > 0 ? "A" : "B") });
+    }
+    return out;
+  }
+  // LOWDOWN (212.141): each group is one match — side A's team v side B's, best N nets per hole off the players' own
+  // cards (lib/lowdown); each match worth the session's points.
+  if (game.game_type === "lowdown") {
+    const cards = lowdownCards(game as never, players as never);
+    for (const m of lowdownMatches(game as never, cards)) {
+      const ca = cards.find((c) => c.key === m.a), cb = cards.find((c) => c.key === m.b);
+      const ta = ca?.cupSide ?? null, tb = cb?.cupSide ?? null;
+      if (!ca || !cb || !ta || !tb || ta === tb) continue;
+      const st = m.status, started = st.thru > 0, decided = st.decided;
+      const reversed = ta === "B" && tb === "A";
+      const displayLead = reversed ? -st.lead : st.lead;
+      const names = (k: string[]) => k.map(nameOf).join(" & ");
+      out.matchCount++;
+      if (decided) out.decidedCount++;
+      if (started) award(out, st.lead, decided, ta, tb, pointsPerMatch);
+      out.matches.push({ key: m.a, leftNames: names(reversed ? cb.members : ca.members), rightNames: names(reversed ? ca.members : cb.members), thru: st.thru, lead: displayLead, result: decided ? (st.result === "AS" ? "Halved" : st.result) : "", started, decided, winnerTeam: displayLead === 0 ? null : (displayLead > 0 ? "A" : "B") });
+    }
+    return out;
+  }
   if (game.game_type !== "fourball" && game.game_type !== "alt_shot" && game.game_type !== "trifecta" && game.game_type !== "scramble") return out;
   for (const f of game.foursomes || []) {
     if (!f.a.length || !f.b.length) continue;
@@ -208,7 +250,7 @@ export function scoreCompetitionGame(game: Game, players: Player[], altShotScore
       // team scores, and the scramble engine's running lead through the shared closeout, as every other session.
       const aH = scrambleTeamHandicapFor(game as never, players as never, f.a[0]) ?? 0;
       const bH = scrambleTeamHandicapFor(game as never, players as never, f.b[0]) ?? 0;
-      st = matchCloseoutStatus(scrambleMatchProgress((game.holes_meta || []) as never,
+      st = matchCloseoutStatus(scrambleMatchProgress(resultHoles(game) as never,   // 212.143: closed once ended
         { scores: canonicalAltShotGross(altShotScores, f.id, "a", holesCount, null), handicap: aH },
         { scores: canonicalAltShotGross(altShotScores, f.id, "b", holesCount, null), handicap: bH }), holesCount);
     } else if (game.game_type === "alt_shot") {
@@ -220,7 +262,7 @@ export function scoreCompetitionGame(game: Game, players: Player[], altShotScore
       const bLegacy = readAltShotSideScores(bRows[0]!.scores, bRows[1]!.scores, holesCount);
       const aGross = canonicalAltShotGross(altShotScores, f.id, "a", holesCount, aLegacy.gross);
       const bGross = canonicalAltShotGross(altShotScores, f.id, "b", holesCount, bLegacy.gross);
-      st = matchCloseoutStatus(altShotProgress(game.holes_meta, { ids: f.a, chs: [sides.aCh, 0], gross: aGross } as never, { ids: f.b, chs: [sides.bCh, 0], gross: bGross } as never), holesCount);
+      st = matchCloseoutStatus(altShotProgress(resultHoles(game), { ids: f.a, chs: [sides.aCh, 0], gross: aGross } as never, { ids: f.b, chs: [sides.bCh, 0], gross: bGross } as never), holesCount);
     } else {
       const members: FourballMember[] = [...f.a, ...f.b].map((id) => {
         const p = playerOf(id);
@@ -228,7 +270,7 @@ export function scoreCompetitionGame(game: Game, players: Player[], altShotScore
       });
       if (game.game_type === "trifecta") {
         if (f.a.length !== 2 || f.b.length !== 2) continue;
-        const tri = computeTrifecta(game.holes_meta, members, f.a, f.b, game.allowance_pct ?? 100, "best_ball", !!f.swap);
+        const tri = computeTrifecta(resultHoles(game), members, f.a, f.b, game.allowance_pct ?? 100, "best_ball", !!f.swap);
         for (let contestIndex = 0; contestIndex < tri.contests.length; contestIndex++) {
           const contest = tri.contests[contestIndex];
           let runningLead = 0;
@@ -258,7 +300,7 @@ export function scoreCompetitionGame(game: Game, players: Player[], altShotScore
         }
         continue;
       }
-      st = matchCloseoutStatus(fourballProgress(game.holes_meta, members, f.a, f.b, game.allowance_pct ?? 100, game.team_score_mode === "aggregate" ? "aggregate" : "best_ball"), holesCount);
+      st = matchCloseoutStatus(fourballProgress(resultHoles(game), members, f.a, f.b, game.allowance_pct ?? 100, game.team_score_mode === "aggregate" ? "aggregate" : "best_ball"), holesCount);
     }
     const started = st.thru > 0;
     const decided = st.decided;

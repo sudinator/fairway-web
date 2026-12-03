@@ -25,12 +25,12 @@ const game = (extra: Record<string, unknown> = {}) => ({ id: "g", game_type: "sc
 // results: Team 1's handicap is Red's 7 (1.05 + 1.96 + 2.19 + 2.24 = 7.44), Team 2's 9
 const r = scrambleResults(game(), players, rows);
 ok(r.teams.map((t) => t.handicap).join(",") === "7,9", `team handicaps 7 and 9 (got ${r.teams.map((t) => t.handicap)})`);
-ok(r.board[0].name === "Team 2" && r.board[0].net === 63 - 9 && r.board[1].net === 65 - 7, `Team 2 leads net 54 v 58 (got ${r.board.map((b) => b.name + " " + b.net)})`);
+ok(r.board[0].name === "Amit/Vikram/Probir/Hp" && r.board[0].net === 63 - 9 && r.board[1].net === 65 - 7, `Team 2 leads net 54 v 58 (got ${r.board.map((b) => b.name + " " + b.net)})`);
 const gross = scrambleResults(game({ scramble_handicap: "gross" }), players, rows);
 ok(gross.teams.every((t) => t.handicap === 0) && gross.board[0].gross === 63, "gross: no strokes, lowest gross leads");
 const mg = game({ scramble_mode: "match", foursomes: [{ id: "match-1", name: "Match 1", a: groups[0].a, b: groups[1].a }] });
 const m = scrambleResults(mg, players, [...rows.filter((x) => x.foursome_id === "team-1").map((x) => ({ ...x, foursome_id: "match-1" })), ...rows.filter((x) => x.foursome_id === "team-2").map((x) => ({ ...x, foursome_id: "match-1", side: "b" as const }))]);
-ok(m.matches.length === 1 && /^Team (1|2) (won|\\d+ UP)|All square|Halved/.test(m.matches[0].line), `the match has a status line (got ${m.matches[0]?.line})`);
+ok(m.matches.length === 1 && /^(Raj\/Nihar\/Karan\/Sam|Amit\/Vikram\/Probir\/Hp) (won|\\d+ UP)|All square|Halved/.test(m.matches[0].line), `the match has a status line (got ${m.matches[0]?.line})`);
 
 // the results view
 {
@@ -49,33 +49,44 @@ ok(m.matches.length === 1 && /^Team (1|2) (won|\\d+ UP)|All square|Halved/.test(
   const t = renderScreen(<ScrambleTeamsBuilder game={game()} players={players} readOnly={false} onSave={(g) => { saved = g; }} />);
   const txt = t.el.textContent || "";
   ok(txt.includes("Team handicap 7") && txt.includes("4.2 × 25% = 1.1") && txt.includes("7.44, rounded to 7"), `handicap breakdown shown (${txt.slice(0, 200)})`);
-  const btn = Array.from(t.el.querySelectorAll("button")).find((b) => b.textContent === "4 players") as HTMLButtonElement;
+  // 212.142: no re-sizing here — "Rebalance" at the teams' own size (4), and the size buttons are gone
+  ok(!Array.from(t.el.querySelectorAll("button")).some((b) => /^[234] players$/.test(b.textContent || "")), "no 2 / 3 / 4 size buttons on the Teams step");
+  const btn = t.el.querySelector("[data-teams-rebalance]") as HTMLButtonElement;
+  ok(!!btn && (btn.textContent || "").includes("teams of 4"), `Rebalance at the same size (${btn?.textContent})`);
   btn.click();
-  ok(Array.isArray(saved) && (saved as unknown[]).length === 2, "balanced teams of 4: two teams of four");
-  (Array.from(t.el.querySelectorAll("button")).find((b) => b.textContent === "2 players") as HTMLButtonElement).click();
-  ok(Array.isArray(saved) && (saved as any[]).length === 4 && (saved as any[]).every((g) => g.a.length === 2), `balanced teams of 2: four teams of two (got ${JSON.stringify(saved)?.slice(0, 120)})`);
-  ok((t.el.textContent || "").includes("Team 1 · 4 players (full)"), "each team shows its player count, full at 4");
+  ok(Array.isArray(saved) && (saved as unknown[]).length === 2 && (saved as any[]).every((g) => g.a.length === 4), "rebalanced: two teams of four");
+  ok((t.el.querySelector("[data-scramble-team='Raj/Nihar/Karan/Sam']")?.textContent || "").includes("· 4 players (full)"), "each team shows its player count, full at 4");
+  ok(!!t.el.querySelector("[data-teams-method-opt='balanced']") && !!t.el.querySelector("[data-teams-method-opt='own']"), "Balanced by handicap / Pick my own");
+  ok(!t.el.querySelector("[data-scramble-players]"), "balanced: the per-player selectors stay out of the way");
+  act(() => { (t.el.querySelector("[data-teams-method-opt='own']") as HTMLButtonElement).click(); });
+  ok(!!t.el.querySelector("[data-scramble-players]"), "Pick my own: each player's team selector");
+  // rename: tap the name, type, leave the field
+  act(() => { (t.el.querySelector("[data-team-rename]") as HTMLButtonElement).click(); });
+  const input = t.el.querySelector("[data-team-rename-input]") as HTMLInputElement;
+  ok(!!input, "tapping a team's name opens a field");
+  act(() => { input.value = "Eagles"; input.dispatchEvent(new Event("focusout", { bubbles: true })); });
+  ok(Array.isArray(saved) && (saved as any[])[0].name === "Eagles", `renamed: a nickname, "Eagles" (212.143: no "Team" prefix forced) (got ${(saved as any[])?.[0]?.name})`);
   t.unmount();
   const empty = renderScreen(<ScrambleTeamsBuilder game={game({ foursomes: [] })} players={players} readOnly={false} onSave={() => {}} />);
-  ok((empty.el.textContent || "").includes("MAKE BALANCED TEAMS OF") && (empty.el.textContent || "").includes("Make the teams — Setup → Teams."), "no teams yet: says so, offers balanced teams of 2, 3 or 4");
+  ok((empty.el.textContent || "").includes("Make balanced teams of") && (empty.el.textContent || "").includes("Make the teams — Setup → Teams."), "no teams yet: says so, offers balanced teams at the size");
   empty.unmount();
 }
 // the recap
 {
   const rc = buildRecap(game({ status: "ended" }), players, rows as never);
-  ok(rc.headline === "Team 2 wins the scramble — 54 net (63 gross, -18)", `recap headline (got ${rc.headline})`);
-  ok(rc.personal["u-Amit"] === "Your team (Team 2) finished 1st, 54 net (63 gross, -18)" && rc.personal["u-Raj"] === "Your team (Team 1) finished 2nd, 58 net (65 gross, -14)", `personal lines (got ${JSON.stringify(rc.personal)})`);
+  ok(rc.headline === "Amit/Vikram/Probir/Hp wins the scramble — 54 net (63 gross, -18)", `recap headline (got ${rc.headline})`);
+  ok(rc.personal["u-Amit"] === "Your team (Amit/Vikram/Probir/Hp) finished 1st, 54 net (63 gross, -18)" && rc.personal["u-Raj"] === "Your team (Raj/Nihar/Karan/Sam) finished 2nd, 58 net (65 gross, -14)", `personal lines (got ${JSON.stringify(rc.personal)})`);
   ok(rc.sections.individualStats === false && rc.sections.scramble?.rows.length === 2, "scramble section; no individual stats");
   ok(rc.sections.scramble?.rows[0].pos === "1" && scrambleRowValue(rc.sections.scramble!.rows[0], false) === "54 net (63 gross, -18)", "row wording: 54 net (63 gross, -18)");
   const g = buildRecap(game({ status: "ended", scramble_handicap: "gross" }), players, rows as never);
-  ok(g.headline === "Team 2 wins the scramble — 63 gross (-9)", `gross headline (got ${g.headline})`);
+  ok(g.headline === "Amit/Vikram/Probir/Hp wins the scramble — 63 gross (-9)", `gross headline (got ${g.headline})`);
   const empty = buildRecap(game({ status: "ended" }), players, []);
   ok(empty.headline === "Scramble — no scores yet", `no scores yet (got ${empty.headline})`);
   const t = renderScreen(<RecapBody game={game({ status: "ended" })} recap={rc} mode="share" />);
   // 212.15: the final leaderboard is a table — net (biggest), gross, ± — with the members on a full-width line
   const rowsEl = Array.from(t.el.querySelectorAll("[data-recap-scramble-row]"));
   const first = rowsEl[0]?.textContent || "";
-  ok(rowsEl.length === 2 && first.includes("Team 2") && first.includes("54") && first.includes("63") && first.includes("-18"), `the final leaderboard: Team 2 · 54 · 63 · -18 (got ${first})`);
+  ok(rowsEl.length === 2 && first.includes("Amit/Vikram/Probir/Hp") && first.includes("54") && first.includes("63") && first.includes("-18"), `the final leaderboard: Team 2 · 54 · 63 · -18 (got ${first})`);
   ok(first.includes("Amit · Vikram · Probir · Hp"), `the members on their own line (got ${first})`);
   t.unmount();
 }
@@ -112,10 +123,11 @@ ok(m.matches.length === 1 && /^Team (1|2) (won|\\d+ UP)|All square|Halved/.test(
   const tb = renderScreen(<ScrambleTeamsBuilder game={cg} players={two} readOnly={false} onSave={(g) => { saved = g; }} />);
   const txt = tb.el.textContent || "";
   // 212.16: while editable, each agreed handicap is the box itself (no second gold label); the captain note once
-  const box = (n: number) => (tb.el.querySelector(`input[aria-label="Team ${n} team handicap"]`) as HTMLInputElement)?.value;
+  const capName = ["", "Raj", "Amit"];   // 212.143: a captain's team is named after the captain
+  const box = (n: number) => (tb.el.querySelector(`input[aria-label="${capName[n]} team handicap"]`) as HTMLInputElement)?.value;
   ok(txt.includes("Captains only") && txt.includes("Raj · captain") && box(1) === "" && box(2) === "6" && !txt.includes("Team handicap 6"), `captains only: Team 1 blank (scratch), Team 2's box holds 6 (got ${box(1)} / ${box(2)})`);
   ok(!Array.from(tb.el.querySelectorAll("[data-scramble-team]")).some((c) => (c.textContent || "").includes("outside the app")) && (tb.el.querySelector("summary")?.textContent || "").includes("outside the app"), "the captain note appears once, at the top — not on every card");
-  const input = tb.el.querySelector('input[aria-label="Team 1 team handicap"]') as HTMLInputElement;
+  const input = tb.el.querySelector('input[aria-label="Raj team handicap"]') as HTMLInputElement;
   input.value = "9"; input.dispatchEvent(new Event("focusout", { bubbles: true }));
   ok(saved && saved[0].a_hcp === 9 && saved[1].a_hcp === 6, `typing 9 saves Team 1's agreed handicap (got ${JSON.stringify(saved)})`);
   tb.unmount();
@@ -135,13 +147,13 @@ ok(m.matches.length === 1 && /^Team (1|2) (won|\\d+ UP)|All square|Halved/.test(
   const ks = mv.el.querySelector('select[aria-label="Team for Karan"]') as HTMLSelectElement;
   ks.value = "0"; ks.dispatchEvent(new Event("change", { bubbles: true }));
   ok(moved && moved.length === 1 && moved[0].a.join() === "u-Raj,u-Nihar,u-Karan", `moving Team 2's only player removes the empty team (got ${JSON.stringify(moved)})`);
-  ok(!!mv.el.querySelector('[data-scramble-team="Team 1"]') && (mv.el.textContent || "").includes("TEAMS"), "the teams are summarised below the players");
+  ok(!!mv.el.querySelector('[data-scramble-team="Raj/Nihar"]') && (mv.el.textContent || "").includes("TEAMS"), "the teams are summarised below the players");
   mv.unmount();
   const full = [{ id: "t1", name: "Team 1", a: ["u-Raj", "u-Nihar", "u-Karan", "u-Sam"], b: [] }, { id: "t2", name: "Team 2", a: ["u-Amit", "u-Vikram", "u-Probir"], b: [] }];
   const fu = renderScreen(<ScrambleTeamsBuilder game={game({ foursomes: full })} players={players} readOnly={false} onSave={() => {}} />);
   const opts = Array.from((fu.el.querySelector('select[aria-label="Team for Hp"]') as HTMLSelectElement).options).map((o) => o.textContent || "");
-  ok(!opts.some((o) => o.startsWith("Team 1")) && opts.some((o) => o.startsWith("Team 2")), `a full team (4) can't be picked (got ${opts})`);
-  ok((fu.el.textContent || "").includes("Teams of different sizes (Team 1: 4, Team 2: 3)"), "mixed sizes are noted, every team named");
+  ok(!opts.some((o) => o.startsWith("Raj/")) && opts.some((o) => o.startsWith("Amit/")), `a full team (4) can't be picked (got ${opts})`);
+  ok((fu.el.textContent || "").includes("Teams of different sizes (Raj/Nihar/Karan/Sam: 4, Amit/Vikram/Probir: 3)"), "mixed sizes are noted, every team named");
   fu.unmount();
 }
 // 212.1 — the team's strokes, never a player's own: a team whose FIRST player is a 24.8 used to show that
@@ -168,7 +180,7 @@ ok(m.matches.length === 1 && /^Team (1|2) (won|\\d+ UP)|All square|Halved/.test(
   const v = scrambleRowValue(row, false);
   const tp = row.toPar < 0 ? `-${-row.toPar}` : row.toPar === 0 ? "E" : `+${row.toPar}`;
   ok(v === `${row.net} net (${row.gross} gross, ${tp} thru 15)`, `unfinished: "49 net (67 gross, -9 thru 15)" style (got ${v})`);
-  ok(rc.headline === `Team 1 wins the scramble — ${row.net} net (${row.gross} gross, ${tp} thru 15)`, `the headline reads the same (got ${rc.headline})`);
+  ok(rc.headline === `Karan/Sam/Probir/Hp wins the scramble — ${row.net} net (${row.gross} gross, ${tp} thru 15)`, `the headline reads the same (got ${rc.headline})`);
   ok(scrambleRowValue({ ...row, thru: 18, holes: 18 }, false) === `${row.net} net (${row.gross} gross, ${tp})`, "a full round: net, gross and net to par");
 }
 // 212.14 — the scramble scorecard (owner): team headers and a compact table, not the per-player layout

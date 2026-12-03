@@ -600,7 +600,7 @@ export function RoundSetup({ index, saveIndex, activeGroupId, activeGroupName, o
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
               <label style={{ color: C.sage, fontSize: 12 }}>Tees</label>
               <button onClick={() => setEditingTee((v) => !v)}
-                style={{ background: "none", border: "none", color: C.gold, fontSize: 12, fontWeight: 700, cursor: "pointer", padding: 0 }}>
+                style={{ minHeight: 24, background: "none", border: "none", color: C.gold, fontSize: 12, fontWeight: 700, cursor: "pointer", padding: 0 }}>
                 {editingTee ? "done editing" : "✎ override / add tee"}
               </button>
             </div>

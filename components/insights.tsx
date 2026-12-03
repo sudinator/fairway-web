@@ -1,6 +1,7 @@
 "use client";
 // 212.18 — Insights (owner, Oct 22): a dashboard card with the two strongest findings, opening a full Insights screen —
 // scoring against par by hole type, difficulty and stretch, consistency, and every finding. lib/insights computes it.
+import { noSplit } from "@/lib/no-split";
 import { recordFeatureUse } from "@/lib/activity";
 import { createClient } from "@/lib/supabase";
 import React, { useMemo, useState } from "react";
@@ -55,7 +56,7 @@ function Bars({ title, buckets }: { title: string; buckets: Bucket[] }) {
       {buckets.map((b) => (
         <div key={b.key} data-insight-bucket={b.key} style={{ marginTop: 10 }}>
           <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13 }}>
-            <span style={{ color: C.cream }}>{b.label[0].toUpperCase() + b.label.slice(1)}</span>
+            <span style={{ color: C.cream }}>{noSplit(b.label[0].toUpperCase() + b.label.slice(1))}</span>
             <span style={{ color: C.cream, fontWeight: 800 }}>{toPar(b.avgToPar)}<span style={{ color: C.sage, fontWeight: 500 }}> a hole{b.netAvg != null ? ` · ${toPar(b.netAvg)} vs your game` : ""}</span></span>
           </div>
           <div style={{ height: 8, background: C.green, borderRadius: 999, marginTop: 4, overflow: "hidden" }}>
@@ -93,7 +94,7 @@ export function InsightsScreen({ ins, onClose }: { ins: Insights; onClose: () =>
             ["Three-putts", ins.threePutts != null ? `${ins.threePutts.toFixed(1)} per complete 18-hole putting card` : "needs 5 complete 18-hole putting cards"],
           ].map(([k, v]) => (
             <div key={k} style={{ display: "flex", justifyContent: "space-between", gap: 10, marginTop: 10, fontSize: 14 }}>
-              <span style={{ color: C.cream }}>{k}</span><span style={{ color: C.cream, fontWeight: 800, textAlign: "right" }}>{v}</span>
+              <span style={{ color: C.cream }}>{noSplit(k)}</span><span style={{ color: C.cream, fontWeight: 800, textAlign: "right" }}>{noSplit(v)}</span>
             </div>
           ))}
         </div>

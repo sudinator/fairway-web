@@ -7,7 +7,53 @@
 // exactly as they do for alternate shot.
 
 // 211.8: a_hcp / b_hcp — a team handicap the organizer entered (null / absent = calculated from its players).
-export type ScrambleGroup = { id: string; name: string; a: string[]; b: string[]; a_hcp?: number | null; b_hcp?: number | null; tee?: number | null };
+// 212.142: a_name / b_name — a team v team game's two team names (a one-leaderboard team's name is `name`).
+export type ScrambleGroup = { id: string; name: string; a: string[]; b: string[]; a_hcp?: number | null; b_hcp?: number | null; tee?: number | null; a_name?: string | null; b_name?: string | null };
+
+/** 212.142's default names ("Team Hogan"): read as defaults, never as an organizer's nickname (212.143 — the owner
+ *  swapped them for the players' own names). */
+const LEGACY_LEGENDS = new Set(["Hogan", "Nicklaus", "Palmer", "Snead", "Jones", "Hagen", "Sarazen", "Nelson", "Vardon", "Watson",
+  "Trevino", "Ballesteros", "Faldo", "Woods", "Mickelson", "Els", "Norman", "Casper", "Floyd", "Miller",
+  "Irwin", "Stewart", "Langer", "Woosnam", "Olazabal", "McIlroy", "Spieth", "Scheffler", "Rahm", "Couples",
+  "Singh", "Price", "Thomson", "Locke", "Morris", "Zaharias", "Wright", "Rawls", "Berg", "Whitworth",
+  "Suggs", "Lopez", "Sorenstam", "Webb", "Pak", "Ochoa", "Inkster", "Davies", "Ko", "Korda"]);
+
+/** A NICKNAME the organizer gave a team, or null when the stored name is a default — "Team 3", "Match 1", or one of
+ *  212.142's legend names. Without a nickname a team is named after its players (playersTeamName). */
+export const storedName = (x: string | null | undefined) => {
+  const t = (x ?? "").trim();
+  if (!t || /^(Team|Match) \d+$/.test(t)) return null;
+  const legend = /^Team (\S+)$/.exec(t);
+  return legend && LEGACY_LEGENDS.has(legend[1]) ? null : t;
+};
+
+// ── 212.143: a team is named after its players ───────────────────────────────────────────────────────────────────
+// Owner, Dec 2: "name the teams after the last names of the players — something like Sud/Srinivasan/Sarin/Rathore …
+// Sud+3 is better than S/S/S/R if it is too long". One rule for every team format.
+const SUFFIX = /^(jr\.?|sr\.?|ii|iii|iv|v)$/i;
+/** "Amit Sud" → "Sud"; "DeShawn Brooks Jr." → "Brooks"; a one-word name (a guest) → itself. */
+export function lastNameOf(display: string | null | undefined): string {
+  const parts = (display ?? "").trim().split(/\s+/).filter(Boolean);
+  while (parts.length > 1 && SUFFIX.test(parts[parts.length - 1])) parts.pop();
+  return parts[parts.length - 1] ?? "?";
+}
+/**
+ * A team's name from its players, in line-up order: `full` "Sud/Srinivasan/Sarin/Rathore", `short` "Sud +3" (the first
+ * player and a count — where space is tight). Two players sharing a last name in `scope` (the team, or the match it is
+ * in) get a first initial: "Patel R/Patel N".
+ */
+export function playersTeamName(names: (string | null | undefined)[], scope: (string | null | undefined)[] = names): { full: string; short: string } {
+  const lasts = names.map(lastNameOf);
+  const clash = (ln: string) => scope.filter((n) => lastNameOf(n).toLowerCase() === ln.toLowerCase()).length > 1;
+  const label = names.map((n, i) => {
+    if (!clash(lasts[i])) return lasts[i];
+    const first = (n ?? "").trim().split(/\s+/)[0] ?? "";
+    return first && first !== lasts[i] ? `${lasts[i]} ${first[0].toUpperCase()}` : lasts[i];
+  });
+  if (!label.length) return { full: "Team", short: "Team" };
+  return { full: label.join("/"), short: label.length > 1 ? `${label[0]} +${label.length - 1}` : label[0] };
+}
+
 export type TeamPlayer = { key: string; ch: number | null };
 
 /** Team sizes as even as possible within 2–4 (e.g. 10 players in teams of 4 → 4, 3, 3). null = can't (fewer than 2).
@@ -39,25 +85,74 @@ export function balanceScrambleTeams(players: TeamPlayer[], size: 1 | 2 | 3 | 4,
     t += dir;
     if (t < 0 || t >= teams.length) { dir = -dir; t += dir; }
   }
-  if (mode === "field") return teams.map((a, i) => ({ id: `team-${i + 1}`, name: `Team ${i + 1}`, a, b: [] }));
+  // 212.143: no name is stored — a team is named after its players until the organizer gives it a nickname
+  if (mode === "field") {
+    const out: ScrambleGroup[] = teams.map((a, i) => ({ id: `team-${i + 1}`, name: `Team ${i + 1}`, a, b: [] }));
+    // 212.142 (item 9): pairs share foursomes — balanced, the strongest pair (lowest combined course handicap) with
+    // the weakest, the next with the next; an odd pair plays as a twosome. Teams of 3–4 play alone (no tee set: the
+    // tee-group rules give them a group each). Saved as each pair's tee group, which the organizer can still move.
+    const chOf = new Map(players.map((p) => [p.key, p.ch ?? 99]));
+    const pairs = out.filter((g) => g.a.length === 2).map((g) => ({ g, sum: g.a.reduce((t, k) => t + (chOf.get(k) ?? 99), 0) }))
+      .sort((x, y) => x.sum - y.sum || x.g.id.localeCompare(y.g.id));
+    if (size === 2 || pairs.length >= 2) {
+      let lo = 0, hi = pairs.length - 1, tee = 1;
+      while (lo <= hi) { pairs[lo].g.tee = tee; if (hi !== lo) pairs[hi].g.tee = tee; tee++; lo++; hi--; }
+    }
+    return out;
+  }
   const out: ScrambleGroup[] = [];
   for (let i = 0; i < teams.length; i += 2) out.push({ id: `match-${i / 2 + 1}`, name: `Match ${i / 2 + 1}`, a: teams[i], b: teams[i + 1] ?? [] });
   return out;
 }
 
-/** Every team as { group, side, members } — the leaderboard and the scorecard read teams this way. */
-export function scrambleTeamsOf(groups: ScrambleGroup[] | null | undefined, sideNames?: [string, string] | null): { groupId: string; side: "a" | "b"; name: string; members: string[]; hcp: number | null }[] {
-  const out: { groupId: string; side: "a" | "b"; name: string; members: string[]; hcp: number | null }[] = [];
+export type TeamOf = { groupId: string; side: "a" | "b"; name: string; short: string; nick: boolean; members: string[]; hcp: number | null };
+/** Every team as { group, side, members } — the leaderboard and the scorecard read teams this way. 212.143: `nameOf`
+ *  (player key → display name) names each team after its players — `name` the full form, `short` "Sud +3"; without it
+ *  (no players to hand) a team without a nickname reads "Team N". `nick`: the organizer gave the team its name. */
+export function scrambleTeamsOf(groups: ScrambleGroup[] | null | undefined, sideNames?: [string, string] | null, nameOf?: (key: string) => string | null | undefined): TeamOf[] {
+  const out: TeamOf[] = [];
   let n = 0;
+  // 212.143 (cold review): a shared last name anywhere on the board gets initials, so two teams never read the same
+  const everyone = (groups || []).flatMap((g) => [...(g.a || []), ...(g.b || [])]);
   for (const g of groups || []) for (const side of ["a", "b"] as const) {
     const members = (g[side] || []) as string[];
     if (!members.length) continue;
     n++;
     const h = g[side === "a" ? "a_hcp" : "b_hcp"];
     // 212.5: a Ryder Cup scramble's sides are the Cup's teams ("Reds", "Blues") — each group is one match
-    out.push({ groupId: g.id, side, name: sideNames ? sideNames[side === "a" ? 0 : 1] : `Team ${n}`, members, hcp: typeof h === "number" && Number.isFinite(h) ? h : null });
+    const t = teamNameOf(g, side, n, sideNames, nameOf, everyone);
+    out.push({ groupId: g.id, side, name: t.full, short: t.short, nick: t.nick, members, hcp: typeof h === "number" && Number.isFinite(h) ? h : null });
   }
   return out;
+}
+
+/** 212.142: a team v team match's two NICKNAMES — kept as a_name / b_name and in the match's own name ("The Hackers v
+ *  The Duffers"), which every feed already carries (the live page reads them from it — no migration). */
+export function versusNamed(g: ScrambleGroup, aName: string | null, bName: string | null): ScrambleGroup {
+  // 212.143: only NICKNAMES are stored (a team without one is named after its players); "The Hackers v " keeps side b's blank
+  return { ...g, a_name: aName, b_name: bName, name: aName || bName ? `${aName ?? ""} v ${bName ?? ""}` : (/^Match \d+$/.test(g.name) ? g.name : "Match 1") };
+}
+const fromVersusName = (name: string | null | undefined, side: "a" | "b") => {
+  const parts = (name ?? "").split(" v ");
+  return parts.length === 2 ? storedName(parts[side === "a" ? 0 : 1]) : null;
+};
+
+/** 212.143: one team's name — the Cup's side; else the organizer's nickname; else its players ("Sud/Rathore"), with
+ *  "Patel R" where two in the match share a last name; else (no names to hand) "Team N". */
+export function teamNameOf(g: Pick<ScrambleGroup, "name" | "a" | "b" | "a_name" | "b_name">, side: "a" | "b", n: number, sideNames?: [string, string] | null, nameOf?: (key: string) => string | null | undefined, scopeKeys?: string[]): { full: string; short: string; nick: boolean } {
+  if (sideNames) { const s = sideNames[side === "a" ? 0 : 1]; return { full: s, short: s, nick: true }; }
+  const own = side === "a" && !(g.b || []).length ? storedName(g.name) : (storedName(side === "a" ? g.a_name : g.b_name) ?? fromVersusName(g.name, side));
+  if (own) return { full: own, short: own, nick: true };
+  const members = (g[side] || []) as string[];
+  if (nameOf && members.length) {
+    const scope = (scopeKeys ?? [...(g.a || []), ...(g.b || [])]).map((k) => nameOf(k));
+    const t = playersTeamName(members.map((k) => nameOf(k)), scope);
+    return { ...t, nick: false };
+  }
+  return { full: `Team ${n}`, short: `Team ${n}`, nick: false };
+}
+export function scrambleTeamName(g: Pick<ScrambleGroup, "name" | "a" | "b" | "a_name" | "b_name">, side: "a" | "b", n: number, sideNames?: [string, string] | null, nameOf?: (key: string) => string | null | undefined): string {
+  return teamNameOf(g, side, n, sideNames, nameOf).full;
 }
 
 /** Setup is complete: every player on exactly one team of 2–4 (or 1 in a "teammates outside the app" game, where
@@ -78,6 +173,9 @@ export function scrambleSetupProblem(groups: ScrambleGroup[] | null | undefined,
   const missing = playerKeys.filter((k) => !placed.includes(k)).length;
   if (missing) return `${missing} player${missing === 1 ? " isn't" : "s aren't"} on a team yet.`;
   if (mode === "field" && gs.some((g) => !g.a.length && !g.b.length)) return "A team has no players — add players to it or remove it.";
+  // 212.142 (cold review): one leaderboard keeps one team per group — a match-shaped line-up left over from team v team
+  // would hide its second team
+  if (mode === "field" && !solo && gs.some((g) => g.b.length)) return "These teams were made for team v team — balance them again for one leaderboard.";
   // 212.3 (checked before the general size rule, so a Cup reads it by match and side): a Ryder Cup scramble — every team in every match has exactly the session's number of players
   if (opts.exact) for (const g of gs) for (const side of ["a", "b"] as const) {
     if (g[side].length !== opts.exact) return `${g.name}: ${opts.sideNames?.[side === "a" ? 0 : 1] ?? (side === "a" ? "Team A" : "Team B")} have ${g[side].length} of ${opts.exact} players.`;
@@ -146,5 +244,21 @@ export function scrambleTeeGroups(groups: ScrambleGroup[] | null | undefined, mo
   // 3. number the groups 1..n in the order their first team appears
   const num = new Map<string, number>();
   for (const g of gs) { const k = label.get(g.id)!; if (!num.has(k)) num.set(k, num.size + 1); out.set(g.id, num.get(k)!); }
+  return out;
+}
+
+/** 212.142 (owner: "the groups still remain, it is typically a max of 4 people playing a hole at a time"): a Ryder Cup
+ *  Lowdown's tee groups. A match of 2 v 2 shares one foursome; at 3 v 3 or 4 v 4 each team plays as its own group and
+ *  the match is scored across the two cards. Returns "<match id>:a" / "<match id>:b" → group number 1..n, in match order. */
+export function cupLowdownTeeGroups(matches: ScrambleGroup[] | null | undefined): Map<string, number> {
+  const out = new Map<string, number>();
+  let n = 0;
+  for (const m of matches || []) {
+    const a = m.a?.length ?? 0, b = m.b?.length ?? 0;
+    if (!a && !b) continue;
+    if (a + b <= SCRAMBLE_GROUP_MAX) { n++; if (a) out.set(`${m.id}:a`, n); if (b) out.set(`${m.id}:b`, n); continue; }
+    if (a) out.set(`${m.id}:a`, ++n);
+    if (b) out.set(`${m.id}:b`, ++n);
+  }
   return out;
 }

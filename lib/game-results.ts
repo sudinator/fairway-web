@@ -3,7 +3,7 @@
 // completion notification all read the same numbers. Each rule is kept exactly as the view had it:
 // singles call a match decided when the engine returns a result; four-ball / alternate shot when the
 // lead exceeds the holes left or every hole is played.
-import { matchStatus, fourballStatus, altShotStatus, computeTrifecta, computeSkins, computeHeadToHeadSkins, computeTeamBestBallSkins, type FourballMember, type SkinPlayer } from "@/lib/golf";
+import { matchStatus, fourballStatus, altShotStatus, computeTrifecta, computeSkins, computeHeadToHeadSkins, computeTeamBestBallSkins, type FourballMember, type SkinPlayer, resultHoles } from "@/lib/golf";
 import { shapeOf, skinsTieOf } from "@/lib/game-shape";
 import { pkey, chBasis, altShotSides } from "@/lib/game-shape";
 import { readAltShotSideScores } from "@/lib/alt-shot-scores";
@@ -53,7 +53,7 @@ export function singlesTeamStandings(game: Game, players: Player[]): TeamStandin
   (game.pairings || []).forEach((pr) => {
     const pa = playerOf(pr.a), pb = playerOf(pr.b);
     if (!pa || !pb) return;
-    const st = matchStatus(game.holes_meta, pa.scores || [], pb.scores || [], chBasis(pa, game.course_par, game.holes_meta?.length), chBasis(pb, game.course_par, game.holes_meta?.length), game.allowance_pct ?? 100);
+    const st = matchStatus(resultHoles(game), pa.scores || [], pb.scores || [], chBasis(pa, game.course_par, game.holes_meta?.length), chBasis(pb, game.course_par, game.holes_meta?.length), game.allowance_pct ?? 100);
     const ta = pa.team, tb = pb.team;
     if (!ta || !tb || ta === tb) return;
     valid++;
@@ -86,8 +86,8 @@ export function foursomeTeamStandings(game: Game, players: Player[], altShotScor
     if (isAltShot && !alt) return;
     valid++;
     const st = isAltShot
-      ? altShotStatus(game.holes_meta, alt!.a as never, alt!.b as never)
-      : fourballStatus(game.holes_meta, membersOf(game, players, f), f.a, f.b, game.allowance_pct ?? 100, game.team_score_mode === "aggregate" ? "aggregate" : "best_ball");
+      ? altShotStatus(resultHoles(game), alt!.a as never, alt!.b as never)
+      : fourballStatus(resultHoles(game), membersOf(game, players, f), f.a, f.b, game.allowance_pct ?? 100, game.team_score_mode === "aggregate" ? "aggregate" : "best_ball");
     if (st.thru === 0) return;
     const decided = st.thru === holesCount || Math.abs(st.lead) > holesCount - st.thru;
     if (decided) dec++;
@@ -107,7 +107,7 @@ export function trifectaResults(game: Game, players: Player[], teamKeys: [string
     if (!f.a.length || !f.b.length) return;
     const ta = playerOf(f.a[0])?.team, tb = playerOf(f.b[0])?.team;
     if (!ta || !tb || ta === tb) return;
-    const r = computeTrifecta(game.holes_meta, membersOf(game, players, f), f.a, f.b, game.allowance_pct ?? 100, mode, !!f.swap);
+    const r = computeTrifecta(resultHoles(game), membersOf(game, players, f), f.a, f.b, game.allowance_pct ?? 100, mode, !!f.swap);
     pts[ta] = (pts[ta] ?? 0) + r.aPts;
     pts[tb] = (pts[tb] ?? 0) + r.bPts;
     const flip = ta !== teamKeys[0];
@@ -126,7 +126,7 @@ export function skinsTotals(game: Game, players: Player[]): { byPlayer: Record<s
     let a = 0, b = 0, carry = 0;
     (game.foursomes || []).forEach((f) => {
       if (!f.a.length || !f.b.length) return;
-      const r = computeTeamBestBallSkins(game.holes_meta, membersOf(game, players, f), f.a, f.b, game.allowance_pct ?? 100, game.team_score_mode === "aggregate" ? "aggregate" : "best_ball", skinsTieOf(game));
+      const r = computeTeamBestBallSkins(resultHoles(game), membersOf(game, players, f), f.a, f.b, game.allowance_pct ?? 100, game.team_score_mode === "aggregate" ? "aggregate" : "best_ball", skinsTieOf(game));
       a += r.skinsBySide.a || 0; b += r.skinsBySide.b || 0; carry += r.carryAtEnd;
     });
     return { byPlayer: {}, byTeam: { A: a, B: b }, carry };
@@ -135,7 +135,7 @@ export function skinsTotals(game: Game, players: Player[]): { byPlayer: Record<s
     const byPlayer: Record<string, number> = {}; let carry = 0;
     (game.pairings || []).forEach((pr) => {
       const pa = sp(pr.a), pb = sp(pr.b); if (!pa || !pb) return;
-      const r = computeHeadToHeadSkins(game.holes_meta, pa, pb, game.allowance_pct ?? 100, skinsTieOf(game));
+      const r = computeHeadToHeadSkins(resultHoles(game), pa, pb, game.allowance_pct ?? 100, skinsTieOf(game));
       Object.entries(r.skinsBySide).forEach(([id, n]) => { byPlayer[id] = (byPlayer[id] || 0) + n; });
       carry += r.carryAtEnd;
     });

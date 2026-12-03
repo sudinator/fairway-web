@@ -154,7 +154,7 @@ export function ContestsSection({
                         ) : <span style={{ color: C.sage, fontSize: 12.5 }}>no entries yet</span>}
                       </div>
                       {w.attempts.length > 1 && (
-                        <button onClick={() => setExpand(expanded ? null : key)} style={{ background: "none", border: "none", color: C.sage, fontSize: 11, cursor: "pointer", padding: 2 }}>
+                        <button onClick={() => setExpand(expanded ? null : key)} style={{ minHeight: 24, background: "none", border: "none", color: C.sage, fontSize: 11, cursor: "pointer", padding: 2 }}>
                           {expanded ? "hide" : `${w.attempts.length} attempts`}
                         </button>
                       )}
@@ -171,7 +171,7 @@ export function ContestsSection({
                               <span style={{ color: C.cream, fontFamily: "Georgia, serif", minWidth: 52 }}>{fmtContestValue(c.unit, a.value)}</span>
                               <span style={{ color: C.sage, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{a.player_name}</span>
                               {canVoid && !isEnded && (
-                                <button onClick={() => voidEntry(a)} style={{ background: "none", border: "none", color: C.overRedDark, fontSize: 11, cursor: "pointer", padding: 2 }}>void</button>
+                                <button onClick={() => voidEntry(a)} style={{ minHeight: 24, background: "none", border: "none", color: C.overRedDark, fontSize: 11, cursor: "pointer", padding: 2 }}>void</button>
                               )}
                             </div>
                           );

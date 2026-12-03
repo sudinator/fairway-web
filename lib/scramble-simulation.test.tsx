@@ -118,9 +118,9 @@ for (let g = 0; g < 240; g++) {
     const exp = teamDefs.map((t, i) => {
       let gross = 0, net = 0, par = 0, played = 0;
       holes.forEach((h, k) => { const s = t.scores[k]; if (s == null) return; played++; gross += s; par += h.par; net += s - refStrokes(expectedHcp[i], h.si, 18); });
-      return { name: `Team ${i + 1}`, netToPar: net - par, thru: played };
+      return { key: r.teams[i].key, netToPar: net - par, thru: played };   // 212.143: teams are named after their players — matched by key
     });
-    r.board.forEach((b) => { const e = exp.find((x) => x.name === b.name)!; expect(b.netToPar === e.netToPar && b.thru === e.thru, `g${g} ${b.name}: net to par ${b.netToPar} thru ${b.thru}, expected ${e.netToPar} thru ${e.thru}`); });
+    r.board.forEach((b) => { const e = exp.find((x) => x.key === b.key)!; expect(b.netToPar === e.netToPar && b.thru === e.thru, `g${g} ${b.name}: net to par ${b.netToPar} thru ${b.thru}, expected ${e.netToPar} thru ${e.thru}`); });
     for (let k = 1; k < r.board.length; k++) expect(r.board[k - 1].netToPar <= r.board[k].netToPar, `g${g}: leaderboard out of order`);
     for (let k = 1; k < r.board.length; k++) if (r.board[k].netToPar === r.board[k - 1].netToPar) expect(r.board[k].rank === r.board[k - 1].rank && r.board[k].pos.startsWith("T"), `g${g}: a tie isn't shared`);
   }

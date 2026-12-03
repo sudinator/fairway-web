@@ -8,12 +8,14 @@
  */
 import type { Game, Player } from "@/lib/game-types";
 import * as PS from "@/lib/player-scoring";
-import { courseHandicapOf } from "@/lib/game-shape";
+import { courseHandicapOf, pkey } from "@/lib/game-shape";
 import { matchOutcomes } from "@/lib/match-outcomes";
+import { colosseumStandings } from "@/lib/colosseum";
+import { lowdownResults } from "@/lib/lowdown";
 import { buildHighlights } from "@/lib/game-highlights";
 import { indivSegScheme, segRanges, segValues, segLeadersFor } from "@/lib/segments";
 
-export const STANDINGS_FORMATS = new Set(["stableford", "stroke", "fourball", "trifecta"]);
+export const STANDINGS_FORMATS = new Set(["stableford", "stroke", "fourball", "trifecta", "colosseum", "lowdown"]);   // 212.136: + Colosseum (own ball); 212.141: + Lowdown (own ball, team result)
 export const STANDINGS_MIN_GAMES = 5;
 
 export type StandingRow = {
@@ -89,6 +91,42 @@ export function seasonStandings(games: Game[], playersByGame: Record<string, Pla
         for (const l of segLeadersFor(finishers.map((p) => ({ p, seg: segValues(p, game, ranges) })), game, ranges)) {
           if (!l.complete || l.val == null) continue;
           for (const nm of l.who) { const p = finishers.find((x) => x.display_name === nm); const r = p && row(p); if (r) r.segments++; }
+        }
+      }
+    }
+    // Colosseum (212.136): the table's first place is a win (never each of the 7 match wins — that would swamp the
+    // column); every match goes into the match record
+    if (game.game_type === "colosseum") {
+      const st = colosseumStandings(game, players);
+      for (const t of st.rows) {
+        const p = finishers.find((x) => pkey(x) === t.key); const r = p && row(p); if (!r) continue;
+        if (t.rank === 1 && t.played > 0) r.wins++;
+        if (t.rank <= 3 && finishers.length >= 5) r.top3++;
+      }
+      for (const m of matchOutcomes(game, players)) {
+        for (const side of ["a", "b"] as const) for (const sd of m[side]) {
+          const p = players.find((x) => x.user_id === sd.userId); const r = p && row(p); if (!r) continue;
+          if (m.winner === "halved") r.matchH++; else if (m.winner === side) r.matchW++; else r.matchL++;
+        }
+      }
+    }
+    // Lowdown (212.141, spec): the winning team is a win for each of its players — first on the leaderboard, first in
+    // the round robin, or the winner of the one match; match play's matches go into the match record
+    if (game.game_type === "lowdown") {
+      const res = lowdownResults(game as never, players as never);
+      const winners = res.mode === "stroke" ? res.board.filter((x) => x.thru > 0 && x.rank === 1).map((x) => x.key)
+        : res.standings.length ? res.standings.filter((x) => x.played > 0 && x.rank === 1).map((x) => x.key)
+        : res.matches.filter((m) => m.status.decided && m.status.lead !== 0).map((m) => (m.status.lead > 0 ? m.a : m.b));
+      const top3 = res.mode === "stroke" && res.board.filter((x) => x.thru > 0).length >= 5 ? res.board.filter((x) => x.thru > 0 && x.rank <= 3).map((x) => x.key) : [];
+      for (const c of res.cards) for (const k of c.members) {
+        const p = finishers.find((x) => pkey(x) === k); const r = p && row(p); if (!r) continue;
+        if (winners.includes(c.key)) r.wins++;
+        if (top3.includes(c.key)) r.top3++;
+      }
+      for (const m of matchOutcomes(game, players)) {
+        for (const side of ["a", "b"] as const) for (const sd of m[side]) {
+          const p = players.find((x) => x.user_id === sd.userId); const r = p && row(p); if (!r) continue;
+          if (m.winner === "halved") r.matchH++; else if (m.winner === side) r.matchW++; else r.matchL++;
         }
       }
     }

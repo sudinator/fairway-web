@@ -1,4 +1,5 @@
 "use client";
+import { noSplit } from "@/lib/no-split";
 import { askConfirm } from "@/components/confirm";
 import { scrambleResults } from "@/lib/scramble-game";
 import { holeSkip } from "@/lib/hole-skip";
@@ -49,8 +50,8 @@ import {
   type BetPlayer,
   type BetSplit,
   markerOwnsMyRow,
-  mergeBackupRow,
-} from "@/lib/golf";
+  mergeBackupRow, playedThrough } from "@/lib/golf";
+import { lowdownSitOuts, lowdownCards, lowdownTeamsOf } from "@/lib/lowdown";
 import { pkey, chBasis, shapeOf, dotStrokes, fullStrokes, strokeSets, altShotSides, scrambleTeamHandicapFor } from "@/lib/game-shape";
 import { randomTeeGroups, teamGroupSlotChoices, type GPlayer, groupShapeOk, allowsOneShortGroup } from "@/lib/grouping";
 import { notifyError } from "@/components/toast";
@@ -193,7 +194,7 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
     }
     // SCRAMBLE (211.1): one ball per TEAM — each team in this group is one row, scores from game_alt_shot_scores.
     if (gt === "scramble" && Array.isArray(game.foursomes)) {
-      const allTeams = scrambleTeamsOf(game.foursomes as never, cupSideNames(game));
+      const allTeams = scrambleTeamsOf(game.foursomes as never, cupSideNames(game), (k) => strokePool.find((p) => pkey(p) === k)?.display_name);   // 212.143: named after its players
       const out: Col[] = [];
       for (const f of game.foursomes) {
         if (![...f.a, ...f.b].some((uid) => ps.some((p) => pkey(p) === uid))) continue;
@@ -259,6 +260,22 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
         return out.length ? out : ps.map((p) => ({ type: "player" as const, p }));
       }
     }
+    // 212.142 (owner: "Group scorecards — should show team names"): a Lowdown card's columns grouped by team, in the
+    // team's line-up order (also the sit-out rotation's), a divider between teams; the team names ride above them
+    if (gt === "lowdown") {
+      const out: Col[] = [];
+      const placed = new Set<string>();
+      for (const t of lowdownTeamsOf(game as never, (allPlayers ?? players) as never)) {
+        const mine = t.members.map((k) => ps.find((p) => pkey(p) === k)).filter((p): p is Player => !!p);
+        if (!mine.length) continue;
+        if (out.length) out.push({ type: "divider" });
+        mine.forEach((p) => { out.push({ type: "player", p }); placed.add(p.id); });
+      }
+      const rest = ps.filter((p) => !placed.has(p.id));
+      if (out.length && rest.length) out.push({ type: "divider" });
+      rest.forEach((p) => out.push({ type: "player", p }));
+      if (out.length) return out;
+    }
     // 212.111: every other format alphabetical — a stable order, never the order the rows happened to arrive in
     return [...ps].sort((a, b) => a.display_name.localeCompare(b.display_name)).map((p) => ({ type: "player" as const, p }));
   })();
@@ -288,7 +305,51 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
   const cell: React.CSSProperties = { position: "relative", background: C.cell, borderRadius: 6, height: 42, display: "flex", alignItems: "center", justifyContent: "center" };
   const agg: React.CSSProperties = { position: "relative", background: C.greenLight, borderRadius: 6, height: 30, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontSize: 15, fontWeight: 800 };
 
-  const isStrokePlay = game.game_type === "stroke";   // 212.22: net score badges, not Stableford points
+  // 212.22: net score badges, not Stableford points. 212.141: a Lowdown counts NETS too.
+  const isStrokePlay = game.game_type === "stroke" || game.game_type === "lowdown";
+  // 212.141: who sits out which hole (uneven Lowdown teams rotate) — the cell greys and says so; a score there still saves
+  const sitOuts = game.game_type === "lowdown" ? lowdownSitOuts(game as never, (allPlayers ?? players) as never) : null;
+  // 212.142 (item 11): the scores that COUNTED for the team, once its hole is complete — the green highlight
+  const ldCards = game.game_type === "lowdown" ? lowdownCards(game as never, (allPlayers ?? players) as never) : null;
+  const countedAt = (p: Player, i: number) => !!ldCards?.some((c) => c.holes[i]?.complete && c.holes[i].counted.includes(pkey(p)));
+  // 212.143 (owner, Dec 2: "flag a missing score rather than ignore it … often there is 1 marker scoring so they might
+  // have missed entering the score"): a blank on a hole the group has moved past — someone on the card has a score on a
+  // LATER hole — is flagged on its cell and listed above the card, in every format (a team's score in a scramble or
+  // alternate shot). A no-show isn't expected to score; a Lowdown sit-out needn't.
+  // in PLAY order (a shotgun start on 10 runs 10..18, 1..9 — cold review): the holes the card has played through, the
+  // furthest one still coming in. A team column (scramble / alternate shot) is never "a no-show" — its first member may be.
+  const cardThrough = playedThrough(cols.filter((c): c is Extract<typeof c, { type: "player" }> => c.type === "player").map((c) => (c.p.scores || []) as (number | null)[]), meta.length);
+  const isMissing = (p: Player, i: number, team = false) => cardThrough.through[i] && i !== cardThrough.last && (team || !p.no_show) && !((p.scores?.[i] ?? 0) > 0) && !sitOuts?.get(pkey(p))?.has(i);
+  const missingList = (() => {
+    const byHole: { hole: number; names: string[] }[] = [];
+    meta.forEach((m, i) => {
+      const names = cols.filter((c): c is Extract<typeof c, { type: "player" }> => c.type === "player").filter((c) => isMissing(c.p, i, !!c.altSide)).map((c) => c.altSide ? c.altSide.name : c.p.display_name);
+      if (names.length) byHole.push({ hole: m.n, names });
+    });
+    return byHole;
+  })();
+  const missingBanner = missingList.length ? (
+    <div data-missing-scores role="status" style={{ background: C.card, color: C.ink, borderRadius: 10, padding: "8px 12px", marginBottom: 8, fontSize: 13, lineHeight: 1.45, boxShadow: `inset 3px 0 0 ${C.birdie}` }}>
+      <b style={{ color: C.birdie }}>Missing {missingList.length === 1 ? "score" : "scores"}</b>
+      {missingList.slice(0, 4).map((x) => <div key={x.hole}>Hole {x.hole}: no score for {x.names.join(", ")}</div>)}
+      {missingList.length > 4 ? <div>…and {missingList.length - 4} more hole{missingList.length - 4 === 1 ? "" : "s"}</div> : null}
+    </div>
+  ) : null;
+  // 212.142 (item 10): each team's name over its columns ("Team Hogan", or the Cup side) — one band above the holes
+  const ldBand = (() => {
+    if (game.game_type !== "lowdown") return null;
+    const teamOf = new Map<string, string>();
+    for (const t of lowdownTeamsOf(game as never, (allPlayers ?? players) as never)) for (const k of t.members) teamOf.set(k, t.members.length >= 3 ? t.short : t.name);   // 212.143: "Sud +3" for a team of 3–4
+    const segs: { name: string; n: number }[] = [];
+    let cur: { name: string; n: number } | null = null;
+    for (const c of cols) {
+      if (c.type === "divider") { cur = null; continue; }
+      const name = teamOf.get(pkey(c.p)) ?? "";
+      if (!cur) { cur = { name, n: 0 }; segs.push(cur); }
+      cur.n++;
+    }
+    return segs.some((x) => x.name) ? segs : null;
+  })();
   const sums = (p: Player, from: number, to: number) => {
     let g = 0, net = 0, mPts = 0, cPts = 0;
     for (let i = from; i <= to && i < meta.length; i++) {
@@ -368,6 +429,7 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
     );
     return (
       <div data-scramble-card>
+        {missingBanner}
         {/* one header per team */}
         <div style={{ display: "grid", gridTemplateColumns: teams.length > 1 ? "1fr 1fr" : "1fr", gap: 8, marginBottom: 10 }}>
           {teams.map((c) => {
@@ -398,7 +460,7 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
         {/* 212.16: team v team — the match status first (the leaderboard's own calculation) */}
         {game.scramble_mode === "match" && teams.length === 2 ? (() => {
           const m = scrambleResults(game, strokePool as never, altShotScores as never).matches.find((x) => x.groupId === teams[0].altSide!.foursomeId);
-          return m ? <div data-scramble-match-status style={{ background: C.greenLight, borderRadius: 10, padding: "8px 12px", marginBottom: 10, color: C.cream, fontSize: 16, fontWeight: 800, textAlign: "center" }}>{m.line}</div> : null;
+          return m ? <div data-scramble-match-status style={{ background: C.greenLight, borderRadius: 10, padding: "8px 12px", marginBottom: 10, color: C.cream, fontSize: 16, fontWeight: 800, textAlign: "center" }}>{noSplit(m.line)}</div> : null;
         })() : null}
         <div style={{ color: C.sage, fontSize: 11, marginBottom: 6 }}>dots = team strokes · colour = net v par{game.scramble_min_drives ? " · initials = whose drive" : ""}</div>
         {/* the table */}
@@ -423,7 +485,9 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
                         {Array.from({ length: Math.min(Math.max(r.strokes, r.gives), 2) }).map((_, d) => strokeGlyph(r.key, BASIS_COLOR[r.key], r.strokes === 0 && r.gives > 0, d))}
                       </div>
                     ))}
-                    <span style={{ fontSize: 20, fontWeight: 800, color: gross != null && gross > 0 ? netColor(gross, recv, m.par) : "#C7C2B0" }}>{gross != null && gross > 0 ? gross : "·"}</span>
+                    {isMissing(c.p, k, true)
+                      ? <span data-missing style={{ fontSize: 12, fontWeight: 800, color: C.birdie }}>no score</span>
+                      : <span style={{ fontSize: 20, fontWeight: 800, color: gross != null && gross > 0 ? netColor(gross, recv, m.par) : "#C7C2B0" }}>{gross != null && gross > 0 ? gross : "·"}</span>}
                     {gross != null && gross > 0 ? <span style={{ position: "absolute", right: 6, bottom: 3, color: C.faint, fontSize: 11, fontWeight: 700 }}>net {gross - recv}</span> : null}
                     {drive ? <span style={{ position: "absolute", left: 6, bottom: 3, color: C.ink, fontSize: 11, fontWeight: 700 }}>{drive}</span> : null}
                   </div>
@@ -480,8 +544,9 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
             const oPts = stablefordPts(gross, m.par, recv);                    // orange = match handicap
             const bPts = relBasis ? stablefordPts(gross, m.par, indRecv) : null; // blue = course handicap
             return (
-              <div key={p.id + i} style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ color: colorFor(p), fontSize: 11, fontWeight: 700, textAlign: "center", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", marginBottom: 3 }}>{p.display_name}</div>
+              <div key={p.id + i} data-sits-out={sitOuts?.get(pkey(p))?.has(i) ? "" : undefined} data-missing={isMissing(p, i, !!c.altSide) ? "" : undefined} style={{ flex: 1, minWidth: 0 }}>
+                {/* 212.141: a Lowdown sit-out keeps the name (whose column it is) and says "out" — no dimming (contrast) */}
+                <div style={{ color: colorFor(p), fontSize: 11, fontWeight: 700, textAlign: "center", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", marginBottom: 3 }}>{sitOuts?.get(pkey(p))?.has(i) ? `out · ${p.display_name}` : p.display_name}</div>
                 <div data-hole-cell={`${i + 1}:${p.display_name}`}
                   style={{ position: "relative", background: C.cell, borderRadius: 6, height: 56, display: "flex", alignItems: "center", justifyContent: "center", cursor: !readOnly && (isMarker || (c.altSide ? c.altSide.memberIds.some((id) => strokePool.find((x) => x.id === id)?.user_id === user?.id) : p.user_id === user?.id)) ? "pointer" : "default", outline: readOnly ? "none" : isMarker ? "1px solid #E6E0CC" : ((c.altSide ? c.altSide.memberIds.some((id) => strokePool.find((x) => x.id === id)?.user_id === user?.id) : p.user_id === user?.id) ? "1px dashed #C9BF9B" : "none") }}
                   onClick={!readOnly && (isMarker || (c.altSide ? c.altSide.memberIds.some((id) => strokePool.find((x) => x.id === id)?.user_id === user?.id) : p.user_id === user?.id)) ? () => { openForScoring({ playerId: p.id, holeIdx: i, alt: c.altSide ? { foursomeId: c.altSide.foursomeId, side: c.altSide.side } : undefined }); } : undefined}>
@@ -496,7 +561,9 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
                       )}
                     </div>
                   ))}
-                  <span style={{ fontSize: 26, fontWeight: 800, color: gross != null && gross > 0 ? netColor(gross, recv, m.par) : "#C7C2B0" }}>{gross != null && gross > 0 ? gross : m.par}</span>
+                  {isMissing(p, i, !!c.altSide)
+                    ? <span style={{ fontSize: 12, fontWeight: 800, color: C.birdie, textAlign: "center", lineHeight: 1.1 }}>no score</span>
+                    : <span style={{ fontSize: 26, fontWeight: 800, color: gross != null && gross > 0 ? netColor(gross, recv, m.par) : "#C7C2B0" }}>{gross != null && gross > 0 ? gross : m.par}</span>}
                   {c.altSide && gross != null && gross > 0 && <span style={{ position: "absolute", bottom: 3, right: 4, color: C.faint, fontSize: 11, fontWeight: 800 }}>net {gross - recv}</span>}
                   {/* Stableford points are scored off the COURSE handicap. The second box here used to
                       show points computed on the MATCH basis — a number nobody scores — so it is gone (185.0). */}
@@ -506,7 +573,9 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
                       <span style={{ position: "absolute", bottom: 3, right: 3, minWidth: 16, height: 16, padding: "0 2px", border: `1.5px solid ${C.borderCard}`, borderRadius: 6, background: C.cellChip, color: C.ink, fontSize: 11, fontWeight: 800, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>{bPts ?? 0}</span>
                     </>
                   ) : (
-                    <span data-net-badge={isStrokePlay ? "" : undefined} style={{ position: "absolute", bottom: 3, right: 4, background: C.green, color: "#fff", fontSize: 11, fontWeight: 800, padding: "0 6px", borderRadius: 6 }}>{isStrokePlay ? `net ${gross - recv}` : (oPts ?? 0)}</span>
+                    // 212.142: a counted Lowdown score — the same badge in the green "counted" highlight
+                    <span data-net-badge={isStrokePlay ? "" : undefined} data-counted={countedAt(p, i) ? "" : undefined} style={{ position: "absolute", bottom: 3, right: 4, fontSize: 11, fontWeight: 800, padding: "0 6px", borderRadius: 6,
+                      ...(countedAt(p, i) ? { background: C.countedFill, boxShadow: `inset 0 0 0 1.5px ${C.countedRing}`, color: C.ink } : { background: C.green, color: "#fff" }) }}>{isStrokePlay ? `net ${gross - recv}` : (oPts ?? 0)}</span>
                   ))}
                 </div>
               </div>
@@ -711,6 +780,17 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
           })}
         </div>
       </div>
+      {missingBanner}
+      {ldBand ? (
+        <div data-team-band style={{ display: "flex", gap: 6, margin: "0 8px 6px" }}>
+          {ldBand.map((sg, k) => (
+            <React.Fragment key={k}>
+              {k ? <div style={{ width: 4 }} /> : null}
+              <div data-team-band-name={sg.name} style={{ flex: sg.n, minWidth: 0, color: C.sage, fontSize: 11, fontWeight: 800, letterSpacing: 1, textAlign: "center", borderBottom: `1px solid ${C.borderGreen}`, paddingBottom: 2, overflowWrap: "anywhere" }}>{sg.name.toUpperCase()}</div>
+            </React.Fragment>
+          ))}
+        </div>
+      ) : null}
       {(() => {
         const nodes: React.ReactNode[] = [];
         meta.forEach((_, i) => {

@@ -45,6 +45,9 @@ for e in editors:
 workspace_src = (ROOT / "components/game/setup/game-setup-workspace.tsx").read_text()
 if "<ScrambleTeamsBuilder" in workspace_src and 'game.game_type === "scramble"' in workspace_src:
     gated.add("scramble")
+# 212.141: the Lowdown's teams are built in the same editor (the workspace's isScramble covers it)
+if "<ScrambleTeamsBuilder" in workspace_src and '(game.game_type === "scramble" || game.game_type === "lowdown") && !usesTeams' in workspace_src:
+    gated.add("lowdown")
 missing = foursome_types - gated
 if missing:
     failures.append(

@@ -8,6 +8,7 @@ import { decideSetupChange } from "@/lib/game-setup-policy";
 import { isDraftGame } from "@/lib/one-step-create";
 import { ScrambleTeamsBuilder } from "@/components/game/scramble-teams-builder";
 import { scrambleSetupProblem, scrambleTeamsOf, type ScrambleGroup } from "@/lib/scramble-teams";
+import { lowdownSetupProblem, lowdownCountOf, lowdownSubtitle, lowdownModeOf } from "@/lib/lowdown";
 import React from "react";
 import { gameTypeLabel } from "@/lib/game-create";
 import { ShareLineupModal } from "@/components/share-card";
@@ -134,14 +135,21 @@ export function GameSetupWorkspace({
   const playersDone = total > 0 && cWithHcp === total;
   const teamsDone = !usesTeams || (total > 0 && cWithTeam === total);
   // 211.1: a scramble's "matchups" are its teams — complete when every player is on a valid team.
-  const isScramble = game.game_type === "scramble" && !usesTeams;   // 212.5: a Ryder Cup scramble uses Teams + Groups
-  const scrambleProblem = isScramble ? scrambleSetupProblem(foursomes as never, players.filter((p) => !p.no_show).map(pkey), (game as { scramble_mode?: string | null }).scramble_mode === "match" ? "match" : "field",
+  // 212.141: a Lowdown's teams are built in the same editor — "isScramble" here means "teams built in the team builder"
+  const isLowdown = game.game_type === "lowdown" && !usesTeams;
+  const isScramble = (game.game_type === "scramble" || game.game_type === "lowdown") && !usesTeams;   // 212.5: a Ryder Cup scramble uses Teams + Groups
+  // a no-show on a team is a setup problem only before scoring — once scores are in the teams are locked, and a player
+  // marked Out mid-round simply stops counting (lib/lowdown); 212.141 cold review
+  const lowdownScored = players.some((p) => (p.scores || []).some((s) => s != null));
+  const scrambleProblem = isLowdown ? lowdownSetupProblem(foursomes as never, players.filter((p) => !p.no_show || (p.scores || []).some((s) => s != null && s > 0)).map(pkey), { count: lowdownCountOf(game as never), noShows: lowdownScored ? [] : players.filter((p) => p.no_show).map((p) => ({ key: pkey(p), name: p.display_name })) })
+    : isScramble ? scrambleSetupProblem(foursomes as never, players.filter((p) => !p.no_show).map(pkey), (game as { scramble_mode?: string | null }).scramble_mode === "match" ? "match" : "field",
     { size: (game as { scramble_team_size?: number | null }).scramble_team_size === 1 ? 1 : null, method: ((game as { scramble_handicap?: string | null }).scramble_handicap ?? "usga") as "usga" | "gross" | "agreed",
       noShows: players.filter((p) => p.no_show).map((p) => ({ key: pkey(p), name: p.display_name })) }) : null;   // 212.33
   const matchupsDone = !usesMatchups || (isScramble ? scrambleProblem == null : total > 0 && cPlaced === total);
-  const teamGroupFormat = usesTeams && (game.game_type === "fourball" || game.game_type === "alt_shot" || game.game_type === "trifecta" || game.game_type === "scramble");
-  // 212.5: players per side in each group — 2, or a Ryder Cup scramble session's size
-  const perSide = game.game_type === "scramble" ? Number((game as { scramble_team_size?: number | null }).scramble_team_size) || 2 : 2;
+  const teamGroupFormat = usesTeams && (game.game_type === "fourball" || game.game_type === "alt_shot" || game.game_type === "trifecta" || game.game_type === "scramble" || game.game_type === "lowdown");
+  // 212.5: players per side in each group — 2, or a Ryder Cup scramble session's size (212.141: or a Lowdown session's)
+  const perSide = game.game_type === "scramble" ? Number((game as { scramble_team_size?: number | null }).scramble_team_size) || 2
+    : game.game_type === "lowdown" ? Number((game as { lowdown_team_size?: number | null }).lowdown_team_size) || 2 : 2;
   const showGroupsTab = !usesFoursomes || teamGroupFormat;
   const showMatchupsTab = usesMatchups && game.game_type !== "trifecta";
   // 212.45: two a side — or the one 2 v 1 group an odd four-ball / trifecta field allows (lib/grouping groupShapesOk)
@@ -181,7 +189,9 @@ export function GameSetupWorkspace({
     else onSetupTabChange(key);
   };
 
-  const structureSummary = isScramble
+  const structureSummary = isLowdown
+    ? (scrambleProblem ?? `${scrambleTeamsOf(foursomes as never).length} teams · ${lowdownModeOf(game as never) === "match" ? "team v team" : "one leaderboard"}`)
+    : isScramble
     ? (scrambleProblem ?? `${scrambleTeamsOf(foursomes as never).length} teams · ${(game as { scramble_mode?: string | null }).scramble_mode === "match" ? "team v team" : "one leaderboard"}`)
     : usesTeams
     ? `${cWithTeam}/${total} team assignments · ${cGrouped}/${total} grouped`
@@ -192,7 +202,7 @@ export function GameSetupWorkspace({
   const summary = [
     { key: "details" as const, title: "Game", sub: `${game.course}${(game as any).played_at ? ` · ${String((game as any).played_at).slice(0, 10)}` : ""}`, done: true },
     { key: "players" as const, title: "Players", sub: `${total} player${total === 1 ? "" : "s"} · ${cWithHcp}/${total} handicaps set`, done: playersDone },
-    { key: "format" as const, title: "Format", sub: game.game_type === "scramble" ? `Scramble · ${usesTeams ? `Ryder Cup · ${perSide} v ${perSide}` : (game as { scramble_team_size?: number | null }).scramble_team_size === 1 ? "captains only" : "teams of 2 to 4"} · ${SCRAMBLE_METHOD_LABEL[scrambleMethodOf(game as never) as ScrambleMethod] ?? "USGA allowance"}` : `${game.game_type.replace("fourball", "Four-ball")} · ${game.allowance_pct ?? 100}%`, done: true },
+    { key: "format" as const, title: "Format", sub: game.game_type === "lowdown" ? `Lowdown · ${usesTeams ? `Ryder Cup · ${perSide} v ${perSide} · ` : ""}${lowdownSubtitle(lowdownCountOf(game as never), usesTeams ? perSide : Number((game as { lowdown_team_size?: number | null }).lowdown_team_size) || null)} · ${game.allowance_pct ?? 100}%` : game.game_type === "scramble" ? `Scramble · ${usesTeams ? `Ryder Cup · ${perSide} v ${perSide}` : (game as { scramble_team_size?: number | null }).scramble_team_size === 1 ? "captains only" : "teams of 2 to 4"} · ${SCRAMBLE_METHOD_LABEL[scrambleMethodOf(game as never) as ScrambleMethod] ?? "USGA allowance"}` : `${game.game_type === "colosseum" ? "Colosseum · everyone plays everyone" : game.game_type.replace("fourball", "Four-ball")} · ${game.allowance_pct ?? 100}%`, done: true },
     { key: "structure" as const, title: "Teams & groups", sub: structureSummary, done: structureDone },
     { key: "review" as const, title: "Review", sub: allDone ? "Setup looks good" : "Setup items remain", done: allDone },
   ];

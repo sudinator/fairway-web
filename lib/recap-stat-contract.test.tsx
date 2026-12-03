@@ -43,7 +43,7 @@ const positions = [...screen.el.querySelectorAll("[data-recap-net-birdies] span"
 ok(positions.filter(v => v === "T1").length === 3, "app preserves three first-place ties in net birdies/eagles");
 ok(positions.filter(v => v === "T5").length === 3, "app preserves all fifth-place ties");
 screen.unmount();
-const email = recapEmailHtml(recap);
+const email = recapEmailHtml(recap).replace(/<span style="white-space:nowrap">|<\/span>|<wbr>/g, "");   // 212.145: read past the held-together phrases
 ok(email.includes("Sanjay Rijhwani"), "email does not cut off fifth-place net-birdie ties");
 ok(email.includes("8 of 14") && email.includes("34 putts"), "same corrected values reach email");
 ok(JSON.stringify({ game, players }) === snapshot, "reporting never mutates saved scores/stats");

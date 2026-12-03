@@ -27,7 +27,7 @@ ok(!!h.frontBackNet && Math.abs(h.frontBackNet.front + h.frontBackNet.back - (h.
 let t = renderScreen(<RecapBody game={game} recap={r} mode="share" contests={contests} netBirdiesTop={3} />);
 const share = t.el.textContent || "";
 ok(share.includes("Field avg (net)") && /out [0-9.]+ \((E|[+−][0-9.]+)\) · in [0-9.]+ \((E|[+−][0-9.]+)\)/.test(share), `share: "Field avg (net) 70.8 (−1.3) · out 35.3 (−0.8) · in 35.5 (−0.5)" (got "${share.match(/Field avg[^T]*/)?.[0]}")`);
-ok((t.el.querySelector("[data-recap-field]") as HTMLElement)?.style.whiteSpace === "nowrap" && (t.el.querySelector("[data-recap-field]") as HTMLElement)?.style.textOverflow !== "ellipsis", "share: the field line stays on one line, never an ellipsis (212.74)");
+ok((t.el.querySelector("[data-recap-field]") as HTMLElement)?.style.whiteSpace !== "nowrap" && (t.el.querySelector("[data-recap-field]") as HTMLElement)?.style.textOverflow !== "ellipsis", "share: the field line wraps on a small phone rather than running off it, never an ellipsis (212.143; was one line, 212.74)");
 ok(/Toughest hole \d+ \(par \d, avg [0-9.]+, [+−]?[0-9.]+; (nobody made par|\d+ made par or better)/.test(share), "share: the toughest hole says who made par or better");
 ok(!!t.el.querySelector("[data-recap-segments]") && !t.el.querySelector("[data-recap-segments-box]"), "share: segments as a line; no box");
 ok(share.includes("Closest to the pin #12") && share.includes("Long drive #16"), "share: the side contests line");
@@ -49,8 +49,8 @@ t = renderScreen(<RecapBody game={game} recap={r} mode="app" contests={contests}
 ok(!!t.el.querySelector("[data-recap-segments-box]") && sx.statTiles.every((x) => (t.el.textContent || "").includes(x.label.toUpperCase()) || (t.el.textContent || "").includes(x.label)), "app: the segments box and every stat tile");
 t.unmount();
 // ── the email: segments, contests, stats; no money ──
-const html = recapEmailHtml(r, null, contests);
-ok(html.includes("SEGMENTS") && html.includes("SIDE CONTESTS") && html.includes("Closest to the pin") && html.includes("STATS &amp; STREAKS"), "email: segments, side contests, stats and streaks");
+const html = recapEmailHtml(r, null, contests).replace(/<span style="white-space:nowrap">|<\/span>|<wbr>/g, "");   // 212.145: read past held phrases
+ok(html.includes("SEGMENTS") && html.includes("SIDE CONTESTS") && html.replace(/<span style="white-space:nowrap">|<\/span>|<wbr>/g, "").includes("Closest to the pin")   /* 212.145: phrases held together */ && html.includes("STATS &amp; STREAKS"), "email: segments, side contests, stats and streaks");
 ok(html.includes("Field avg (net)") && html.includes("· out ") && html.includes("· in "), "email: the field line in its new form");
 for (const [label, out] of [["app", (() => { const x = renderScreen(<RecapBody game={game} recap={r} mode="app" contests={contests} />); const s = x.el.innerHTML; x.unmount(); return s; })()], ["share", share], ["email", html]] as const)
   ok(!/winnings|Money tab|\$\d|data-recap-money/i.test(out), `${label}: no money anywhere`);
@@ -75,5 +75,5 @@ if (sixScored.highlights.standouts?.rows.length) {
   ok((hs.el.textContent || "").includes("best against their own handicap (fewer than 8 scored"), "fewer than 8: the heading says 'against their own handicap'");
   hs.unmount();
 }
-ok(recapEmailHtml(eight, null, []).includes("best against the field (8+ scored)"), "email: the field basis named");
+ok(recapEmailHtml(eight, null, []).replace(/<span style="white-space:nowrap">|<\/span>|<wbr>/g, "").includes("best against the field (8+ scored)"), "email: the field basis named");
 report("recap additions");

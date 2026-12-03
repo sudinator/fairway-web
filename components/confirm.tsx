@@ -7,6 +7,7 @@
  * back to the native dialog so a question is never silently skipped. Messages for errors go to the toast
  * (notifyError / notifyInfo), never to alert(). ci/check_native_dialogs.py keeps new native dialogs out.
  */
+import { noSplit } from "@/lib/no-split";
 import React, { useEffect, useState } from "react";
 import { C } from "@/lib/golf";
 import { BottomSheet, btn, inputStyle } from "@/components/ui";
@@ -66,7 +67,7 @@ export function TextSheet({ ask, onDone }: { ask: TextOptions; onDone: (v: strin
   const [v, setV] = useState(ask.initial ?? "");
   return (
     <BottomSheet dismissOnBackdrop={false} onClose={() => onDone(null)} maxWidth={440}
-      header={<div style={{ padding: 16, marginRight: 32, color: C.cream, fontFamily: "Georgia, serif", fontSize: 22, fontWeight: 700 }}>{ask.title}</div>}>
+      header={<div style={{ padding: 16, marginRight: 32, color: C.cream, fontFamily: "Georgia, serif", fontSize: 22, fontWeight: 700 }}>{noSplit(ask.title)}</div>}>
       <div data-text-sheet>
         {ask.message ? <div style={{ color: C.cream, fontSize: 14, lineHeight: 1.5, marginBottom: 12, whiteSpace: "pre-line" }}>{ask.message}</div> : null}
         <input autoFocus data-text-input value={v} placeholder={ask.placeholder} onChange={(e) => setV(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") onDone(v); }} style={inputStyle} />
@@ -96,7 +97,7 @@ export function ConfirmSheet({ ask, onDone }: { ask: ConfirmOptions; onDone: (ok
   const done = onDone;
   return (
     <BottomSheet dismissOnBackdrop={false} onClose={() => done(false)} maxWidth={440}
-      header={<div style={{ padding: 16, marginRight: 32, color: C.cream, fontFamily: "Georgia, serif", fontSize: 22, fontWeight: 700 }}>{ask.title}</div>}>
+      header={<div style={{ padding: 16, marginRight: 32, color: C.cream, fontFamily: "Georgia, serif", fontSize: 22, fontWeight: 700 }}>{noSplit(ask.title)}</div>}>
       <div data-confirm-sheet>
         {ask.message ? <div style={{ color: C.cream, fontSize: 14, lineHeight: 1.5, whiteSpace: "pre-line" }}>{ask.message}</div> : null}
         <div style={{ display: "flex", gap: 10, marginTop: ask.message ? 20 : 4 }}>

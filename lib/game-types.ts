@@ -46,6 +46,12 @@ export type Game = {
   scramble_min_drives?: number | null;
   /** 211.9 (0210): the game's own allowance percentages — {"4": [30, 20, 15, 10]}; absent size = USGA's. */
   scramble_allowance?: Record<string, number[]> | null;
+  /** 212.141 (0244): the Lowdown — scores that count per hole (1–4), stroke (one leaderboard) or match play, the
+   *  sit-out rotation for uneven teams (absent = on), and the team size the builder aims for (2–4). */
+  lowdown_count?: number | null;
+  lowdown_mode?: "stroke" | "match" | null;
+  lowdown_rotation?: boolean | null;
+  lowdown_team_size?: number | null;
   scores_reset_at?: string | null; // when the game was ended (stamped by trigger); drives the 3-day live window
   created_by: string;
   created_at: string;
@@ -105,7 +111,9 @@ export type GameSeed = {
     competitionId: string;
     name: string;
     sessionOrder: number;
-    format: "fourball" | "alt_shot" | "match" | "trifecta" | "scramble"; scrambleTeamSize?: number;
+    format: "fourball" | "alt_shot" | "match" | "trifecta" | "scramble" | "colosseum" | "lowdown"; scrambleTeamSize?: number;
+    /** 212.141: a Lowdown session's scores that count (the team size is scrambleTeamSize) */
+    lowdownCount?: number;
     playDate: string;
     pointsPerMatch: number;
     /** 212.68: the matches the session planned (a trifecta foursome counts 3) — Review checks the line-up against it. */

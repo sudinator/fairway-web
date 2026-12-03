@@ -396,7 +396,7 @@ export function CoursesLibrary({ user, activeGroupId }: { user: any; activeGroup
         {isAdmin && (
           <button title={c.vetted ? "Vetted course — tap to unmark" : "Mark as vetted"}
             onClick={() => toggleVetted(c)} disabled={busyId === c.id}
-            style={{ background: "none", border: "none", borderRight: "1px solid rgba(255,255,255,0.12)", color: c.vetted ? C.gold : C.sage, fontSize: 18, cursor: "pointer", padding: "0 14px" }}>
+            style={{ minHeight: 24, background: "none", border: "none", borderRight: "1px solid rgba(255,255,255,0.12)", color: c.vetted ? C.gold : C.sage, fontSize: 18, cursor: "pointer", padding: "0 14px" }}>
             {c.vetted ? "★" : "☆"}
           </button>
         )}

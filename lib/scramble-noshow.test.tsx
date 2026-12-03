@@ -44,10 +44,10 @@ ok(scrambleSetupProblem([{ ...moved[0], a: [...moved[0].a, moved[1].a[0]] }, { .
   const t = renderScreen(<ScrambleTeamsBuilder game={game} players={players} readOnly={false} onSave={() => {}} />);
   const playing = t.el.querySelectorAll("[data-scramble-player]").length, out = t.el.querySelectorAll("[data-scramble-noshow]");
   ok(playing === 5 && out.length === 1 && out[0].getAttribute("data-scramble-noshow") === "Marcus Johnson", `5 playing + Marcus listed as a no-show (got ${playing} + ${out.length})`);
-  ok((out[0].textContent || "").includes("No-show · still on Team 1"), "Marcus's row says he is still on Team 1");
+  ok((out[0].textContent || "").includes("No-show · still on Johnson/Rivera-Santos"), "Marcus's row says he is still on his team (named after its players, 212.143)");
   const sel = out[0].querySelector("select") as HTMLSelectElement | null;
-  ok(!!sel && [...sel.options].map((o) => o.textContent).join("|") === "Team 1|No team", `his picker can only keep him or take him off (got ${sel ? [...sel.options].map((o) => o.textContent) : "none"})`);
-  const team1 = t.el.querySelector('[data-scramble-team="Team 1"]')?.textContent || "";
+  ok(!!sel && [...sel.options].map((o) => o.textContent).join("|") === "Johnson/Rivera-Santos|No team", `his picker can only keep him or take him off (got ${sel ? [...sel.options].map((o) => o.textContent) : "none"})`);
+  const team1 = t.el.querySelector('[data-scramble-team="Johnson/Rivera-Santos"]')?.textContent || "";
   ok(team1.includes("Marcus Johnson · no-show") && team1.includes("Lex Rivera-Santos") && team1.includes("2 players"), `Team 1 shows both members, Marcus marked (got "${team1.slice(0, 120)}")`);
   ok((t.el.querySelector("[data-scramble-problem]")?.textContent || "").includes("Marcus Johnson is marked as a no-show"), "the screen shows the problem");
   // no other team offers a place to a no-show; the playing players' pickers don't list "Marcus"

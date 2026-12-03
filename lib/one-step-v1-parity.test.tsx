@@ -15,7 +15,7 @@ import * as React from "react";
 import { ok, report } from "./screen-harness";
 import { CreateGame } from "@/components/tournaments";
 import { saveSetupDraft } from "@/lib/setup-draft";
-import { BEHAVIOUR_COURSE, BEHAVIOUR_CREATOR, BEHAVIOUR_ROSTER, BEHAVIOUR_GUESTS, BEHAVIOUR_CUP_EXTRA, behaviourCases, sessionTeams, type CreateCase } from "@/lib/create-behaviour";
+import { BEHAVIOUR_COURSE, BEHAVIOUR_CREATOR, BEHAVIOUR_ROSTER, BEHAVIOUR_GUESTS, BEHAVIOUR_CUP_EXTRA, behaviourCases, createBehaviour, sessionTeams, type CreateCase } from "@/lib/create-behaviour";
 import { replayFormatKey, reachableFormatKeys } from "@/lib/create-game-format";
 
 const ROOT = process.cwd();
@@ -71,7 +71,8 @@ function seed(c: CreateCase) {
   const draft: Record<string, unknown> = {
     // a session: the Cup's name and team names, and the creator ticked (as the Cup's seed does)
     name: c.session ? `${c.session.cupName} · ${c.session.sessionName}` : "", matchDate: "2026-10-24", teeIdx: 0, idxStr: String(BEHAVIOUR_CREATOR.handicap_index), favName: BEHAVIOUR_COURSE.name,
-    gameType: gt, allowancePct: f.allowancePct, matchLength: f.matchLength, teamScoreMode: f.teamScoreMode, strokeBasis: f.strokeBasis, fmtFamily: f.fmtFamily,
+    // a Lowdown's allowance follows its count and size on the Format step (the record's figure — a resumed draft keeps it)
+    gameType: gt, allowancePct: gt === "lowdown" ? Number((createBehaviour(c).game as { allowance_pct?: number }).allowance_pct) : f.allowancePct, matchLength: f.matchLength, teamScoreMode: f.teamScoreMode, strokeBasis: f.strokeBasis, fmtFamily: f.fmtFamily, teamVersus: f.teamVersus,
     matchKind: f.matchKind ?? "ind", teamMode: c.session ? true : f.teamMode, skinsTeamStyle: f.skinsTeamStyle, skinsMode: f.skinsMode, team1: c.session?.teams.A ?? "", team2: c.session?.teams.B ?? "",
     scrambleTeamSize: f.scrambleTeamSize ?? 4, scrambleHandicap: f.scrambleHandicap ?? "usga", scrambleMinDrives: f.scrambleMinDrives ?? null, scrambleAllowance: null,
     flightMode: "off", createSection: "review",
@@ -79,12 +80,17 @@ function seed(c: CreateCase) {
   };
   const team: Record<string, string | null> = {}, group: Record<string, number | null> = {};
   let foursomes: unknown[] | null = null, pairings: { a: string; b: string }[] | undefined;
-  if (gt === "scramble") {
-    const size = c.scrambleTeamSize ?? 4, field = f.fmtFamily !== "match";   // a scramble under Match play is the "match" scramble
+  if (gt === "scramble" || gt === "lowdown") {
+    // 212.141: a Lowdown builds its teams the same way — teams of 3 in the field, or a Cup session's 2 v 2 matches
+    const size = gt === "lowdown" ? (c.session ? (c.session.scrambleTeamSize ?? 2) : 3) : c.scrambleTeamSize ?? 4;
+    const field = gt === "lowdown" ? !c.session : !f.teamVersus;   // 212.142: "Team v team" is the "match" scramble
     const chunks = (names: string[], k: number) => Array.from({ length: Math.ceil(names.length / k) }, (_, i) => names.slice(i * k, i * k + k));
     const groups = field
       ? chunks(present(ORDER), size).map((t, i) => ({ id: `team-${i + 1}`, name: `Team ${i + 1}`, a: t.map(pk), b: [] }))
-      : Array.from({ length: size === 4 ? 1 : 2 }, (_, i) => ({ id: `match-${i + 1}`, name: `Match ${i + 1}`, a: chunks(present(RED), size)[i].map(pk), b: chunks(present(BLUE), size)[i].map(pk) }));
+      : c.session
+      ? Array.from({ length: Math.min(Math.min(Math.floor(present(RED).length / size), Math.floor(present(BLUE).length / size)) || 1, size === 4 ? 1 : 2) }, (_, i) => ({ id: `match-${i + 1}`, name: `Match ${i + 1}`, a: chunks(present(RED), size)[i].map(pk), b: chunks(present(BLUE), size)[i].map(pk) }))
+      // 212.142: a club game's team v team is exactly two teams — the line-up in order, one match
+      : (() => { const t = chunks(present(ORDER), size); return [{ id: "match-1", name: "Match 1", a: t[0].map(pk), b: (t[1] ?? []).map(pk) }]; })();
     draft.oneStepTeams = { groups, ids };
     return { draft, f, people };
   }
@@ -121,7 +127,7 @@ const cases = behaviourCases(reachableFormatKeys());   // 212.68: Ryder Cup sess
     const cupSeed = c.session ? {
       playDate: "2026-10-24", course: null, memberIds: [BEHAVIOUR_CREATOR.id, ...BEHAVIOUR_ROSTER.map((m) => m.id), BEHAVIOUR_CUP_EXTRA.id], guests: [],
       name: `${c.session.cupName} · ${c.session.sessionName}`, gameType: c.session.format, teamNames: c.session.teams, participantTeams: sessionTeams(),
-      competitionSession: { sessionId: c.session.sessionId, competitionId: c.session.competitionId, name: c.session.sessionName, sessionOrder: 1, format: c.session.format, scrambleTeamSize: c.session.scrambleTeamSize, playDate: "2026-10-24", pointsPerMatch: 1 },
+      competitionSession: { sessionId: c.session.sessionId, competitionId: c.session.competitionId, name: c.session.sessionName, sessionOrder: 1, format: c.session.format, scrambleTeamSize: c.session.scrambleTeamSize, lowdownCount: c.session.lowdownCount, playDate: "2026-10-24", pointsPerMatch: 1 },
     } : undefined;
     await act(async () => { r.render(<CreateGame user={ME} displayName={BEHAVIOUR_CREATOR.display_name} activeGroupId={GROUP} seed={cupSeed as never} onCancel={() => {}} onCreated={() => {}} />); });
     await flush();

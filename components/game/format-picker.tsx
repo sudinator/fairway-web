@@ -23,6 +23,7 @@
  */
 import * as React from "react";
 import { btn, inputStyle } from "@/components/ui";
+import { FormatList, FORMAT_DESC } from "@/components/game/setup/format-list";
 import { C } from "@/lib/golf";
 import { GAME_TYPES, type GameType } from "@/lib/game-shape";
 import { gameTypeLabel } from "@/lib/game-create";
@@ -30,7 +31,7 @@ import { commitAllowance, editAllowance } from "@/lib/handicap-allowance";
 
 /** Which formats belong to which family, derived from one list rather than restated per screen. */
 export const STROKE_FAMILY: GameType[] = ["stableford", "stroke", "skins"];
-export const MATCH_FAMILY: GameType[] = ["match", "fourball", "alt_shot", "trifecta", "skins"];
+export const MATCH_FAMILY: GameType[] = ["match", "colosseum", "fourball", "alt_shot", "trifecta", "skins"];   // 212.136: + Colosseum
 
 export type FormatVerdict = { allowed: boolean; reason?: string };
 const ALWAYS_ALLOWED: FormatVerdict = { allowed: true };
@@ -47,37 +48,22 @@ export type FormatPickerProps = {
   verdictFor?: (t: GameType) => FormatVerdict;
   /** Restricts the list, e.g. the Format tab offering Match before Four-ball. Defaults to family. */
   types?: GameType[];
+  /** 212.142: a match game with teams on reads as Team Singles · Ryder Cup style */
+  teamSingles?: boolean;
 };
 
-export function FormatPicker({ family, current, onPick, verdictFor, types }: FormatPickerProps) {
+export function FormatPicker({ family, current, onPick, verdictFor, types, teamSingles }: FormatPickerProps) {
   const list = types ?? (family === "stroke" ? STROKE_FAMILY : MATCH_FAMILY);
+  // 212.142: the games as a list — a name, one line on what it is, a radio (the Create picker's rows, Option A)
   return (
-    <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
-      {list.map((t) => {
-        const isCur = current === t;
-        const v = verdictFor && !isCur ? verdictFor(t) : ALWAYS_ALLOWED;
-        return (
-          <button
-            key={t}
-            disabled={!v.allowed}
-            title={v.allowed ? undefined : v.reason}
-            onClick={() => { if (!isCur && v.allowed) onPick(t); }}
-            style={{
-              ...btn(isCur),
-              flex: 1,
-              // 150 puts four tiles in a 2x2 on a 393px phone: usable row 337px, so three at 150
-              // need 466 (wraps) and two need 308 (fits). Measured, not guessed.
-              minWidth: 150,
-              fontSize: 13,
-              opacity: v.allowed ? 1 : 0.4,
-              cursor: v.allowed ? "pointer" : "not-allowed",
-            }}
-          >
-            {gameTypeLabel(t)}
-          </button>
-        );
-      })}
-    </div>
+    <FormatList rows={list.map((t) => {
+      const isCur = current === t;
+      const v = verdictFor && !isCur ? verdictFor(t) : ALWAYS_ALLOWED;
+      const ts = t === "match" && teamSingles;
+      const name = t === "skins" && family === "match" ? "Team Skins" : ts ? "Team Singles · Ryder Cup style" : t === "match" ? "Singles" : gameTypeLabel(t);
+      const desc = FORMAT_DESC[t === "skins" && family === "match" ? "team_skins" : ts ? "team_singles" : t] ?? "";
+      return { key: t, name, desc, selected: isCur, disabled: !v.allowed, reason: v.reason, onSelect: () => onPick(t) };
+    })} />
   );
 }
 

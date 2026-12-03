@@ -10,6 +10,9 @@ export const C = {
   // Quiet chip on a scorecard cell — the Stableford points box. Named rather than a literal so the
   // palette stays closed (186.2); the same value already appears elsewhere as a legacy literal.
   cellChip: "#F4F0E1",
+  // 212.142 (owner, Dec 2: "the green highlights are fine keeping with the format"): a score that COUNTED for its team
+  // (the Lowdown) — a soft green tint with a green ring; the number stays in dark ink (C.ink on countedFill ~13:1).
+  countedFill: "#D6EDD9", countedRing: "#3D8B5A",
   faint: "#676253", line: "#D8D2BE",
   birdie: "#B83A2E", bogey: "#2E5AB8", gold: "#C9A227", sage: "#B2CBBD",
   dot: "#E8730C", parBlue: "#1E3A8A", indivDot: "#8FC4EE",
@@ -368,7 +371,64 @@ export function netBySix(holes: Hole[]): [number, number, number] {
 // ---------------- Singles match play ----------------
 // Relative allowance: the lower course handicap plays off scratch; the opponent
 // receives the difference in strokes, allocated by stroke index.
-export type MatchHoleMeta = { n: number; par: number; si: number | null };
+// 212.143: `closed` — the game has ended, so a hole is decided even with a score missing (resultHoles)
+export type MatchHoleMeta = { n: number; par: number; si: number | null; closed?: boolean };
+
+/**
+ * 212.143 (owner, Dec 2: "If the organizer still ends it then that hole is lost to the team that didn't enter the
+ * scores"): ONE rule for a hole in every match format. Both sides' values in → the lower wins (1 = A, -1 = B, 0 halved).
+ * A value missing while the game is live → null (the hole stays open, and the card flags it). Once the game has ended
+ * (`closed`) → the side with no score loses the hole; neither side scored → halved.
+ */
+export function holeOutcome(a: number | null | undefined, b: number | null | undefined, closed?: boolean): number | null {
+  if (a != null && b != null) return a < b ? 1 : b < a ? -1 : 0;
+  if (!closed) return null;
+  return a == null && b == null ? 0 : a == null ? -1 : 1;
+}
+/**
+ * 212.143 (cold review): the holes a group or match has played THROUGH, in play order — a shotgun start on 10 runs
+ * 10..18 then 1..9 — from the start of its run up to the furthest hole anyone scored (`last`). A hole after `last` is
+ * still to play: never "missing", never decided by the end-of-game rule. Nothing scored → nothing played.
+ */
+export function playedThrough(rows: (number | null | undefined)[][], n: number, preferFirst = false): { through: boolean[]; last: number } {
+  const g = Array.from({ length: n }, (_, i) => rows.some((r) => (r?.[i] ?? 0) > 0));
+  if (!g.some(Boolean)) return { through: g.map(() => false), last: -1 };
+  if (g.every(Boolean)) return { through: g.map(() => true), last: n - 1 };
+  // the run starts: a scored hole whose previous hole (in play order) wasn't; the longest run is where play began
+  // `preferFirst` (the game has ended): a round that has hole 1 began there — a hole the whole group skipped is then
+  // passed, not "a shotgun start on the hole after it" (the same scores read either way; an ended game takes hole 1)
+  let start = -1, best = -1;
+  // …unless the "gap" is a stretch of 4+ holes: that is a shotgun group that ended early (15–18, 1–3), not a skip
+  let gap = 0, run = 0; const lastG = g.lastIndexOf(true);
+  for (let i = 0; i <= lastG; i++) { run = g[i] ? 0 : run + 1; gap = Math.max(gap, run); }
+  if (preferFirst && g[0] && gap <= 3) start = 0;
+  else for (let i = 0; i < n; i++) {
+    if (!g[i] || g[(i - 1 + n) % n]) continue;
+    let len = 0; while (len < n && g[(i + len) % n]) len++;
+    if (len > best) { best = len; start = i; }
+  }
+  let reach = 0;
+  for (let k = 0; k < n; k++) if (g[(start + k) % n]) reach = k;
+  const through = g.map(() => false);
+  for (let k = 0; k <= reach; k++) through[(start + k) % n] = true;
+  return { through, last: (start + reach) % n };
+}
+/** 212.143: which holes the end-of-game rule may decide for one match — closed (the game has ended) AND played through
+ *  by the match (a game ended early leaves the unplayed holes unplayed). A side that never scored at all (a no-show)
+ *  means the match never happened: nothing is decided for it. */
+export function closedMask(holes: { closed?: boolean }[], sideA: (number | null | undefined)[][], sideB: (number | null | undefined)[][]): boolean[] {
+  const none = holes.map(() => false);
+  if (!holes.some((h) => h.closed)) return none;
+  const any = (rows: (number | null | undefined)[][]) => rows.some((r) => (r || []).some((v) => (v ?? 0) > 0));
+  if (!any(sideA) || !any(sideB)) return none;
+  const { through } = playedThrough([...sideA, ...sideB], holes.length, true);
+  return holes.map((h, i) => !!h.closed && through[i]);
+}
+/** 212.143: the holes a game's RESULTS are computed on — each marked closed once the game has ended. */
+export function resultHoles<H extends { n: number; par: number; si?: number | null }>(game: { status?: string | null; holes_meta?: H[] | null }): (H & { closed?: boolean })[] {
+  const hs = (game.holes_meta || []) as H[];
+  return game.status === "ended" ? hs.map((h) => ({ ...h, closed: true })) : hs;
+}
 
 /**
  * Strokes received on the hole with stroke index `si`, given a match-play DIFFERENCE.
@@ -484,14 +544,15 @@ export function matchProgress(
 ): (number | null)[] {
   const allow = matchAllowance(chA, chB, allowancePct);
   let lead = 0;
+  const ah = asAllocHoles(holes);
+  const closed = closedMask(holes, [grossA], [grossB]);
   return holes.map((h, i) => {
     const ga = grossA[i], gb = grossB[i];
-    if (ga == null || gb == null || ga <= 0 || gb <= 0) return null;
-    const ah = asAllocHoles(holes);
-    const netA = ga - matchStrokesFor(allow.a, h.si, ah);
-    const netB = gb - matchStrokesFor(allow.b, h.si, ah);
-    if (netA < netB) lead++;
-    else if (netB < netA) lead--;
+    const netA = ga != null && ga > 0 ? ga - matchStrokesFor(allow.a, h.si, ah) : null;
+    const netB = gb != null && gb > 0 ? gb - matchStrokesFor(allow.b, h.si, ah) : null;
+    const r = holeOutcome(netA, netB, closed[i]);   // 212.143: a missing score loses the hole once the game has ended
+    if (r == null) return null;
+    lead += r;
     return lead;
   });
 }
@@ -810,24 +871,25 @@ export function fourballProgress(
   // Aggregate ("shootout") only applies with two full sides; a short-handed
   // side falls back to best-ball (one ball can't fairly face two).
   const useAgg = mode === "aggregate" && aIds.length >= 2 && bIds.length >= 2;
+  const grossOf = (ids: string[]) => ids.map((id) => members.find((m) => m.id === id)?.gross || []);
+  const closed = closedMask(holes, grossOf(aIds), grossOf(bIds));
   let lead = 0;
-  return holes.map((_, i) => {
-    let a: number, b: number;
+  return holes.map((h, i) => {
+    let a: number | null, b: number | null;
     if (useAgg) {
       // Both partners' nets must be in before the hole is decided.
       const aAll = aIds.map((id) => nets[id]?.[i] ?? null);
       const bAll = bIds.map((id) => nets[id]?.[i] ?? null);
-      if (aAll.some((n) => n == null) || bAll.some((n) => n == null)) return null;
-      a = (aAll as number[]).reduce((acc, n) => acc + n, 0);
-      b = (bAll as number[]).reduce((acc, n) => acc + n, 0);
+      a = aAll.some((n) => n == null) ? null : (aAll as number[]).reduce((acc, n) => acc + n, 0);
+      b = bAll.some((n) => n == null) ? null : (bAll as number[]).reduce((acc, n) => acc + n, 0);
     } else {
       const aN = aIds.map((id) => nets[id]?.[i]).filter((n): n is number => n != null);
       const bN = bIds.map((id) => nets[id]?.[i]).filter((n): n is number => n != null);
-      if (!aN.length || !bN.length) return null;
-      a = Math.min(...aN); b = Math.min(...bN);
+      a = aN.length ? Math.min(...aN) : null; b = bN.length ? Math.min(...bN) : null;
     }
-    if (a < b) lead++;
-    else if (b < a) lead--;
+    const r = holeOutcome(a, b, closed[i]);   // 212.143
+    if (r == null) return null;
+    lead += r;
     return lead;
   });
 }
@@ -945,15 +1007,14 @@ export function computeTrifecta(
   const contests: TrifectaContest[] = [];
 
   // Build a contest from per-hole (aNet, bNet) pairs, carrying running points.
+  const grossOf = (ids: string[]) => ids.map((id) => members.find((m) => m.id === id)?.gross || []);
   const buildContest = (kind: "single" | "team", aIdsC: string[], bIdsC: string[], pairs: { aNet: number | null; bNet: number | null }[]): TrifectaContest => {
     let aRun = 0, bRun = 0;
+    const closed = closedMask(holes, grossOf(aIdsC), grossOf(bIdsC));
     const perHole: ContestHole[] = holes.map((h, i) => {
       const { aNet, bNet } = pairs[i];
-      let r: number | null = null;
-      if (aNet != null && bNet != null) {
-        r = aNet < bNet ? 1 : bNet < aNet ? -1 : 0;
-        if (r > 0) aRun += 1; else if (r < 0) bRun += 1; else { aRun += 0.5; bRun += 0.5; }
-      }
+      const r = holeOutcome(aNet, bNet, closed[i]);   // 212.143
+      if (r != null) { if (r > 0) aRun += 1; else if (r < 0) bRun += 1; else { aRun += 0.5; bRun += 0.5; } }
       return { hole: h.n, aNet, bNet, r, aRun, bRun };
     });
     // The contest is worth ONE point, decided by the match over the round (½ each if halved).
@@ -982,12 +1043,11 @@ export function computeTrifecta(
   const teamPairs = holes.map((_, i) => {
     const aN = aIds.map((id) => nets[id]?.[i]).filter((n): n is number => n != null);
     const bN = bIds.map((id) => nets[id]?.[i]).filter((n): n is number => n != null);
+    // each side's value on its own (null = not in); the hole rule (holeOutcome) decides what a missing side means
     if (teamMode === "aggregate") {
-      if (aN.length < aIds.length || bN.length < bIds.length) return { aNet: null, bNet: null }; // need both nets
-      return { aNet: aN.reduce((s, x) => s + x, 0), bNet: bN.reduce((s, x) => s + x, 0) };
+      return { aNet: aN.length < aIds.length ? null : aN.reduce((s, x) => s + x, 0), bNet: bN.length < bIds.length ? null : bN.reduce((s, x) => s + x, 0) };
     }
-    if (!aN.length || !bN.length) return { aNet: null, bNet: null };
-    return { aNet: Math.min(...aN), bNet: Math.min(...bN) };
+    return { aNet: aN.length ? Math.min(...aN) : null, bNet: bN.length ? Math.min(...bN) : null };
   });
   contests.push(buildContest("team", aIds, bIds, teamPairs));
 
@@ -1008,16 +1068,15 @@ export function fourballHoleDetail(
   allowancePct: number = 100,
 ): ContestHole[] {
   const nets = fourballNets(holes, members, allowancePct);
+  const grossOf = (ids: string[]) => ids.map((id) => members.find((m) => m.id === id)?.gross || []);
+  const closed = closedMask(holes, grossOf(aIds), grossOf(bIds));
   let aRun = 0, bRun = 0;
   return holes.map((h, i) => {
     const aN = aIds.map((id) => nets[id]?.[i]).filter((n): n is number => n != null);
     const bN = bIds.map((id) => nets[id]?.[i]).filter((n): n is number => n != null);
-    let aNet: number | null = null, bNet: number | null = null, r: number | null = null;
-    if (aN.length && bN.length) {
-      aNet = Math.min(...aN); bNet = Math.min(...bN);
-      r = aNet < bNet ? 1 : bNet < aNet ? -1 : 0;
-      if (r > 0) aRun += 1; else if (r < 0) bRun += 1; else { aRun += 0.5; bRun += 0.5; }
-    }
+    const aNet = aN.length ? Math.min(...aN) : null, bNet = bN.length ? Math.min(...bN) : null;
+    const r = holeOutcome(aNet, bNet, closed[i]);   // 212.143
+    if (r != null) { if (r > 0) aRun += 1; else if (r < 0) bRun += 1; else { aRun += 0.5; bRun += 0.5; } }
     return { hole: h.n, aNet, bNet, r, aRun, bRun };
   });
 }
@@ -1119,6 +1178,7 @@ export function computeHeadToHeadSkins(
   const skinsBySide: Record<string, number> = { [a.id]: 0, [b.id]: 0 };
   const out: SkinHole[] = [];
   let carry = 0;
+  const closed = closedMask(holes, [a.gross], [b.gross]);
   holes.forEach((h, i) => {
     const ga = a.gross[i], gb = b.gross[i];
     const ah = asAllocHoles(holes);
@@ -1126,15 +1186,16 @@ export function computeHeadToHeadSkins(
     const netB = gb != null && gb > 0 ? gb - matchStrokesFor(allow.b, h.si, ah) : null;
     const netById: Record<string, number | null> = { [a.id]: netA, [b.id]: netB };
     const value = tie === "carryover" ? carry + 1 : 1;
-    if (netA == null || netB == null) {
+    const r = holeOutcome(netA, netB, closed[i]);   // 212.143: once ended, a missing score loses the skin
+    if (r == null) {
       out.push({ hole: h.n, winnerId: null, carriedIn: carry, value, decided: false, netById });
       return;
     }
-    if (netA < netB) {
+    if (r > 0) {
       skinsBySide[a.id] += value;
       out.push({ hole: h.n, winnerId: a.id, carriedIn: carry, value, decided: true, netById });
       carry = 0;
-    } else if (netB < netA) {
+    } else if (r < 0) {
       skinsBySide[b.id] += value;
       out.push({ hole: h.n, winnerId: b.id, carriedIn: carry, value, decided: true, netById });
       carry = 0;
@@ -1180,21 +1241,24 @@ export function computeTeamBestBallSkins(
     if (mode === "aggregate") return vals.length === ids.length ? vals.reduce((a, b) => a + b, 0) : null;
     return vals.length ? Math.min(...vals) : null;
   };
+  const grossOfT = (ids: string[]) => ids.map((id) => members.find((m) => m.id === id)?.gross || []);
+  const closedT = closedMask(holes, grossOfT(aIds), grossOfT(bIds));
   holes.forEach((h, i) => {
     const netById: Record<string, number | null> = {};
     members.forEach((m) => (netById[m.id] = nets[m.id]?.[i] ?? null));
     // Carry mode builds the pot; halved mode never carries (each hole = 1 skin).
     const value = tie === "carryover" ? carry + 1 : 1;
     const aNet = sideNet(aIds, i), bNet = sideNet(bIds, i);
-    if (aNet == null || bNet == null || !aIds.length || !bIds.length) {
+    const r = !aIds.length || !bIds.length ? null : holeOutcome(aNet, bNet, closedT[i]);   // 212.143
+    if (r == null) {
       out.push({ hole: h.n, winnerId: null, carriedIn: carry, value, decided: false, netById });
       return;
     }
-    if (aNet < bNet) {
+    if (r > 0) {
       skinsBySide.a += value;
       out.push({ hole: h.n, winnerId: "a", carriedIn: carry, value, decided: true, netById });
       carry = 0;
-    } else if (bNet < aNet) {
+    } else if (r < 0) {
       skinsBySide.b += value;
       out.push({ hole: h.n, winnerId: "b", carriedIn: carry, value, decided: true, netById });
       carry = 0;
@@ -1551,6 +1615,7 @@ export function altShotHoleDetail(
     strokes,
   );
   let aRun = 0, bRun = 0;
+  const closed = closedMask(holes, [a.gross], [b.gross]);
   return holes.map((h, i) => {
     const n = h.n ?? i + 1;
     const got = alloc[n] ?? 0;
@@ -1558,13 +1623,10 @@ export function altShotHoleDetail(
     const bRecv = receiving === "b" ? got : 0;
     const ag = a.gross[i];
     const bg = b.gross[i];
-    let aNet: number | null = null, bNet: number | null = null, r: number | null = null;
-    if (ag != null && ag > 0 && bg != null && bg > 0) {
-      aNet = ag - aRecv;
-      bNet = bg - bRecv;
-      r = aNet < bNet ? 1 : bNet < aNet ? -1 : 0;
-      if (r > 0) aRun += 1; else if (r < 0) bRun += 1; else { aRun += 0.5; bRun += 0.5; }
-    }
+    const aNet = ag != null && ag > 0 ? ag - aRecv : null;
+    const bNet = bg != null && bg > 0 ? bg - bRecv : null;
+    const r = holeOutcome(aNet, bNet, closed[i]);   // 212.143
+    if (r != null) { if (r > 0) aRun += 1; else if (r < 0) bRun += 1; else { aRun += 0.5; bRun += 0.5; } }
     return { hole: n, aNet, bNet, r, aRun, bRun, aRecv, bRecv };
   });
 }

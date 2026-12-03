@@ -1,4 +1,5 @@
 "use client";
+import { noSplit } from "@/lib/no-split";
 import { holeSkip } from "@/lib/hole-skip";
 
 import type { StrokeBasisKey } from "@/lib/game-shape";
@@ -147,14 +148,16 @@ export const inputStyle: React.CSSProperties = {
   padding: "10px 13px", fontSize: 16, color: C.ink, width: "100%", boxSizing: "border-box",
 };
 
+// 212.145: plain-text labels end on a phrase (lib/no-split); anything richer is left as given
+const phrase = (c: React.ReactNode) => (typeof c === "string" ? noSplit(c) : c);
 export const Eyebrow = ({ children, style }: { children: React.ReactNode; style?: React.CSSProperties }) => (
-  <div style={{ color: C.gold, fontSize: 11, letterSpacing: 3, fontWeight: 700, marginTop: 16, marginBottom: 8, ...style }}>{children}</div>
+  <div style={{ color: C.gold, fontSize: 11, letterSpacing: 3, fontWeight: 700, marginTop: 16, marginBottom: 8, ...style }}>{phrase(children)}</div>
 );
 
 // Quiet secondary label bolted to a form control (a tier below Eyebrow section headers).
 // Sage, uppercase, tight bottom margin so it sits right above its input.
 export const FieldLabel = ({ children, style }: { children: React.ReactNode; style?: React.CSSProperties }) => (
-  <div style={{ color: C.sage, fontSize: 11, fontWeight: 800, letterSpacing: 1, textTransform: "uppercase", marginBottom: 5, ...style }}>{children}</div>
+  <div style={{ color: C.sage, fontSize: 11, fontWeight: 800, letterSpacing: 1, textTransform: "uppercase", marginBottom: 5, ...style }}>{phrase(children)}</div>
 );
 
 // Standard bottom-sheet popup. Docks to the bottom, but its content ALWAYS clears the bottom nav bar
@@ -381,8 +384,8 @@ export function StatCard({ label, value, sub }: { label: string; value: React.Re
   return (
     <div style={{ background: C.greenLight, borderRadius: 14, padding: "14px 16px", flex: 1, minWidth: 118 }}>
       <div style={{ color: C.cream, fontSize: 26, fontWeight: 800, fontFamily: "Georgia, serif" }}>{value}</div>
-      <div style={{ color: C.sage, fontSize: 12, marginTop: 3 }}>{label}</div>
-      {sub ? <div style={{ color: C.sage, fontSize: 11, opacity: 0.7, marginTop: 2 }}>{sub}</div> : null}
+      <div style={{ color: C.sage, fontSize: 12, marginTop: 3 }}>{noSplit(label)}</div>
+      {sub ? <div style={{ color: C.sage, fontSize: 11, opacity: 0.7, marginTop: 2 }}>{noSplit(sub)}</div> : null}
     </div>
   );
 }

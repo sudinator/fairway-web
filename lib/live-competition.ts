@@ -18,7 +18,7 @@ import { liveLegs, type LiveAltShotScore, type LiveLeg, type LiveScoringGame, ty
 export type LiveCupSession = {
   id: string;
   name: string;
-  format: "fourball" | "alt_shot" | "match" | "trifecta" | "scramble";
+  format: "fourball" | "alt_shot" | "match" | "trifecta" | "scramble" | "colosseum" | "lowdown";
   session_order: number;
   play_date: string | null;
   points_per_match: number;
@@ -68,9 +68,12 @@ export function liveCupSessionScore(s: LiveCupSession): LiveCupSessionScore {
   const legs: LiveLeg[] = liveLegs(
     // 212.6: a scramble's settings must reach the engine — without them every Cup scramble was scored as USGA
     // with the standard percentages on the live page (agreed handicaps and custom percentages ignored).
-    { game_type: s.game.game_type, allowance_pct: s.game.allowance_pct, team_score_mode: s.game.team_score_mode, course_par: s.game.course_par,
+    { game_type: s.game.game_type, status: (s.game as { status?: string | null }).status ?? null, allowance_pct: s.game.allowance_pct, team_score_mode: s.game.team_score_mode, course_par: s.game.course_par, teams: (s.game as { teams?: unknown }).teams ?? null,
       scramble_handicap: (s.game as { scramble_handicap?: string | null }).scramble_handicap, scramble_team_size: (s.game as { scramble_team_size?: number | null }).scramble_team_size,
-      scramble_allowance: (s.game as { scramble_allowance?: unknown }).scramble_allowance } as never,
+      scramble_allowance: (s.game as { scramble_allowance?: unknown }).scramble_allowance,
+      // 212.141: a Lowdown session's scores that count and rotation
+      lowdown_count: (s.game as { lowdown_count?: number | null }).lowdown_count, lowdown_mode: (s.game as { lowdown_mode?: string | null }).lowdown_mode,
+      lowdown_rotation: (s.game as { lowdown_rotation?: boolean | null }).lowdown_rotation } as never,
     byId, s.pairings, s.foursomes, meta, s.game.allowance_pct ?? 100, s.alt_shot_scores || [],
   );
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { noSplit } from "@/lib/no-split";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { fmtSkins } from "@/lib/skins-format";
 import type { GameType } from "@/lib/game-shape";
@@ -10,17 +11,19 @@ import {
   C, allocateStrokes, applyAllowance, stablefordPts,
   matchStatus, fourballStatus, computeTrifecta, clinchState, computeSkins, toParStr,
   type FourballMember, type SkinPlayer,
-  trifectaRowState,
-} from "@/lib/golf";
-import { liveCh, liveLegs, liveStrokeSets, type LiveLeg, type LiveAltShotScore } from "@/lib/live-scoring";
+  trifectaRowState, resultHoles } from "@/lib/golf";
+import { liveCh, liveLegs, liveStrokeSets, liveLowdownGame, liveLowdownPlayers, type LiveLeg, type LiveAltShotScore } from "@/lib/live-scoring";
+import { lowdownResults, lowdownSubtitle } from "@/lib/lowdown";
+import { shortNamer } from "@/lib/short-names";
 import { strokePace } from "@/lib/player-scoring";
 import { liveSkins } from "@/lib/live-skins";
 import { altShotSides } from "@/lib/game-shape";
 import { readAltShotSideScores } from "@/lib/alt-shot-scores";
 import { canonicalAltShotGross } from "@/lib/alt-shot-side-scores";
 import { scrambleLeaderboard, scrambleMatch } from "@/lib/scramble";
+import { colosseumStandings } from "@/lib/colosseum";
 import { liveScrambleTeamHandicap } from "@/lib/live-scramble";
-import { cupSideNames } from "@/lib/scramble-teams";
+import { cupSideNames, scrambleTeamName } from "@/lib/scramble-teams";
 import { scrambleMethodOf } from "@/lib/game-shape";
 import type { TrifectaRowSide } from "@/lib/golf";
 
@@ -47,6 +50,8 @@ type LiveGame = {
   holes_meta: LiveMeta[]; played_at: string | null; ended_at: string | null;
   /** 211.1 (0204): a scramble's competition and handicap — absent on older feeds. */
   scramble_mode?: "field" | "match" | null; scramble_handicap?: "usga" | "gross" | "agreed" | null; scramble_team_size?: number | null;
+  /** 212.141 (0244): a Lowdown's scores that count, mode and rotation — absent on older feeds. */
+  lowdown_count?: number | null; lowdown_mode?: "stroke" | "match" | null; lowdown_rotation?: boolean | null;
 };
 type LiveData = {
   game: LiveGame; players: LivePlayer[];
@@ -112,9 +117,10 @@ function teamScores(game: LiveGame, players: LivePlayer[], pairings: LiveData["p
   // draws, via lib/live-scoring — not a second set of engine calls here. Alternate Shot had no branch
   // at all and fell through to summing per-player Stableford points; an Alternate Shot player has no
   // individual score, so a decided match showed 0-0 on the public standings (staging 248110).
-  if (game.game_type === "match" || game.game_type === "fourball" || game.game_type === "alt_shot") {
+  if (game.game_type === "match" || game.game_type === "fourball" || game.game_type === "alt_shot" || game.game_type === "colosseum" || game.game_type === "lowdown") {
     const legs = liveLegs(
-      { game_type: game.game_type, allowance_pct: game.allowance_pct, team_score_mode: game.team_score_mode, course_par: game.course_par },
+      { game_type: game.game_type, status: game.status, allowance_pct: game.allowance_pct, team_score_mode: game.team_score_mode, course_par: game.course_par, teams,
+        lowdown_count: game.lowdown_count, lowdown_mode: game.lowdown_mode, lowdown_rotation: game.lowdown_rotation },
       Object.fromEntries(Object.entries(byId).map(([k, v]) => [k, { id: v.id, ch: v.ch, course_handicap_source: v.course_handicap_source, team: v.team, no_show: v.no_show, scores: v.scores || [] }])),
       pairings, foursomes, meta, allowance, altShotScores,
     );
@@ -128,7 +134,7 @@ function teamScores(game: LiveGame, players: LivePlayer[], pairings: LiveData["p
   } else if (game.game_type === "trifecta") {
     foursomes.forEach((f) => {
       const aIds = (f.a || []).filter(Boolean) as string[]; const bIds = (f.b || []).filter(Boolean) as string[];
-      const tri = computeTrifecta(meta, mkMembers([...aIds, ...bIds]), aIds, bIds, allowance, game.team_score_mode || "best_ball", !!f.swap);
+      const tri = computeTrifecta(resultHoles({ status: game.status, holes_meta: meta } as never), mkMembers([...aIds, ...bIds]), aIds, bIds, allowance, game.team_score_mode || "best_ball", !!f.swap);
       addPts(pts, teamOf(aIds[0]), tri.aPts); addPts(pts, teamOf(bIds[0]), tri.bPts);
       tri.contests.forEach((c) => {
         const aLive = c.aIds.some((id) => !players.find((p) => p.id === id)?.no_show);
@@ -171,6 +177,8 @@ function summaryText(game: LiveGame, teamRows?: TeamRows["rows"]): string {
     case "trifecta": return `Trifecta${named ? ` — ${named}` : ""} — every 2-v-2 foursome plays three matches worth one point each: two singles (each player vs one opponent, strokes off that opponent) plus a team match (${game.team_score_mode === "aggregate" ? "both partners' nets added" : "the side's better net ball"}, off the foursome's lowest handicap). Points roll up to the team total.${allow}`;
     case "stroke": return `Stroke play — lowest ${game.stroke_basis === "gross" ? "gross" : "net"} total over the round wins.${allow}`;
     case "skins": return `Skins — the lowest net score on a hole wins the skin; a tied hole carries the pot forward to the next.${allow}`;
+    case "lowdown": return `Lowdown — teams across the field, everyone playing their own ball; each hole a team counts its best ${game.lowdown_count ?? 2} net score${(game.lowdown_count ?? 2) === 1 ? "" : "s"}. ${game.lowdown_mode === "match" || (game.teams || []).length === 2 ? "Team v team: the lower team total wins the hole." : "Every team on one leaderboard, net to par."}${game.lowdown_rotation === false ? "" : " Uneven teams sit one player out a hole, in turn."}${allow}`;
+    case "colosseum": return `Colosseum — everyone plays everyone: every pair of players is a match, read off the cards everyone keeps. A hole goes to the lower net score (each player's own strokes). 1 point a win, ½ a halve; the table decides.${allow}`;
     case "scramble": return `Scramble — every player hits, the team picks the best shot and everyone plays from there, so each team posts one score per hole. ${game.scramble_mode === "match" ? "Teams play team v team, hole by hole." : "Every team on one leaderboard."} ${game.scramble_handicap === "gross" ? "Gross — no handicap strokes." : "Team handicaps use the USGA scramble allowance, with strokes taken hole by hole."}`;
     default: return "";
   }
@@ -180,7 +188,7 @@ function statusFor(p: LivePlayer, game: LiveGame, pairings: LiveData["pairings"]
   if (game.game_type === "match") {
     const pr = pairings.find((x) => x.a === p.id || x.b === p.id); if (!pr) return "";
     const a = pr.a ? byId[pr.a] : null, b = pr.b ? byId[pr.b] : null; if (!a || !b) return "";
-    const st = matchStatus(meta, a.scores || [], b.scores || [], a.ch, b.ch, allowance);
+    const st = matchStatus(resultHoles({ status: game.status, holes_meta: meta } as never), a.scores || [], b.scores || [], a.ch, b.ch, allowance);
     if (st.thru === 0) return "not started";
     const lead = pr.a === p.id ? st.lead : -st.lead;
     if (st.result !== "") { if (st.lead === 0) return "halved"; return lead > 0 ? `won ${st.result}` : `lost ${st.result}`; }
@@ -190,7 +198,7 @@ function statusFor(p: LivePlayer, game: LiveGame, pairings: LiveData["pairings"]
     const f = foursomes.find((x) => (x.a || []).includes(p.id) || (x.b || []).includes(p.id)); if (!f) return "";
     const aIds = (f.a || []).filter(Boolean) as string[]; const bIds = (f.b || []).filter(Boolean) as string[];
     const members = [...aIds, ...bIds].map((id) => { const q = byId[id]; return { id, gross: q?.scores || [], ch: liveCh(q?.ch ?? null, meta.length, q?.course_handicap_source), noShow: !!q?.no_show }; });
-    const st = fourballStatus(meta, members, aIds, bIds, allowance);
+    const st = fourballStatus(resultHoles({ status: game.status, holes_meta: meta } as never), members, aIds, bIds, allowance);
     if (st.thru === 0) return "not started";
     const lead = aIds.includes(p.id) ? st.lead : -st.lead;
     if (lead === 0) return "all square";
@@ -342,6 +350,8 @@ function Scorecard({ data }: { data: LiveData }) {
       </div>
 
       {game.game_type === "scramble" && <LiveScramble data={data!} />}
+      {game.game_type === "colosseum" && <LiveColosseum data={data!} />}
+      {game.game_type === "lowdown" && <LiveLowdown data={data!} />}
 
       {ts && (
         <>
@@ -646,7 +656,7 @@ function MatchupsBlock({ game, byId, pairings, foursomes, meta, allowance, altSh
   // Every matchup number on this page comes from lib/live-scoring, which CI holds against the app's
   // own answers (lib/live-parity.diff.test.ts). Display stays local to this route; arithmetic does not.
   const legs: LiveLeg[] = liveLegs(
-    { game_type: gt, allowance_pct: game.allowance_pct, team_score_mode: game.team_score_mode },
+    { game_type: gt, status: game.status, allowance_pct: game.allowance_pct, team_score_mode: game.team_score_mode },
     Object.fromEntries(Object.entries(byId).map(([k, v]) => [k, { id: v.id, ch: v.ch, course_handicap_source: v.course_handicap_source, team: v.team, no_show: v.no_show, scores: v.scores || [] }])),
     pairings,
     foursomes,
@@ -760,6 +770,108 @@ function SkinsCarry({ game, players, meta, allowance }: { game: LiveGame; player
 }
 
 
+/** 212.136: the Colosseum on the live page — the same engine as the app (lib/colosseum): the table, one row a player. */
+function LiveColosseum({ data }: { data: LiveData }) {
+  const { game, players } = data;
+  const meta = game.holes_meta || [];
+  // the sides travel with the game so a Cup / team Colosseum counts cross-side pairs only — the same as the team standings above it
+  const shapeGame = { game_type: "colosseum", status: game.status, course_par: game.course_par ?? null, allowance_pct: game.allowance_pct, holes_meta: meta, pairings: [], teams: game.teams ?? null, foursomes: null } as never;
+  const field = players.map((p) => ({ id: p.id, user_id: p.id, display_name: p.display_name, course_handicap: liveCh(p.ch ?? null, meta.length, p.course_handicap_source), course_handicap_source: "manual" as const, scores: p.scores || [], tee_group: p.tee_group, team: p.team, no_show: p.no_show }));
+  const st = colosseumStandings(shapeGame, field as never);
+  if (st.rows.length < 2) return null;
+  const half = fmtHalf;   // the page's own half printer (the same rule as lib/colosseum fmtHalf)
+  const decided = st.matches.filter((m) => m.status.decided).length;
+  const th: React.CSSProperties = { color: C.faint, fontSize: 11, fontWeight: 700, textAlign: "right", padding: "4px 10px" };
+  const td: React.CSSProperties = { borderTop: `1px solid ${C.line}`, padding: "6px 12px", textAlign: "right", fontSize: 13, fontVariantNumeric: "tabular-nums" };
+  return (
+    <>
+      <SectionTitle>{`Colosseum${game.teams && game.teams.length === 2 ? " · side v side" : ""} · ${st.rows.length} players · ${decided} of ${st.matchCount} matches decided`}</SectionTitle>
+      {/* 212.142: once the game is over, the top of the table is named — "Champion of the Colosseum" */}
+      {game.status === "ended" && st.rows[0]?.played ? (
+        <div data-live-colosseum-champion style={{ color: C.cream, fontSize: 14, fontWeight: 800, margin: "4px 0 8px" }}>
+          {(() => { const lead = st.rows.filter((r) => r.rank === st.rows[0].rank); return lead.length > 1 ? `${lead.map((r) => r.name).join(" and ")} share the Colosseum crown` : `${lead[0].name} is Champion of the Colosseum`; })()}
+        </div>
+      ) : null}
+      <div style={{ background: C.card, borderRadius: 14, color: C.ink, padding: "8px 12px" }} data-live-colosseum>
+        <table style={{ width: "100%", borderCollapse: "collapse" }}>
+          <thead><tr><th style={{ ...th, textAlign: "left" }}>Pos</th><th style={{ ...th, textAlign: "left" }}>Player</th><th style={th}>W</th><th style={th}>L</th><th style={th}>H</th><th style={th}>Pts</th><th style={th}>Holes</th></tr></thead>
+          <tbody>{st.rows.map((r) => (
+            <tr key={r.key}>
+              <td style={{ ...td, textAlign: "left", fontWeight: 800 }}>{r.pos}</td>
+              <td style={{ ...td, textAlign: "left", fontWeight: 700 }}>{r.name}</td>
+              <td style={td}>{r.won}</td><td style={td}>{r.lost}</td><td style={td}>{r.halved}</td>
+              <td style={{ ...td, fontWeight: 800 }}>{half(r.points)}</td>
+              <td style={td}>{r.holes > 0 ? `+${r.holes}` : r.holes}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+        <div style={{ color: C.faint, fontSize: 11, marginTop: 6, lineHeight: 1.5 }}>1 point a win, ½ a halve; a match still in play counts as it stands. Ties: the matches between the tied players, then holes up.</div>
+      </div>
+    </>
+  );
+}
+
+/** 212.141: the Lowdown on the live page — the same engine as the app (lib/lowdown): the team leaderboard, the round-robin
+ *  table, or the matches. Fixed-layout tables at full width (no sideways scroll on a phone). */
+function LiveLowdown({ data }: { data: LiveData }) {
+  const { game, players, foursomes } = data;
+  const meta = game.holes_meta || [];
+  const lg = liveLowdownGame(game as never, foursomes, meta);
+  const byId = Object.fromEntries(players.map((p) => [p.id, p]));
+  const r = lowdownResults(lg, liveLowdownPlayers(byId as never, meta.length) as never);
+  if (!r.cards.length) return null;
+  const short = shortNamer(players);   // first names unless two share one (lib/short-names)
+  const name = (id: string) => short(byId[id]?.display_name, "?");
+  const toPar = (x: number) => (x === 0 ? "E" : x > 0 ? `+${x}` : String(x));
+  const th: React.CSSProperties = { color: C.faint, fontSize: 11, fontWeight: 700, textAlign: "right", padding: "8px 0" };
+  const td: React.CSSProperties = { borderTop: `1px solid ${C.line}`, padding: "8px 0", textAlign: "right", fontSize: 13, fontVariantNumeric: "tabular-nums" };
+  const clip: React.CSSProperties = { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
+  const best = lowdownSubtitle(r.count, r.pool);
+  return (
+    <>
+      <SectionTitle>{`Lowdown · ${best} · ${r.cards.length} teams`}</SectionTitle>
+      <div style={{ background: C.card, borderRadius: 14, color: C.ink, padding: "8px 12px" }} data-live-lowdown>
+        {r.mode === "stroke" ? (
+          <table style={{ width: "100%", tableLayout: "fixed", borderCollapse: "collapse" }}>
+            <colgroup><col style={{ width: "12%" }} /><col style={{ width: "52%" }} /><col style={{ width: "14%" }} /><col style={{ width: "22%" }} /></colgroup>
+            <thead><tr><th style={{ ...th, textAlign: "left" }}>Pos</th><th style={{ ...th, textAlign: "left" }}>Team</th><th style={th}>Thru</th><th style={th}>Net</th></tr></thead>
+            <tbody>{r.board.map((c) => (
+              <tr key={c.key}>
+                <td style={{ ...td, textAlign: "left", fontWeight: 800 }}>{c.pos}</td>
+                <td style={{ ...td, textAlign: "left", ...clip }}><b>{c.name}</b><span style={{ display: "block", color: C.faint, fontSize: 11, ...clip }}>{c.members.map(name).join(" · ")}</span></td>
+                <td style={td}>{c.thru || "—"}</td>
+                <td style={{ ...td, fontWeight: 800 }}>{c.thru ? toPar(c.toPar) : "—"}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        ) : r.standings.length ? (
+          <table style={{ width: "100%", tableLayout: "fixed", borderCollapse: "collapse" }}>
+            <colgroup><col style={{ width: "11%" }} /><col style={{ width: "41%" }} /><col style={{ width: "9%" }} /><col style={{ width: "9%" }} /><col style={{ width: "9%" }} /><col style={{ width: "10%" }} /><col style={{ width: "11%" }} /></colgroup>
+            <thead><tr><th style={{ ...th, textAlign: "left" }}>Pos</th><th style={{ ...th, textAlign: "left" }}>Team</th><th style={th}>W</th><th style={th}>L</th><th style={th}>H</th><th style={th}>Pts</th><th style={th}>Holes</th></tr></thead>
+            <tbody>{r.standings.map((s) => (
+              <tr key={s.key}>
+                <td style={{ ...td, textAlign: "left", fontWeight: 800 }}>{s.pos}</td>
+                <td style={{ ...td, textAlign: "left", ...clip }}><b>{s.name}</b><span style={{ display: "block", color: C.faint, fontSize: 11, ...clip }}>{s.members.map(name).join(" · ")}</span></td>
+                <td style={td}>{s.won}</td><td style={td}>{s.lost}</td><td style={td}>{s.halved}</td>
+                <td style={{ ...td, fontWeight: 800 }}>{fmtHalf(s.points)}</td>
+                <td style={td}>{s.holes > 0 ? `+${s.holes}` : s.holes}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        ) : (
+          r.matches.map((m) => (
+            <div key={`${m.a}-${m.b}`} style={{ borderTop: `1px solid ${C.line}`, padding: "8px 0" }}>
+              <div style={{ fontWeight: 800, fontSize: 14 }}>{m.name ? `${m.name} · ` : ""}{m.aName} v {m.bName}</div>
+              <div style={{ color: C.faint, fontSize: 12 }}>{noSplit(m.status.thru === 0 ? "Not started" : m.status.decided ? (m.status.lead === 0 ? "Halved" : `${m.status.lead > 0 ? m.aName : m.bName} won ${m.status.result}`) : m.status.lead === 0 ? `All square thru ${m.status.thru}` : `${m.status.lead > 0 ? m.aName : m.bName} ${Math.abs(m.status.lead)} UP thru ${m.status.thru}`)}</div>
+            </div>
+          ))
+        )}
+        <div style={{ color: C.faint, fontSize: 11, marginTop: 6, lineHeight: 1.5 }}>Own ball, net; each hole a team counts its best {r.count}.{r.rotation ? " Uneven teams sit one player out a hole, in turn." : ""}</div>
+      </div>
+    </>
+  );
+}
+
 /** 211.1: a scramble on the live page — the same engine as the app (lib/scramble): the leaderboard or the matches. */
 /** 212.1: a scramble's teams on the live page — ONE calculation for the leaderboard and the team cards. */
 function liveScrambleTeams(data: LiveData) {
@@ -774,7 +886,7 @@ function liveScrambleTeams(data: LiveData) {
     // 212.3: the shared live rule (lib/live-scramble) — the Cup live page uses the same one
     const handicap = liveScrambleTeamHandicap(game as never, ids.map((id) => byId[id]?.ch ?? 0), f[side === "a" ? "a_hcp" : "b_hcp"]);
     const cup = cupSideNames(game as never);   // 212.5: a Ryder Cup scramble's sides are the Cup's teams
-    return [{ key: `${f.id}:${side}`, groupId: f.id, side, name: cup ? cup[side === "a" ? 0 : 1] : `Team ${n}`, members: ids.map((id) => byId[id]?.display_name ?? "?"), handicap,
+    return [{ key: `${f.id}:${side}`, groupId: f.id, side, name: scrambleTeamName(f as never, side, n, cup, (id) => byId[id]?.display_name), members: ids.map((id) => byId[id]?.display_name ?? "?"), handicap,
       scores: canonicalAltShotGross((data.alt_shot_scores || []) as never, f.id, side, meta.length, null) }];
   }));
 }
@@ -794,10 +906,10 @@ function LiveScramble({ data }: { data: LiveData }) {
           {foursomes.map((f) => {
             const a = teams.find((t) => t.groupId === f.id && t.side === "a"), b = teams.find((t) => t.groupId === f.id && t.side === "b");
             if (!a || !b) return null;
-            const st = scrambleMatch(meta as never, a, b);
+            const st = scrambleMatch(resultHoles({ status: game.status, holes_meta: meta } as never) as never, a, b);   // 212.143
             const leader = st.lead > 0 ? a.name : b.name;
             const line = st.thru === 0 ? "Not started" : st.decided ? (st.lead === 0 ? "Halved" : `${leader} won ${st.result}`) : st.lead === 0 ? `All square thru ${st.thru}` : `${leader} ${Math.abs(st.lead)} UP thru ${st.thru}`;
-            return <div key={f.id} style={{ marginBottom: 10 }}><div style={{ fontWeight: 800, fontSize: 15 }}>{line}</div>
+            return <div key={f.id} style={{ marginBottom: 10 }}><div style={{ fontWeight: 800, fontSize: 15 }}>{noSplit(line)}</div>
               <div style={{ color: C.faint, fontSize: 12, marginTop: 3 }}>{a.name}: {a.members.join(" · ")} — {b.name}: {b.members.join(" · ")}</div></div>;
           })}
         </div>

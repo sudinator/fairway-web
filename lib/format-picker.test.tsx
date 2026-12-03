@@ -12,6 +12,7 @@ import { renderScreen, assertReadable, assertTappable, ok, eq, report } from "./
 import * as React from "react";
 import { FormatPicker, AllowancePicker, ALLOWANCE_PRESETS, MATCH_FAMILY, STROKE_FAMILY } from "@/components/game/format-picker";
 import { C } from "@/lib/golf";
+import { WhoIsPlaying } from "@/components/game/setup/format-list";
 
 // ── the format list comes from GAME_TYPES, not a local copy ────────────────
 {
@@ -23,7 +24,7 @@ import { C } from "@/lib/golf";
   );
   // The reported bug, pinned: this is what was missing after creation.
   ok(s.text.includes("Alternate Shot"), "match family offers Alternate Shot");
-  for (const label of ["Match Play", "Four-Ball", "Trifecta", "Skins"]) {
+  for (const label of ["Singles", "Four-Ball", "Trifecta", "Team Skins"]) {   // 212.142: the list names (Singles; Team Skins under Match play)
     ok(s.text.includes(label), `match family still offers ${label}`);
   }
   assertReadable(s, "FormatPicker match");
@@ -113,5 +114,18 @@ import { C } from "@/lib/golf";
 // Both families are drawn from one list, so a new format cannot reach one screen and not the other.
 ok(MATCH_FAMILY.includes("alt_shot"), "alt_shot is in the match family");
 ok(!STROKE_FAMILY.includes("alt_shot"), "alt_shot is not in the stroke family");
+
+// 212.142: the who's-playing cards — legible, tappable, and a tap on the chosen card changes nothing (cold review: it reset
+// a Scramble to Four-ball)
+{
+  const picks: string[] = [];
+  const w = renderScreen(<div style={{ background: C.green }}><WhoIsPlaying value="team" onChange={(k) => picks.push(k)} /></div>, { background: C.green });
+  assertReadable(w, "WhoIsPlaying"); assertTappable(w, "WhoIsPlaying");
+  (w.el.querySelector("[data-who-playing='team']") as HTMLButtonElement).click();
+  eq(picks.length, 0, "tapping the chosen card does nothing");
+  (w.el.querySelector("[data-who-playing='ind']") as HTMLButtonElement).click();
+  eq(picks.join(","), "ind", "tapping the other card switches");
+  w.unmount();
+}
 
 report("format picker");

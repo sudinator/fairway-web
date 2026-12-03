@@ -13,14 +13,19 @@ let browser;
 const exe = process.env.PLAYWRIGHT_CHROMIUM || provisioned;   // 212.109: honour the same override the gallery script does
 try { browser = await chromium.launch(exe ? { executablePath: exe } : {}); }
 catch (e) { console.log("GALLERY OVERFLOW: FAIL — Chromium is not available to Playwright (run `npx playwright install chromium`): " + (e && e.message ? e.message.split("\n")[0] : e)); process.exit(1); }
-const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
 const bad = [];
-for (const f of fs.readdirSync(out).filter((x) => x.endsWith(".html")).sort()) {
-  await page.goto("file://" + path.join(out, f));
-  // the right edge of every element — a clipping frame hides sideways scroll, but not content that runs off the phone
-  const w = await page.evaluate(() => Math.ceil(Math.max(...[...document.querySelectorAll("body *")].map((el) => el.getBoundingClientRect().right))));
-  if (w > 391) bad.push(`${f}: content reaches ${w}px (phone is 390)`);
+// 212.147: the smallest phones too — every screen at 320px as well as 390px (the gallery pins 390, so it is unpinned)
+for (const W of [390, 320]) {
+  const page = await browser.newPage({ viewport: { width: W, height: 844 } });
+  for (const f of fs.readdirSync(out).filter((x) => x.endsWith(".html")).sort()) {
+    await page.goto("file://" + path.join(out, f));
+    if (W !== 390) await page.addStyleTag({ content: "body{width:auto!important}" });
+    // the right edge of every element — a clipping frame hides sideways scroll, but not content that runs off the phone
+    const w = await page.evaluate(() => Math.ceil(Math.max(...[...document.querySelectorAll("body *")].map((el) => el.getBoundingClientRect().right))));
+    if (w > W + 1) bad.push(`${f}: content reaches ${w}px (phone is ${W})`);
+  }
+  await page.close();
 }
 await browser.close();
 if (bad.length) { console.log("GALLERY OVERFLOW: FAIL — screens wider than the phone:\n  " + bad.join("\n  ")); process.exit(1); }
-console.log("gallery overflow: PASS (every design-gallery screen fits a 390px phone)");
+console.log("gallery overflow: PASS (every design-gallery screen fits a 390px and a 320px phone)");

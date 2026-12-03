@@ -2336,7 +2336,7 @@ export function PlayersTab({ user, activeGroupId, isGroupAdmin, onChanged, direc
                 onClick={() => row.user_id && setCardMember(row)}
                 disabled={!row.user_id}
                 title={row.user_id ? "View player card" : undefined}
-                style={{ display: "flex", alignItems: "center", gap: 12, flex: 1, minWidth: 150, background: "transparent", border: "none", padding: 0, textAlign: "left", cursor: row.user_id ? "pointer" : "default" }}
+                style={{ minHeight: 24, display: "flex", alignItems: "center", gap: 12, flex: 1, minWidth: 150, background: "transparent", border: "none", padding: 0, textAlign: "left", cursor: row.user_id ? "pointer" : "default" }}
               >
                 <Avatar src={row.avatar_url} name={p.display_name || row.email || "?"} size={32} />
                 <div style={{ flex: 1, minWidth: 0 }}>
@@ -2573,7 +2573,7 @@ export function AdminDailyReport() {
       ) : null}
 
       <div style={{ color: C.faint, fontSize: 11, marginTop: 8, lineHeight: 1.7 }}>
-        {dot("#5BBE7E")}completed &nbsp; {dot(C.gold)}in progress &nbsp; {dot("#5AA9E6")}auto-finished &nbsp; {dot(C.birdie)}deleted / issue
+        {dot("#5BBE7E")}completed &nbsp; {dot(C.gold)}in progress &nbsp; {dot("#5AA9E6")}auto-finished &nbsp; <span style={{ whiteSpace: "nowrap" }}>{dot(C.birdie)}deleted / issue</span>
         <div style={{ marginTop: 4 }}>Days run midnight–midnight US Eastern. Round records include unfinished/deleted records for diagnosis; they are separate from completed-participation totals.</div>
       </div>
     </div>

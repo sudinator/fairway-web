@@ -1,4 +1,5 @@
 "use client";
+import { noSplit } from "@/lib/no-split";
 import { askConfirm, askText } from "@/components/confirm";
 import { fetchAllIn, rpcAll } from "@/lib/fetch-all";
 import { balanceTeams, balanceSummary } from "@/lib/balance-teams";
@@ -59,17 +60,21 @@ export function CupRosterRow({ p, t, playing, teamA, teamB, onIn, onOut, onAssig
   onIn: () => void; onOut: () => void; onAssign: (team: "A" | "B") => void;
 }) {
   // 212.74 (owner, Oct 30): the avatar shows; the name keeps at least 10 characters before it truncates; the team
+  // 212.147: on a phone too narrow for the name's 10 characters and the three buttons (320px), the buttons move to a
+  // second line together (flex-wrap) instead of running off the screen; the name floor stays 10ch (owner rule)
   // buttons carry a SHORT label (shortTeamLabel) so a long team name never squeezes the name
-  return <div style={{ background: C.greenLight, borderRadius: 12, padding: "8px 12px", display: "flex", alignItems: "center", gap: 8, minWidth: 0, maxWidth: "100%" }} data-cup-roster-row>
+  return <div style={{ background: C.greenLight, borderRadius: 12, padding: "8px 12px", display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, rowGap: 6, minWidth: 0, maxWidth: "100%" }} data-cup-roster-row>
     <Avatar src={p.avatar_url ?? null} name={p.display_name} size={28} enlargeable={false} />
-    <div style={{ minWidth: "10ch", flex: 1 }}><div style={{ color: C.cream, fontSize: 13, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} data-cup-roster-name>{p.display_name}</div><div style={{ color: C.sage, fontSize: 11 }}>{p.handicap_index != null ? `HI ${p.handicap_index}` : "no index"}</div></div>
+    <div style={{ minWidth: "10ch", flex: "1 1 10ch" }}><div style={{ color: C.cream, fontSize: 13, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} data-cup-roster-name>{p.display_name}</div><div style={{ color: C.sage, fontSize: 11 }}>{p.handicap_index != null ? `HI ${p.handicap_index}` : "no index"}</div></div>
+    <div data-cup-roster-buttons style={{ display: "flex", gap: 8, marginLeft: "auto", flex: "none" }}>
     {playing ? (
       <button onClick={onOut} aria-pressed title="Playing — tap to leave out" style={{ ...btn(false), background: C.gold, color: C.green, border: `1px solid ${C.gold}`, padding: "8px 12px", fontSize: 12, minWidth: 44, flexShrink: 0 }}>✓ In</button>
     ) : (
       <button onClick={onIn} aria-pressed={false} title="Not playing — tap to include" style={{ ...btn(false), background: C.greenMid, color: C.cream, border: `1px solid ${C.borderCard}`, padding: "8px 12px", fontSize: 12, minWidth: 44, flexShrink: 0 }}>In</button>
     )}
-    <button onClick={() => onAssign("A")} title={teamA || "Team 1"} data-cup-team-btn="A" style={{ ...btn(false), background: C.greenMid, border: t === "A" ? `2px solid ${C.gold}` : `1px solid ${C.borderGreen}`, padding: "8px 12px", fontSize: 11, color: C.cream, flexShrink: 0, whiteSpace: "nowrap" }}>{shortTeamLabel(teamA, "Team 1")}</button>
-    <button onClick={() => onAssign("B")} title={teamB || "Team 2"} data-cup-team-btn="B" style={{ ...btn(false), background: C.greenMid, border: t === "B" ? `2px solid ${C.gold}` : `1px solid ${C.borderGreen}`, padding: "8px 12px", fontSize: 11, color: C.cream, flexShrink: 0, whiteSpace: "nowrap" }}>{shortTeamLabel(teamB, "Team 2")}</button>
+    <button onClick={() => onAssign("A")} title={teamA || "Team 1"} data-cup-team-btn="A" style={{ ...btn(false), background: C.greenMid, border: t === "A" ? `2px solid ${C.gold}` : `1px solid ${C.borderGreen}`, padding: "8px 12px", fontSize: 11, color: C.cream, flexShrink: 0, minWidth: 44, whiteSpace: "nowrap" }}>{shortTeamLabel(teamA, "Team 1")}</button>
+    <button onClick={() => onAssign("B")} title={teamB || "Team 2"} data-cup-team-btn="B" style={{ ...btn(false), background: C.greenMid, border: t === "B" ? `2px solid ${C.gold}` : `1px solid ${C.borderGreen}`, padding: "8px 12px", fontSize: 11, color: C.cream, flexShrink: 0, minWidth: 44, whiteSpace: "nowrap" }}>{shortTeamLabel(teamB, "Team 2")}</button>
+  </div>
   </div>;
 }
 
@@ -261,7 +266,8 @@ function CompetitionDetail({ competitionId, user, canManage, isSystemAdmin, onBa
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
   const [sessionName, setSessionName] = useState("Saturday Morning");
   const [format, setFormat] = useState<CompetitionSession["format"]>("fourball");
-  const [scrambleSize, setScrambleSize] = useState<2 | 3 | 4>(2);   // 212.3: players per team in a scramble session
+  const [scrambleSize, setScrambleSize] = useState<2 | 3 | 4>(2);   // 212.3: players per team in a scramble session (212.141: and a Lowdown session)
+  const [lowdownCount, setLowdownCount] = useState<1 | 2 | 3 | 4>(1);   // 212.141: scores that count in a Lowdown session
   const [playDate, setPlayDate] = useState(today());
   const [plannedMatches, setPlannedMatches] = useState("3");
   const [pointsPerMatch, setPointsPerMatch] = useState("1");
@@ -326,14 +332,16 @@ function CompetitionDetail({ competitionId, user, canManage, isSystemAdmin, onBa
   const savePlannedSession = async () => {
     const order = (sessions?.reduce((m, s) => Math.max(m, s.session_order), 0) || 0) + 1;
     const enteredCount = Number(plannedMatches), points = Number(pointsPerMatch);
-    const count = format === "trifecta" ? enteredCount * 3 : enteredCount;
-    if (!Number.isInteger(enteredCount) || enteredCount < 1 || count > 100) { setErr(`Enter a ${format === "trifecta" ? "foursome" : "match"} count between 1 and ${format === "trifecta" ? 33 : 100}.`); return; }
+    // 212.136: a Colosseum session plans PLAYERS A SIDE; its matches are that squared (6 a side = 36)
+    const count = format === "trifecta" ? enteredCount * 3 : format === "colosseum" ? enteredCount * enteredCount : enteredCount;
+    if (!Number.isInteger(enteredCount) || enteredCount < 1 || count > 100) { setErr(format === "colosseum" ? "Enter players a side between 1 and 10 (10 a side is 100 matches)." : `Enter a ${format === "trifecta" ? "foursome" : "match"} count between 1 and ${format === "trifecta" ? 33 : 100}.`); return; }
     if (!Number.isFinite(points) || points <= 0 || points > 10) { setErr("Points per match must be greater than 0 and no more than 10."); return; }
     setScheduleBusy(true); setErr(null);
     const values = {
       name: sessionName.trim() || competitionFormatLabel(format), format, play_date: playDate,
       points_per_match: points, planned_match_count: count,
-      scramble_team_size: format === "scramble" ? scrambleSize : null,   // 212.3 (0212)
+      scramble_team_size: format === "scramble" || format === "lowdown" ? scrambleSize : null,   // 212.3 (0212); 212.141: a Lowdown session's team size
+      lowdown_count: format === "lowdown" ? Math.min(lowdownCount, scrambleSize) : null,   // 212.141 (0244)
     };
     const { error } = editingSessionId
       ? await supabase.from("competition_sessions").update(values).eq("id", editingSessionId).eq("competition_id", competition.id)
@@ -344,8 +352,8 @@ function CompetitionDetail({ competitionId, user, canManage, isSystemAdmin, onBa
   };
 
   const editPlannedSession = (session: CompetitionSession) => {
-    setSessionName(session.name); setFormat(session.format); setPlayDate(session.play_date); setScrambleSize(((session.scramble_team_size ?? 2) as 2 | 3 | 4));
-    setPlannedMatches(String(session.format === "trifecta" ? session.planned_match_count / 3 : session.planned_match_count)); setPointsPerMatch(String(session.points_per_match));
+    setSessionName(session.name); setFormat(session.format); setPlayDate(session.play_date); setScrambleSize(((session.scramble_team_size ?? 2) as 2 | 3 | 4)); setLowdownCount(((session.lowdown_count ?? 1) as 1 | 2 | 3 | 4));
+    setPlannedMatches(String(session.format === "trifecta" ? session.planned_match_count / 3 : session.format === "colosseum" ? Math.round(Math.sqrt(session.planned_match_count)) : session.planned_match_count)); setPointsPerMatch(String(session.points_per_match));
     setEditingSessionId(session.id); setAdding(true); setErr(null);
   };
 
@@ -357,7 +365,7 @@ function CompetitionDetail({ competitionId, user, canManage, isSystemAdmin, onBa
       gameType: session.format,
       teamNames: { A: competition.team_a_name, B: competition.team_b_name },
       participantTeams,
-      competitionSession: { sessionId: session.id, competitionId: competition.id, name: session.name, sessionOrder: session.session_order, format: session.format, scrambleTeamSize: session.format === "scramble" ? (session.scramble_team_size ?? 2) : undefined, playDate: session.play_date, pointsPerMatch: Number(session.points_per_match), plannedMatchCount: Number(session.planned_match_count || 0) },
+      competitionSession: { sessionId: session.id, competitionId: competition.id, name: session.name, sessionOrder: session.session_order, format: session.format, scrambleTeamSize: session.format === "scramble" || session.format === "lowdown" ? (session.scramble_team_size ?? 2) : undefined, lowdownCount: session.format === "lowdown" ? (session.lowdown_count ?? 1) : undefined, playDate: session.play_date, pointsPerMatch: Number(session.points_per_match), plannedMatchCount: Number(session.planned_match_count || 0) },
     });
   };
 
@@ -520,7 +528,8 @@ function CompetitionDetail({ competitionId, user, canManage, isSystemAdmin, onBa
       {adding ? <div style={{ background: C.greenLight, borderRadius: 14, padding: 14, marginBottom: 12 }}>
         <label style={{ color: C.sage, fontSize: 11, fontWeight: 800 }}>SESSION NAME</label><input value={sessionName} onChange={(e) => setSessionName(e.target.value)} style={{ ...inputStyle, marginTop: 6 }} />
         <label style={{ display: "block", color: C.sage, fontSize: 11, fontWeight: 800, marginTop: 12 }}>FORMAT</label>
-        <select disabled={!!editingSession?.game_id} value={format} onChange={(e) => setFormat(e.target.value as CompetitionSession["format"])} style={{ ...inputStyle, marginTop: 6, opacity: editingSession?.game_id ? .65 : 1 }}><option value="fourball">Four-Ball</option><option value="alt_shot">Alternate Shot</option><option value="match">Singles</option><option value="trifecta">Trifecta</option><option value="scramble">Scramble</option></select>
+        <select disabled={!!editingSession?.game_id} value={format} onChange={(e) => { const f = e.target.value as CompetitionSession["format"]; setFormat(f); if (f === "colosseum" && !editingSessionId) setPointsPerMatch("0.25"); else if (format === "colosseum" && !editingSessionId) setPointsPerMatch("1"); }} style={{ ...inputStyle, marginTop: 6, opacity: editingSession?.game_id ? .65 : 1 }}><option value="fourball">Four-Ball</option><option value="alt_shot">Alternate Shot</option><option value="match">Singles</option><option value="trifecta">Trifecta</option><option value="scramble">Scramble</option><option value="colosseum">Colosseum</option><option value="lowdown">Lowdown</option></select>
+        {format === "colosseum" ? <div style={{ color: C.sage, fontSize: 11, marginTop: 6 }}>Everyone on one side plays everyone on the other, off the cards they already keep — 6 a side is 36 matches. Net v net on each player&apos;s own strokes. Points each is per match: at ¼ a match a 6-a-side session is worth 9 points.</div> : null}
         {format === "scramble" ? (
           <div style={{ marginTop: 12 }}>
             <label style={{ color: C.sage, fontSize: 11, fontWeight: 800 }}>PLAYERS PER TEAM</label>
@@ -530,21 +539,36 @@ function CompetitionDetail({ competitionId, user, canManage, isSystemAdmin, onBa
             <div style={{ color: C.sage, fontSize: 11, marginTop: 6 }}>Every match is one scramble team from each side, both with this many players — team v team, hole by hole, with team handicaps.</div>
           </div>
         ) : null}
+        {format === "lowdown" ? (
+          // 212.141: a Lowdown session — one team from each side per match, own ball, best N nets a hole
+          <div data-session-lowdown style={{ marginTop: 12 }}>
+            <label style={{ color: C.sage, fontSize: 11, fontWeight: 800 }}>PLAYERS PER TEAM</label>
+            <select disabled={!!editingSession?.game_id} aria-label="Players per team" value={scrambleSize} onChange={(e) => { const n = Number(e.target.value) as 2 | 3 | 4; setScrambleSize(n); if (lowdownCount > n) setLowdownCount(n as 1 | 2 | 3 | 4); }} style={{ ...inputStyle, marginTop: 6 }}>
+              <option value={2}>2 v 2</option><option value={3}>3 v 3</option><option value={4}>4 v 4</option>
+            </select>
+            <label style={{ display: "block", color: C.sage, fontSize: 11, fontWeight: 800, marginTop: 12 }}>SCORES THAT COUNT</label>
+            <select disabled={!!editingSession?.game_id} aria-label="Scores that count" value={lowdownCount} onChange={(e) => setLowdownCount(Number(e.target.value) as 1 | 2 | 3 | 4)} style={{ ...inputStyle, marginTop: 6 }}>
+              {([1, 2, 3, 4] as const).filter((n) => n <= scrambleSize).map((n) => <option key={n} value={n}>{n === scrambleSize ? `All ${n}` : `Best ${n} of ${scrambleSize}`}</option>)}
+            </select>
+            <div style={{ color: C.sage, fontSize: 11, marginTop: 6 }}>Every match is one Lowdown team from each side, both with this many players — everyone plays their own ball, and each hole goes to the lower total of the counted net scores.</div>
+          </div>
+        ) : null}
         <div style={{ marginTop: 12 }}><label style={{ color: C.sage, fontSize: 11, fontWeight: 800 }}>DATE</label><ShortDateInput value={playDate} onChange={setPlayDate} /></div>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 12 }}><label style={{ color: C.sage, fontSize: 11, fontWeight: 800 }}>{format === "trifecta" ? "FOURSOMES" : "MATCHES"}<input inputMode="numeric" value={plannedMatches} onChange={(e) => setPlannedMatches(e.target.value)} style={{ ...inputStyle, marginTop: 6 }} /></label><label style={{ color: C.sage, fontSize: 11, fontWeight: 800 }}>POINTS EACH<input inputMode="decimal" value={pointsPerMatch} onChange={(e) => setPointsPerMatch(e.target.value)} style={{ ...inputStyle, marginTop: 6 }} /></label></div>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 12 }}><label style={{ color: C.sage, fontSize: 11, fontWeight: 800 }}>{format === "trifecta" ? "FOURSOMES" : format === "colosseum" ? "PLAYERS A SIDE" : "MATCHES"}<input inputMode="numeric" value={plannedMatches} onChange={(e) => setPlannedMatches(e.target.value)} style={{ ...inputStyle, marginTop: 6 }} /></label><label style={{ color: C.sage, fontSize: 11, fontWeight: 800 }}>POINTS EACH<input inputMode="decimal" value={pointsPerMatch} onChange={(e) => setPointsPerMatch(e.target.value)} style={{ ...inputStyle, marginTop: 6 }} /></label></div>
         <div style={{ color: C.sage, fontSize: 11, lineHeight: 1.45, marginTop: 10 }}>A halved match splits its value equally. Save every planned session, review the total, then lock the schedule before play.</div>
         <button disabled={scheduleBusy} onClick={savePlannedSession} style={{ ...btn(true), width: "100%", marginTop: 12 }}>{scheduleBusy ? "Saving…" : editingSessionId ? "Save schedule changes" : "Add to Ryder Cup schedule"}</button>
       </div> : null}
 
       {sessions === null ? <div style={{ color: C.sage }}>Loading sessions…</div> : sessions.length === 0 ? <div style={{ background: C.greenLight, borderRadius: 12, padding: 18, color: C.sage, textAlign: "center" }}>No sessions yet. Add Four-Ball, Alternate Shot, Singles or Trifecta.</div> : sessions.map((s) => (
         <div key={s.id} style={{ width: "100%", boxSizing: "border-box", background: C.greenLight, borderRadius: 12, padding: "13px 16px", marginBottom: 9 }}>
-          <button disabled={!s.game_id} onClick={() => s.game_id && onOpenGame(s.game_id)} style={{ width: "100%", background: "none", border: "none", padding: 0, textAlign: "left", cursor: s.game_id ? "pointer" : "default" }}><div style={{ display: "flex", alignItems: "center", gap: 10 }}><div style={{ flex: 1, minWidth: 0 }}><div style={{ color: C.cream, fontSize: 14, fontWeight: 800 }}>{s.name}</div><div style={{ color: C.sage, fontSize: 11, marginTop: 2 }}>{competitionFormatLabel(s.format)} · {formatDate(s.play_date)} · {s.format === "trifecta" ? `${s.planned_match_count / 3} foursomes · ` : ""}{s.planned_match_count} × {fmtCompetitionPoints(Number(s.points_per_match))} pt · {s.score.decidedCount}/{s.planned_match_count} final</div></div>{s.game_id ? <><div style={{ color: C.cream, fontFamily: "Georgia, serif", fontSize: 18, fontWeight: 800 }}><span style={{ color: aColor }}>{fmtCompetitionPoints(s.score.projectedA)}</span><span style={{ color: C.sage, margin: "0 6px" }}>–</span><span style={{ color: bColor }}>{fmtCompetitionPoints(s.score.projectedB)}</span></div><span style={{ color: C.gold, fontSize: 18 }}>›</span></> : null}</div></button>
+          <button disabled={!s.game_id} onClick={() => s.game_id && onOpenGame(s.game_id)} style={{ width: "100%", background: "none", border: "none", padding: 0, textAlign: "left", cursor: s.game_id ? "pointer" : "default" }}><div style={{ display: "flex", alignItems: "center", gap: 10 }}><div style={{ flex: 1, minWidth: 0 }}><div style={{ color: C.cream, fontSize: 14, fontWeight: 800 }}>{s.name}</div><div style={{ color: C.sage, fontSize: 11, marginTop: 2 }}>{competitionFormatLabel(s.format)} · {formatDate(s.play_date)} · {s.format === "trifecta" ? `${s.planned_match_count / 3} foursomes · ` : s.format === "colosseum" ? `${Math.round(Math.sqrt(s.planned_match_count))} a side · ` : ""}{s.planned_match_count} × {fmtCompetitionPoints(Number(s.points_per_match))} pt · {s.score.decidedCount}/{s.planned_match_count} final</div></div>{s.game_id ? <><div style={{ color: C.cream, fontFamily: "Georgia, serif", fontSize: 18, fontWeight: 800 }}><span style={{ color: aColor }}>{fmtCompetitionPoints(s.score.projectedA)}</span><span style={{ color: C.sage, margin: "0 6px" }}>–</span><span style={{ color: bColor }}>{fmtCompetitionPoints(s.score.projectedB)}</span></div><span style={{ color: C.gold, fontSize: 18 }}>›</span></> : null}</div></button>
           {manage && !locked ? <button onClick={() => editPlannedSession(s)} style={{ ...btn(false), marginTop: 9, padding: "8px 12px", fontSize: 11 }}>Edit schedule</button> : null}
           {!s.game_id && manage ? <button onClick={() => createSessionGame(s)} style={{ ...btn(true), width: "100%", marginTop: 10, fontSize: 12 }}>Set up this session’s game</button> : null}
           {s.game_id && s.score.matchCount !== Number(s.planned_match_count) ? <div style={{ color: C.gold, fontSize: 11, marginTop: 8 }}>Setup needs attention: this game currently has {s.score.matchCount} of {s.planned_match_count} planned matches.</div> : null}
-          {s.score.matches.length ? <div style={{ borderTop: `1px solid ${C.borderGreen}`, marginTop: 10, paddingTop: 6 }}>{s.score.matches.map((m) => {
+          {s.format === "colosseum" && s.score.matches.length ? <div style={{ color: C.sage, fontSize: 11, marginTop: 8 }}>{s.score.decidedCount} of {s.score.matchCount} matches decided — open the game for the table and every player&apos;s matches.</div> : null}
+          {s.score.matches.length && s.format !== "colosseum" ? <div style={{ borderTop: `1px solid ${C.borderGreen}`, marginTop: 10, paddingTop: 6 }}>{s.score.matches.map((m) => {
             const status = !m.started ? "Not started" : m.decided ? (m.result || (m.lead === 0 ? "Halved" : `${Math.abs(m.lead)} UP`)) : (m.lead === 0 ? `All square thru ${m.thru}` : `${m.winnerTeam === "A" ? competition.team_a_name : competition.team_b_name} ${Math.abs(m.lead)} UP thru ${m.thru}`);
-            return <div key={m.key} style={{ padding: "8px 12px", borderBottom: `1px solid rgba(178,203,189,.14)` }}><div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 18px minmax(0,1fr)", gap: 6, color: C.cream, fontSize: 11.5 }}><span style={{ overflowWrap: "anywhere" }}>{m.leftNames}</span><span style={{ color: C.sage, textAlign: "center" }}>v</span><span style={{ textAlign: "right", overflowWrap: "anywhere" }}>{m.rightNames}</span></div><div style={{ marginTop: 3, color: m.winnerTeam === "A" ? aColor : m.winnerTeam === "B" ? bColor : C.sage, fontSize: 11, fontWeight: 800, textAlign: "center" }}>{m.decided && m.winnerTeam ? `${m.winnerTeam === "A" ? m.leftNames : m.rightNames} · ${status}` : status}</div></div>;
+            return <div key={m.key} style={{ padding: "8px 12px", borderBottom: `1px solid rgba(178,203,189,.14)` }}><div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 18px minmax(0,1fr)", gap: 6, color: C.cream, fontSize: 11.5 }}><span style={{ overflowWrap: "anywhere" }}>{m.leftNames}</span><span style={{ color: C.sage, textAlign: "center" }}>v</span><span style={{ textAlign: "right", overflowWrap: "anywhere" }}>{m.rightNames}</span></div><div style={{ marginTop: 3, color: m.winnerTeam === "A" ? aColor : m.winnerTeam === "B" ? bColor : C.sage, fontSize: 11, fontWeight: 800, textAlign: "center" }}>{noSplit(m.decided && m.winnerTeam ? `${m.winnerTeam === "A" ? m.leftNames : m.rightNames} · ${status}` : status)}</div></div>;
           })}</div> : null}
         </div>
       ))}

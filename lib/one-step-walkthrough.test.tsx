@@ -50,7 +50,9 @@ const shot = (el: HTMLElement, name: string) => {
 const clickText = async (el: HTMLElement, text: string, sel = "button") => {
   // an exact label first (212.58: "Team" the format must not match the "Teams" step button), then a label containing it
   const all = [...el.querySelectorAll(sel)];
-  const t = (all.find((b) => (b.textContent || "").replace(/^[0-9]+/, "").trim() === text) ?? all.find((b) => (b.textContent || "").trim().includes(text))) as HTMLElement | undefined;
+  // 212.142: the game picker's cards and rows carry a name and a line under it — match on the name
+  const named = sel === "button" ? [...el.querySelectorAll("[data-who-playing], [data-format-row]")].find((b) => (b.querySelector("span span")?.textContent || "").trim() === text) : undefined;
+  const t = (all.find((b) => (b.textContent || "").replace(/^[0-9]+/, "").trim() === text) ?? named ?? all.find((b) => (b.textContent || "").trim().includes(text))) as HTMLElement | undefined;
   if (!t) throw new Error(`no ${sel} with "${text}" — screen says: ${(el.textContent || "").slice(0, 300)}`);
   await act(async () => { t.click(); }); await flush(3);
 };
@@ -71,9 +73,10 @@ const stepBar = (el: HTMLElement) => [...el.querySelectorAll("button")].map((b) 
   shot(el, "w1-game");
   // 2. FORMAT: chosen before players
   await clickText(el, "Continue");
-  ok((el.textContent || "").includes("Scramble"), "Continue from Game opens Format");
+  ok((el.textContent || "").includes("Stableford") && !!el.querySelector("[data-format-list]"), "Continue from Game opens Format (the games as a list)");
   ok((el.textContent || "").includes("Game name"), "Game name is on the Game step");
-  await clickText(el, "Scramble");
+  await clickText(el, "Match play"); await clickText(el, "Team"); await clickText(el, "Scramble");
+  ok(!!el.querySelector("[data-who-is-playing]") && !!el.querySelector("[data-scramble-size]"), "Match play → Team → Scramble; its team size is picked here (212.142)");
   ok(JSON.stringify(stepBar(el)) === JSON.stringify(["Course", "Game", "Players", "Teams", "Review"]), `scramble adds a Teams step (got ${stepBar(el).join(", ")})`);
   shot(el, "w2-format");
   // 3. PLAYERS: picked once the format is known, with the hint
@@ -85,7 +88,8 @@ const stepBar = (el: HTMLElement) => [...el.querySelectorAll("button")].map((b) 
   // 4. TEAMS: opens on balanced teams, groups underneath
   await clickText(el, "Continue");
   const teamsTxt = el.querySelector("[data-one-step-teams]")?.textContent || "";
-  ok(teamsTxt.includes("Suggested teams") && teamsTxt.includes("Team 1") && teamsTxt.includes("Team 2"), "the Teams step opens on suggested teams");
+  ok(teamsTxt.includes("Suggested teams") && el.querySelectorAll("[data-scramble-team]").length === 2 && [...el.querySelectorAll("[data-scramble-team]")].every((t) => (t.getAttribute("data-scramble-team") || "").split("/").length === 4), "the Teams step opens on suggested teams, each named after its four players (212.143)");
+  ok(![...el.querySelectorAll("button")].some((b) => /^[234] players$/.test(b.textContent || "")), "no 2 / 3 / 4 re-sizing on the Teams step (212.142)");
   shot(el, "w4-teams");
   // 5. REVIEW: everything at once
   await clickText(el, "Continue");
@@ -112,7 +116,7 @@ const stepBar = (el: HTMLElement) => [...el.querySelectorAll("button")].map((b) 
   const root2 = createRoot(el2); let created2 = null as unknown[] | null;
   await act(async () => { root2.render(<CreateGame user={ME} displayName="Amit Sud" activeGroupId="00000000-0000-0000-0000-00000000c1b0" onCancel={() => {}} onCreated={(...a: unknown[]) => { created2 = a; }} />); });
   await flush();
-  await clickText(el2, "Oak Hollow"); await clickText(el2, "Continue"); await clickText(el2, "Scramble"); await clickText(el2, "Continue");
+  await clickText(el2, "Oak Hollow"); await clickText(el2, "Continue"); await clickText(el2, "Match play"); await clickText(el2, "Team"); await clickText(el2, "Scramble"); await clickText(el2, "Continue");
   for (const name of ["Raj Mehta", "Nihar Shah", "Karan Patel"]) await clickText(el2, name, "label");
   await clickText(el2, "Continue"); await clickText(el2, "Continue");
   calls.length = 0;
@@ -130,10 +134,11 @@ const stepBar = (el: HTMLElement) => [...el.querySelectorAll("button")].map((b) 
   const mount = async (root: ReturnType<typeof createRoot>) => { await act(async () => { root.render(<CreateGame user={ME} displayName="Amit Sud" activeGroupId="00000000-0000-0000-0000-00000000c1b0" onCancel={() => {}} onCreated={() => {}} />); }); await flush(); };
   await mount(root3);
   if ((el3.textContent || "").includes("Resume")) await clickText(el3, "Start fresh");
-  await clickText(el3, "Oak Hollow"); await clickText(el3, "Continue"); await clickText(el3, "Scramble"); await clickText(el3, "Continue");
+  await clickText(el3, "Oak Hollow"); await clickText(el3, "Continue"); await clickText(el3, "Match play"); await clickText(el3, "Team"); await clickText(el3, "Scramble");
+  await clickText(el3, "Teams of 2");   // 212.142: the organizer picks teams of 2 on Format
+  await clickText(el3, "Continue");
   for (const name of ["Raj Mehta", "Nihar Shah", "Karan Patel", "Sam Lee", "Vikram Rao", "Bo Li", "Lex Rivera"]) await clickText(el3, name, "label");
   await clickText(el3, "Continue");
-  await clickText(el3, "2 players");   // the organizer changes the suggestion: teams of 2
   const teamsBefore = [...el3.querySelectorAll("[data-scramble-team]")].map((t) => t.textContent || "").join(" | ");
   await flush(4);
   root3.unmount();   // the app closes
@@ -386,7 +391,8 @@ const stepBar = (el: HTMLElement) => [...el.querySelectorAll("button")].map((b) 
     await clickText(e, "Oak Hollow"); await clickText(e, "Continue");
     if (shape === "Individual skins") { await clickText(e, "Stroke play"); await clickText(e, "Skins"); }
     else if (shape === "Stableford" || shape === "Stroke play") { await clickText(e, "Stroke play"); await clickText(e, shape); }
-    else { await clickText(e, "Match play"); await clickText(e, "Individual"); if (shape === "Team match") await clickText(e, "Team match", "label"); }   // team match play = singles + the "Team match" switch
+    else if (shape === "Team match") { await clickText(e, "Match play"); await clickText(e, "Team"); await clickText(e, "Team Singles · Ryder Cup style"); }   // 212.142: its own row under Team
+    else { await clickText(e, "Match play"); await clickText(e, "Individual"); await clickText(e, "Singles"); }
     // 212.59: the step is named for what it holds — Teams, Matchups (individual match play) or Groups
     const stepName = shape === "Team match" ? "Teams" : shape === "Individual match" ? "Matchups" : "Groups";
     ok(JSON.stringify(stepBar(e)) === JSON.stringify(["Course", "Game", "Players", stepName, "Review"]), `${shape}: one step — a ${stepName} step before Review (got ${stepBar(e).join(", ")})`);

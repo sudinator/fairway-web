@@ -9,8 +9,11 @@ checks = {
     "family icons live in shared selector": shared.count('<svg viewBox="0 0 24 24" width="18" height="18"') == 2,
     "create uses shared selector": 'import { FormatFamilySelector }' in create_src and '<FormatFamilySelector' in create_src,
     "manage uses shared selector": 'import { FormatFamilySelector, type FormatFamily }' in manage_src and '<FormatFamilySelector value={manageFormatFamily}' in manage_src,
-    "stroke formats preserved": '>Stableford<' in create_src and '>Stroke play<' in create_src and '>Skins<' in create_src,
-    "match hierarchy preserved": '>Individual<' in create_src and '>Team<' in create_src and '>Singles match<' in create_src and '>Four-ball<' in create_src and '>Trifecta<' in create_src,
+    # 212.142 (owner, Dec 2 — Option A): the games as a list (FormatList rows), Match play's "who's playing" cards
+    "stroke formats preserved": all(f'name: "{n}"' in create_src for n in ["Stableford", "Stroke play", "Skins"]) and '<FormatList' in create_src,
+    "match hierarchy preserved": '<WhoIsPlaying' in create_src and all(f'name: "{n}"' in create_src for n in ["Singles", "Colosseum", "Team Singles · Ryder Cup style", "Four-ball", "Alternate Shot", "Trifecta", "Lowdown", "Scramble"])
+        and '"Individual", "Every player for themselves"' in Path("components/game/setup/format-list.tsx").read_text(encoding="utf-8")
+        and '"Team", "Partners or teams, one result"' in Path("components/game/setup/format-list.tsx").read_text(encoding="utf-8"),
     "fourball team-name label clarified": 'Create Team Names (Red vs Blue)' in create_src and 'Create named teams (e.g. Red vs Blue)' not in create_src and 'Team four-ball (Red vs Blue)' not in create_src,
     "custom handicap allowance restored": 'type="number"' in create_src and 'value={allowanceInput}' in create_src and 'editAllowance(e.target.value)' in create_src and 'commitAllowance(allowanceInput)' in create_src and '[100, 90, 85].map' in create_src,
     "custom allowance resume is not overwritten": 'setGameType(d.gameType as any); setAllowancePct(d.allowancePct); setAllowanceInput(String(d.allowancePct ?? 100))' in create_src and 'const selectGameType =' in create_src and 'useEffect(() => { setAllowancePct' not in create_src,

@@ -1,7 +1,7 @@
 // The completed-game recap (207.2): one headline per format, built ONLY on the shared result functions
 // (lib/game-results, lib/player-scoring) — so the Results screen, the recap and the completion
 // notification cannot disagree. Unfinished matches are never described as settled.
-import { matchStatus } from "@/lib/golf";
+import { matchStatus, resultHoles } from "@/lib/golf";
 import { fmtSkins, skinsWord } from "@/lib/skins-format";
 import { pkey, chBasis, shapeOf } from "@/lib/game-shape";
 import * as PS from "@/lib/player-scoring";
@@ -12,6 +12,8 @@ import type { Game, Player } from "@/lib/game-types";
 import { buildHighlights, type Highlights } from "@/lib/game-highlights";
 import { buildRecapSections, andList, type RecapSections } from "@/lib/game-recap-sections";
 import { scrambleResults, scrambleScoreText } from "@/lib/scramble-game";
+import { colosseumStandings, colosseumSidePoints, isCupColosseum } from "@/lib/colosseum";
+import { lowdownResults, lowdownOutcome, lowdownSidePoints } from "@/lib/lowdown";
 import { cupSideNames } from "@/lib/scramble-teams";
 import { scoreCompetitionGame } from "@/lib/competition";
 
@@ -112,7 +114,7 @@ function buildRecapCore(game: Game, players: Player[], altShotScores: AltShotSco
     let unfinished = 0; const sig: string[] = [];
     (game.pairings || []).forEach((pr) => {
       const pa = playerOf(pr.a), pb = playerOf(pr.b); if (!pa || !pb) return;
-      const s = matchStatus(game.holes_meta, pa.scores || [], pb.scores || [], chBasis(pa, game.course_par, holes), chBasis(pb, game.course_par, holes), game.allowance_pct ?? 100);
+      const s = matchStatus(resultHoles(game), pa.scores || [], pb.scores || [], chBasis(pa, game.course_par, holes), chBasis(pb, game.course_par, holes), game.allowance_pct ?? 100);
       if (!s.result) { unfinished++; personal[pkey(pa)] = `your match with ${pb.display_name} was unfinished`; personal[pkey(pb)] = `your match with ${pa.display_name} was unfinished`; sig.push(`${pr.a}-${pr.b}:open`); return; }
       sig.push(`${pr.a}-${pr.b}:${s.lead}:${s.result}`);
       if (s.lead === 0) { personal[pkey(pa)] = `you halved with ${pb.display_name}`; personal[pkey(pb)] = `you halved with ${pa.display_name}`; return; }
@@ -122,6 +124,59 @@ function buildRecapCore(game: Game, players: Player[], altShotScores: AltShotSco
     if (unfinished) notes.push(`${unfinished} match${unfinished === 1 ? "" : "es"} unfinished`);
     const n = (game.pairings || []).length;
     return { headline: `${n} singles match${n === 1 ? "" : "es"}`, endedEarly: unfinished > 0, notes, personal, signature: `singles:${sig.join(",")}`, winner: null };
+  }
+  // COLOSSEUM (212.136): the table decides — the same engine as the game screen. Headline is the winner (or the tie);
+  // each player's line is their place and record. An unfinished match counts as it stands and is noted.
+  if (game.game_type === "colosseum") {
+    const st = colosseumStandings(game, players);
+    // a Cup / team Colosseum: the sides' score is the headline (a Cup session scores exactly this, lib/competition)
+    if (teams && isCupColosseum(game)) {
+      const sp = colosseumSidePoints(st, (k) => st.rows.find((r) => r.key === k)?.team);
+      const t = teamLine(teams, sp.A, sp.B);
+      teamPersonal(t.winner);
+      // 212.142 (owner: "Champion of the Colosseum"): the Cup keeps the sides' headline and names the top player
+      const champ = colosseumChampionLine(st.rows);
+      if (champ) notes.unshift(champ);
+      if (sp.open) notes.push(`${sp.open} match${sp.open === 1 ? "" : "es"} unfinished — counted as they stood`);
+      return { headline: t.headline, endedEarly: sp.open > 0, notes, personal, signature: `colosseum-sides:${sp.A}:${sp.B}:${sp.open}`, winner: t.winner };
+    }
+    const open = st.matches.filter((m) => m.status.thru > 0 && !m.status.decided).length;
+    const never = st.matches.filter((m) => m.status.thru === 0).length;
+    st.rows.forEach((r) => {
+      const tied = st.rows.some((x) => x !== r && x.rank === r.rank);
+      personal[r.key] = `you finished ${tied ? "tied " : ""}${ordinal(r.rank)} of ${st.rows.length} — ${r.won} won, ${r.lost} lost, ${r.halved} halved (${pts(r.points)} pt${r.points === 1 ? "" : "s"})`;
+    });
+    if (open) notes.push(`${open} match${open === 1 ? "" : "es"} unfinished — counted as they stood`);
+    if (never) notes.push(`${never} match${never === 1 ? "" : "es"} never started`);
+    const top = st.rows[0];
+    const leaders = top ? st.rows.filter((r) => r.rank === top.rank) : [];
+    // 212.142 (owner: "XYZ won the Colosseum seems a bit odd … use Champion of the Colosseum instead")
+    const headline = !top || !top.played ? "Colosseum — no matches played" : leaders.length > 1
+      ? `${joinAnd(leaders.map((r) => r.name))} share the Colosseum crown on ${pts(top.points)} point${top.points === 1 ? "" : "s"}`
+      : `${top.name} is Champion of the Colosseum — ${pts(top.points)} point${top.points === 1 ? "" : "s"} (${top.won}-${top.lost}-${top.halved})`;
+    return { headline, endedEarly: open > 0, notes, personal, winner: null, signature: `colosseum:${st.rows.map((r) => `${r.key}=${r.points}/${r.holes}`).join(",")}:${open}` };
+  }
+  // LOWDOWN (212.141): the same engine as the game screen — the team leaderboard, the round robin, the one match, or a
+  // Ryder Cup session's matches (the sides' score is the headline, as every Cup session). Each player's line is their
+  // TEAM's place and score.
+  if (game.game_type === "lowdown") {
+    const r = lowdownResults(game as never, players as never);
+    if (teams && r.cup) {
+      lowdownMissingNotes(game, players, r, notes);   // 212.143 (cold review): the Cup session says so too
+      const sp = lowdownSidePoints(r.matches, r.cards);
+      const t = teamLine(teams, sp.A, sp.B);
+      teamPersonal(t.winner);
+      if (sp.open) notes.push(`${sp.open} match${sp.open === 1 ? "" : "es"} unfinished — counted as they stood`);
+      return { headline: t.headline, endedEarly: sp.open > 0, notes, personal, signature: `lowdown-sides:${sp.A}:${sp.B}:${sp.open}`, winner: t.winner };
+    }
+    const o = lowdownOutcome(game as never, r);
+    for (const [k, team] of Object.entries(o.teamOf)) {
+      const line = o.teamLine[team];
+      if (line) personal[k] = `your team — ${line}`;
+    }
+    if (o.open) notes.push(r.mode === "stroke" ? `${o.open} team${o.open === 1 ? "" : "s"} didn't complete every hole — ranked on the holes they did` : `${o.open} match${o.open === 1 ? "" : "es"} unfinished — counted as they stood`);
+    lowdownMissingNotes(game, players, r, notes);
+    return { headline: o.headline, endedEarly: o.open > 0, notes, personal, signature: o.signature, winner: null };
   }
   if ((game.game_type === "fourball" || game.game_type === "alt_shot") && !teams) {
     const n = (game.foursomes || []).filter((f: any) => f.a?.length && f.b?.length).length;
@@ -165,6 +220,30 @@ function buildRecapCore(game: Game, players: Player[], altShotScores: AltShotSco
 
 /** The recap: headline, personal lines and signature (core), plus the shared highlights and the format's
  *  own section. Flighted Stableford / stroke play name each flight's winner in the headline. */
+const joinAnd = (xs: string[]) => xs.length <= 2 ? xs.join(" and ") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
+/** 212.142: a Ryder Cup Colosseum's individual line — "Champion of the Colosseum: Raj (4-0)" (a tie shares it). */
+/** 212.143 (owner): a missing score is never silent — which hole, whose, and what the team counted instead. At most four
+ *  lines, then a count (cold review: a long list buried the recap). */
+function lowdownMissingNotes(game: Game, players: Player[], r: ReturnType<typeof lowdownResults>, notes: string[]) {
+  const nameOfK = (k: string) => players.find((p) => pkey(p) === k)?.display_name ?? "?";
+  const lines: string[] = [];
+  for (const c of r.cards) c.holes.forEach((h, i) => {
+    if (!h.missing.length) return;
+    const n = (game.holes_meta ?? [])[i]?.n ?? i + 1;
+    lines.push(`${c.name}, hole ${n}: no score for ${h.missing.map(nameOfK).join(" and ")} — ${h.complete ? `counted the best ${h.counted.length} of the rest` : "not counted (too few scores)"}`);
+  });
+  notes.push(...lines.slice(0, 4));
+  if (lines.length > 4) notes.push(`…and ${lines.length - 4} more hole${lines.length - 4 === 1 ? "" : "s"} with a missing score`);
+}
+
+export function colosseumChampionLine(rows: { name: string; rank: number; played: number; won: number; lost: number; halved: number }[]): string | null {
+  const top = rows[0];
+  if (!top || !top.played) return null;
+  const leaders = rows.filter((r) => r.rank === top.rank);
+  const rec = (r: typeof top) => `${r.won}-${r.lost}${r.halved ? `-${r.halved}` : ""}`;
+  return leaders.length > 1 ? `Champions of the Colosseum: ${joinAnd(leaders.map((r) => r.name))} (${rec(top)})` : `Champion of the Colosseum: ${top.name} (${rec(top)})`;
+}
+
 export function buildRecap(game: Game, players: Player[], altShotScores: AltShotScoreRow[] = [], opts: RecapOptions = {}): Recap {
   const core = buildRecapCore(game, players, altShotScores, opts);
   const highlights = buildHighlights(game, players);
