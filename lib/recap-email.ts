@@ -3,6 +3,7 @@
 // own round. Built only from the shared recap data (lib/game-recap → Highlights + RecapSections); the wording
 // of "how the field played" mirrors components/game/recap-body word for word, and
 // lib/round-email-recap.test.tsx renders both from the same game and checks they read the same.
+import { noSplitHtml } from "./no-split-core";
 import { tileRows } from "@/lib/recap-tiles";
 import type { Recap } from "@/lib/game-recap";
 import { fmtSkins } from "@/lib/skins-format";
@@ -10,7 +11,9 @@ import { fmtPoints } from "@/lib/game-results";
 import type { CupLine } from "@/lib/cup-standing";
 import { shortenedNote } from "@/lib/round-rules";
 
-const esc = (s: unknown) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
+// 212.144: every text run keeps its scores whole ("9 & 7", "3 up", "−4" never split across lines — lib/no-split); esc is
+// only ever used for element text here, never inside an attribute (an attribute would break on the span)
+const esc = (s: unknown) => noSplitHtml(String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string)));
 const sgn = (n: number) => `${n >= 0 ? "+" : ""}${n.toFixed(1)}`;
 
 /** The "how the field played" lines, as plain text — identical to the recap card's lines. */

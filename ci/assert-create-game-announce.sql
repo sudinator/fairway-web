@@ -82,7 +82,13 @@ begin
   update games set teams = null where id = g;
   if public.game_setup_line(g, '21942000-0000-0000-0000-000000000012') is distinct from 'v Vikram Rao · Group 1' then raise exception 'singles wording: %', public.game_setup_line(g, '21942000-0000-0000-0000-000000000012'); end if;
   update games set pairings = '[]', game_type = 'scramble', scramble_mode = 'field', foursomes = jsonb_build_array(jsonb_build_object('id', 't2', 'name', 'Team 2', 'a', jsonb_build_array(sam, vik), 'b', '[]'::jsonb)) where id = g;
-  if public.game_setup_line(g, '21942000-0000-0000-0000-000000000013') is distinct from 'Team 2 with Vikram Rao · Group 1' then raise exception 'scramble wording: %', public.game_setup_line(g, '21942000-0000-0000-0000-000000000013'); end if;
+  if public.game_setup_line(g, '21942000-0000-0000-0000-000000000013') is distinct from 'Your team with Vikram Rao · Group 1' then raise exception 'scramble wording: %', public.game_setup_line(g, '21942000-0000-0000-0000-000000000013'); end if;
+  -- 0245: a nickname the organizer gave is said; a 212.142 legend default ("Team Hogan") and "Match 2" are placeholders
+  update games set foursomes = jsonb_set(foursomes, '{0,name}', '"The Hackers"') where id = g;
+  if public.game_setup_line(g, '21942000-0000-0000-0000-000000000013') is distinct from 'The Hackers with Vikram Rao · Group 1' then raise exception 'scramble nickname wording: %', public.game_setup_line(g, '21942000-0000-0000-0000-000000000013'); end if;
+  update games set foursomes = jsonb_set(foursomes, '{0,name}', '"Team Hogan"') where id = g;
+  if public.game_setup_line(g, '21942000-0000-0000-0000-000000000013') is distinct from 'Your team with Vikram Rao · Group 1' then raise exception 'scramble legend-default wording: %', public.game_setup_line(g, '21942000-0000-0000-0000-000000000013'); end if;
+  if public.team_nickname('Match 2') is not null or public.team_nickname('  ') is not null or public.team_nickname('Team Rocket') is distinct from 'Team Rocket' then raise exception 'team_nickname placeholder test'; end if;
   update games set foursomes = null, game_type = 'stableford' where id = g;
   if public.game_setup_line(g, '21942000-0000-0000-0000-000000000011') is distinct from 'Group 1 with Raj, Sam and Vikram' then raise exception 'stableford wording: %', public.game_setup_line(g, '21942000-0000-0000-0000-000000000011'); end if;
 
@@ -127,7 +133,7 @@ begin
   -- 5. PERMISSIONS
   if has_function_privilege('anon', 'public.create_game_complete(jsonb,jsonb,jsonb,jsonb,jsonb,boolean)', 'execute') then raise exception 'anon can create games'; end if;
   if has_function_privilege('anon', 'public.announce_game_players(uuid)', 'execute') then raise exception 'anon can announce'; end if;
-  if has_function_privilege('authenticated', 'public.game_setup_line(uuid,uuid)', 'execute') or has_function_privilege('authenticated', 'public.game_added_note(uuid,uuid)', 'execute') then
+  if has_function_privilege('authenticated', 'public.team_nickname(text)', 'execute') or has_function_privilege('anon', 'public.team_nickname(text)', 'execute') or has_function_privilege('authenticated', 'public.game_setup_line(uuid,uuid)', 'execute') or has_function_privilege('authenticated', 'public.game_added_note(uuid,uuid)', 'execute') then
     raise exception 'internal helpers are callable by members'; end if;
   perform set_config('request.jwt.claim.sub', '21940000-0000-0000-0000-0000000000b9', true);
   perform set_config('request.jwt.claims', '{"sub":"21940000-0000-0000-0000-0000000000b9","role":"authenticated"}', true);

@@ -4,6 +4,7 @@
  * beat your 81 by two"), the rest as rows; with nothing new in the last 30 days, rows only. Each best opens its round.
  * Computed from the member's finished rounds (lib/personal-bests); nothing from test clubs can be in them.
  */
+import { noSplit } from "@/lib/no-split";
 import * as React from "react";
 import { C, type Round } from "@/lib/golf";
 import { Eyebrow } from "@/components/ui";
@@ -27,7 +28,7 @@ export function PersonalBestsCard({ rounds, onOpen, now }: { rounds: Round[]; on
         <button onClick={() => open(hero)} data-pb-hero style={{ background: C.greenMid, borderRadius: 12, padding: 14, marginTop: 10, border: `1px solid ${C.gold}`, display: "flex", alignItems: "center", gap: 14, width: "100%", color: C.cream, textAlign: "left", cursor: "pointer", font: "inherit" }}>
           <div style={{ fontFamily: "Georgia, serif", fontSize: 40, fontWeight: 800, color: C.gold, lineHeight: 1, flexShrink: 0 }}>{hero.display}</div>
           <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: 14, fontWeight: 800 }}>New {hero.label.toLowerCase()} <NewTag /></div>
+            <div style={{ fontSize: 14, fontWeight: 800 }}>{noSplit(`New ${hero.label.toLowerCase()}`, <NewTag />)}</div>
             <div style={{ color: C.sage, fontSize: 12, marginTop: 2 }}>{hero.detail} · {hero.when} · {beatLine(hero)}</div>
           </div>
         </button>
@@ -35,7 +36,7 @@ export function PersonalBestsCard({ rounds, onOpen, now }: { rounds: Round[]; on
       <div style={{ marginTop: 8 }}>
         {rest.map((b) => (
           <button key={b.key} onClick={() => open(b)} data-pb-row={b.key} style={rowBtn}>
-            <span style={{ color: C.cream, fontSize: 13, fontWeight: 700, width: 156, flexShrink: 0 }}>{b.label}{b.matched ? <span style={{ color: C.sage, fontSize: 11 }}> · matched</span> : null}{b.isNew ? <NewTag /> : null}</span>
+            <span style={{ color: C.cream, fontSize: 13, fontWeight: 700, width: 156, flexShrink: 0 }}>{noSplit(b.label, <>{b.matched ? <span style={{ color: C.sage, fontSize: 11 }}> · matched</span> : null}{b.isNew ? <NewTag /> : null}</>)}</span>
             <span style={{ fontSize: 14, fontWeight: 700, width: 58, flexShrink: 0 }}>{b.display}</span>
             <span style={{ color: C.sage, fontSize: 11, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{b.detail} · {b.when}</span>
           </button>

@@ -83,7 +83,7 @@ async function main() {
     ok(!!share.el.querySelector("[data-recap-lowdown-star]") && !share.el.querySelector("[data-recap-credit]"), "the share image keeps only the ★ line");
     // 212.143: the share image's ★ line names a team of 3+ short ("Sud +2"); the recap email carries the ★ line too
     ok(/★ .+ carried Sud \+2/.test(share.el.querySelector("[data-recap-lowdown-star]")?.textContent || ""), `★ line: the team short (${share.el.querySelector("[data-recap-lowdown-star]")?.textContent})`);
-    ok(recapEmailHtml(rc).includes("carried Sud/Mehta/Kapoor"), "the recap email carries the ★ line");
+    ok(recapEmailHtml(rc).replace(/<span style="white-space:nowrap">|<\/span>/g, "").includes("carried Sud/Mehta/Kapoor"), "the recap email carries the ★ line");
     const all = buildRecap(game({ status: "ended", lowdown_count: 2, lowdown_rotation: false, foursomes: [{ id: "t2", name: "Team 2", a: ["u-d", "u-e"], b: [] }] }), players, []);
     ok((all.sections.lowdown?.credits ?? []).length === 0, "all 2 count: nothing to credit, no ★ for everyone");
   }

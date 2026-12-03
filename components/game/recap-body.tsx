@@ -3,6 +3,7 @@
 // can never drift apart. mode "share": the 9:16 image for the group (no personal line, no money, top-5
 // net birdies). mode "app": everything, plus the viewer's own day and the full net-birdie list.
 // Every number comes from lib/game-recap (highlights + format sections). Names wrap; nothing truncates.
+import { noSplit } from "@/lib/no-split";
 import { rankTies } from "@/lib/game-highlights";
 import { shortenedNote } from "@/lib/round-rules";
 import { fmtSkins } from "@/lib/skins-format";
@@ -65,17 +66,17 @@ export function RecapBody({ game, recap, mode, contests = [], myLine, myScore, c
         <div style={{ color: C.sage, fontSize: 12, marginTop: 2 }}>{meta}</div>
       </div>
       <div data-recap-headline style={{ fontFamily: "Georgia, serif", fontSize: 26, fontWeight: 800, lineHeight: 1.15 }}>
-        {head ? <>{head[1]}<span style={{ color: C.gold }}>{head[2]}</span></> : recap.headline}
+        {head ? noSplit(head[1].trimEnd(), <>{head[1].endsWith(" ") ? " " : ""}<span style={{ color: C.gold, whiteSpace: "nowrap" }}>{head[2]}</span></>) : noSplit(recap.headline)}
       </div>
-      {s.sub && !(share && s.sub === "Tied at the top") ? <div style={{ color: C.sage, fontSize: 13, marginTop: -4 }}>{s.sub}</div> : null}
-      {recap.notes.map((n, i) => <div key={i} style={{ color: C.gold, fontSize: 12.5 }}>{n}</div>)}
+      {s.sub && !(share && s.sub === "Tied at the top") ? <div style={{ color: C.sage, fontSize: 13, marginTop: -4 }}>{noSplit(s.sub)}</div> : null}
+      {recap.notes.map((n, i) => <div key={i} style={{ color: C.gold, fontSize: 12.5 }}>{noSplit(n)}</div>)}
       {cup ? (
         <div data-recap-cup style={{ ...S.box, border: `1px solid ${C.gold}` }}>
           <div style={S.th}>{cup.name.toUpperCase()} · {cup.final ? "FINAL" : "AFTER THIS SESSION"}</div>
           <div style={{ fontFamily: "Georgia, serif", fontSize: 20, fontWeight: 800, marginTop: 2 }}>
             <span style={{ color: cup.aColour }}>{cup.aName} {cup.a}</span> – <span style={{ color: cup.bColour }}>{cup.bName} {cup.b}</span>
           </div>
-          <div style={{ color: C.sage, fontSize: 12.5, marginTop: 3 }}>{cup.detail}</div>
+          <div style={{ color: C.sage, fontSize: 12.5, marginTop: 3 }}>{noSplit(cup.detail)}</div>
         </div>
       ) : null}
 
@@ -134,7 +135,7 @@ export function RecapBody({ game, recap, mode, contests = [], myLine, myScore, c
               // 212.16: the match name, its result, and who played (it was one bare line)
               <div key={i} data-recap-scramble-match style={{ borderTop: `1px solid ${C.borderGreen}`, paddingTop: 8, paddingBottom: 8 }}>
                 <div style={{ color: C.gold, fontSize: 11, fontWeight: 800, letterSpacing: 1 }}>{m.name.toUpperCase()}</div>
-                <div style={{ color: C.cream, fontSize: 16, fontWeight: 800, marginTop: 2 }}>{m.line}</div>
+                <div style={{ color: C.cream, fontSize: 16, fontWeight: 800, marginTop: 2 }}>{noSplit(m.line)}</div>
                 <div style={{ color: C.sage, fontSize: 12, marginTop: 2 }}>{m.a}</div>
                 <div style={{ color: C.sage, fontSize: 12 }}>{m.b}</div>
               </div>
@@ -189,7 +190,7 @@ export function RecapBody({ game, recap, mode, contests = [], myLine, myScore, c
           {s.lowdown.matches.map((m, i) => (
             <div key={i} data-recap-lowdown-match style={{ borderTop: `1px solid ${C.borderGreen}`, paddingTop: 8, paddingBottom: 8 }}>
               <div style={{ color: C.gold, fontSize: 11, fontWeight: 800, letterSpacing: 1 }}>{m.name.toUpperCase()}</div>
-              <div style={{ color: C.cream, fontSize: 15, fontWeight: 800, marginTop: 2 }}>{m.line}</div>
+              <div style={{ color: C.cream, fontSize: 15, fontWeight: 800, marginTop: 2 }}>{noSplit(m.line)}</div>
               <div style={{ color: C.sage, fontSize: 12, marginTop: 2 }}>{m.a}</div>
               <div style={{ color: C.sage, fontSize: 12 }}>{m.b}</div>
             </div>
@@ -208,7 +209,7 @@ export function RecapBody({ game, recap, mode, contests = [], myLine, myScore, c
                     <div style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 13 }}>
                       <span style={{ color: C.cream, fontWeight: 700, overflowWrap: "anywhere" }}>{m.star ? <span aria-hidden>★ </span> : null}{m.name}{m.star ? <span style={{ color: C.sage, fontWeight: 500 }}> · carried the team</span> : null}</span>
                     </div>
-                    <div style={{ color: C.sage, fontSize: 12 }}>{m.line}</div>
+                    <div style={{ color: C.sage, fontSize: 12 }}>{noSplit(m.line)}</div>
                     <div aria-hidden style={{ height: 6, borderRadius: 999, background: C.green, marginTop: 4, overflow: "hidden" }}>
                       <div style={{ width: `${Math.round(m.share * 100)}%`, height: "100%", background: C.countedRing, borderRadius: 999 }} />
                     </div>
@@ -318,18 +319,21 @@ export function RecapBody({ game, recap, mode, contests = [], myLine, myScore, c
           // 212.143 (cold review): explicit rows (lib/recap-tiles tileRows) — the same layout as the email
           const full = (t: (typeof all)[number]) => (
             <div key={t.label} data-recap-tile="full" style={{ ...S.box, display: "flex", gap: 10, alignItems: "baseline" }}>
-              <span style={{ color: C.sage, fontSize: 11, textTransform: "uppercase", letterSpacing: 0.5, flex: "0 0 34%" }}>{t.label}</span>
+              <span style={{ color: C.sage, fontSize: 11, textTransform: "uppercase", letterSpacing: 0.5, flex: "0 0 34%" }}>{noSplit(t.label)}</span>
               <span style={{ flex: 1, minWidth: 0 }}>
-                <b style={{ fontSize: 13, overflowWrap: "anywhere" }}>{t.who}</b>
-                <span style={{ color: C.gold, fontSize: 12, fontWeight: 700 }}>{" \u00b7 "}{t.what}</span>
+                {/* 212.145: a short value ("17–1", "−4") rides with the last name; a longer one keeps its own phrase */}
+                {String(t.what).length <= 8
+                  ? <b style={{ fontSize: 13 }}>{noSplit(t.who, <span style={{ color: C.gold, fontSize: 12, fontWeight: 700 }}>{" \u00b7 "}{t.what}</span>)}</b>
+                  : <><b style={{ fontSize: 13 }}>{noSplit(t.who, <span style={{ color: C.gold, fontSize: 12, fontWeight: 700 }}>{" \u00b7"}</span>)}</b>
+                    <span style={{ color: C.gold, fontSize: 12, fontWeight: 700 }}>{" "}{noSplit(t.what)}</span></>}
               </span>
             </div>
           );
           const half = (t: (typeof all)[number]) => (
             <div key={t.label} data-recap-tile="half" style={{ ...S.box, display: "flex", flexDirection: "column" }}>
-              <span style={{ color: C.sage, fontSize: 11, textTransform: "uppercase", letterSpacing: 0.5 }}>{t.label}</span>
-              <b style={{ fontSize: 13.5, overflowWrap: "anywhere" }}>{t.who}</b>
-              <span style={{ color: C.gold, fontSize: 12, fontWeight: 700 }}>{t.what}</span>
+              <span style={{ color: C.sage, fontSize: 11, textTransform: "uppercase", letterSpacing: 0.5 }}>{noSplit(t.label)}</span>
+              <b style={{ fontSize: 13.5 }}>{noSplit(t.who)}</b>
+              <span style={{ color: C.gold, fontSize: 12, fontWeight: 700 }}>{noSplit(t.what)}</span>
             </div>
           );
           return (
@@ -355,7 +359,7 @@ export function RecapBody({ game, recap, mode, contests = [], myLine, myScore, c
             ? ` · best against the field (8+ scored), on a course that played ${Math.abs(Math.round(h.standouts.fieldGap - 3))} shot${Math.abs(Math.round(h.standouts.fieldGap - 3)) === 1 ? "" : "s"} ${h.standouts.fieldGap - 3 >= 0.5 ? "hard" : h.standouts.fieldGap - 3 <= -0.5 ? "easy" : "about normal"}`
             : " · best against their own handicap (fewer than 8 scored, so not against the field)"}</span></div>
           {h.standouts.rows.map((r, i) => (
-            <div key={r.name} style={S.row}><span style={S.name}>{r.name}{r.exceptional ? " · exceptional round" : ""}</span>
+            <div key={r.name} style={S.row}><span style={S.name}>{noSplit(`${r.name}${r.exceptional ? " · exceptional round" : ""}`)}</span>
               <span style={{ color: C.gold, fontWeight: 800, whiteSpace: "nowrap" }}>{r.better.toFixed(1)} better{i === 0 && h.standouts!.basis === "field" ? " than the field" : h.standouts!.basis === "own" ? " than handicap" : ""}</span></div>
           ))}
           {h.standouts.basis === "field" && h.standouts.fieldGap != null ? (

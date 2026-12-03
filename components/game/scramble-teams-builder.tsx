@@ -4,6 +4,7 @@
 // below: players, and the team handicap by the game's method (USGA: the working; agreed: a box). Empty teams disappear
 // when their last player moves. "Make balanced teams of 2 / 3 / 4" is a shortcut. Captains only: each player is their
 // own team. (A Ryder Cup scramble builds its matches in Setup → Groups — 212.5.) Saving also sets tee groups.
+import { noSplit } from "@/lib/no-split";
 import React, { useState } from "react";
 import { sortByName } from "@/lib/names";
 import { C } from "@/lib/golf";
@@ -201,7 +202,7 @@ export function ScrambleTeamsBuilder({ game, players, readOnly, onSave, teamSize
           {/* 212.142: the size was picked on Format — here only how the teams are made */}
           <div style={{ color: C.sage, fontSize: 11, fontWeight: 800, letterSpacing: 1, marginTop: 12 }}>TEAMS OF {size}</div>
           <div data-teams-method style={{ display: "flex", gap: 8, marginTop: 6 }}>
-            <button data-teams-method-opt="balanced" disabled={busy} onClick={() => { setPickOwn(false); if (!groups.length) balance(); }} style={{ ...btn(!pickOwn), flex: 1, fontSize: 13 }}>Balanced by handicap</button>
+            <button data-teams-method-opt="balanced" disabled={busy} onClick={() => { setPickOwn(false); if (!groups.length) balance(); }} style={{ ...btn(!pickOwn), flex: 1, fontSize: 13 }}>{noSplit("Balanced by handicap")}</button>
             <button data-teams-method-opt="own" disabled={busy} onClick={() => setPickOwn(true)} style={{ ...btn(pickOwn), flex: 1, fontSize: 13 }}>Pick my own</button>
           </div>
           {!pickOwn ? (
@@ -277,7 +278,7 @@ export function ScrambleTeamsBuilder({ game, players, readOnly, onSave, teamSize
                       onBlur={(e) => rename(t, e.currentTarget.value)} onKeyDown={(e) => { if (e.key === "Enter") (e.currentTarget as HTMLInputElement).blur(); if (e.key === "Escape") setRenaming(null); }}
                       style={{ ...inputStyle, padding: "6px 12px", width: "100%" }} />
                   ) : !readOnly && !(mode === "match" && cup) ? (
-                    <button type="button" data-team-rename={t.name} onClick={() => setRenaming(`${t.groupId}:${t.side}`)} style={{ background: "none", border: "none", padding: "8px 0", minHeight: 36, color: C.cream, fontWeight: 800, fontSize: 14, cursor: "pointer", textAlign: "left" }}>{t.name} <span aria-hidden style={{ color: C.sage, fontSize: 12, fontWeight: 500 }}>✎</span></button>
+                    <button type="button" data-team-rename={t.name} onClick={() => setRenaming(`${t.groupId}:${t.side}`)} style={{ background: "none", border: "none", padding: "8px 0", minHeight: 36, color: C.cream, fontWeight: 800, fontSize: 14, cursor: "pointer", textAlign: "left" }}>{t.name.replace(/[^/\s]+$/, "")}<span style={{ whiteSpace: "nowrap" }}>{t.name.match(/[^/\s]+$/)?.[0] ?? ""}{"\u00a0"}<span aria-hidden style={{ color: C.sage, fontSize: 12, fontWeight: 500 }}>✎</span></span></button>
                   ) : t.name}
                   {!captains ? <span style={{ color: C.sage, fontWeight: 500, fontSize: 12 }}> · {members.length} player{members.length === 1 ? "" : "s"}{members.length >= maxPer ? " (full)" : ""}</span> : null}</span>
                 {!lowdown && method === "agreed" && !readOnly ? null : <span style={{ color: C.gold, fontWeight: 800, fontSize: 13 }}>{shown}</span>}

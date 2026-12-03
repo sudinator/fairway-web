@@ -38,7 +38,7 @@ export function CreateGameWorkspace({
               type="button"
               onClick={() => onSectionChange(s.key)}
               title={s.note || s.label}
-              style={{ flex: 1, minWidth: 0, background: "none", border: "none", padding: 0, cursor: "pointer", textAlign: "center" }}
+              style={{ minHeight: 24, flex: 1, minWidth: 0, background: "none", border: "none", padding: 0, cursor: "pointer", textAlign: "center" }}
             >
               <div style={{
                 width: isActive ? 30 : 26,

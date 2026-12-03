@@ -1,4 +1,5 @@
 "use client";
+import { noSplit } from "@/lib/no-split";
 import { askConfirm, askText } from "@/components/confirm";
 import { fetchAllIn, rpcAll } from "@/lib/fetch-all";
 import { balanceTeams, balanceSummary } from "@/lib/balance-teams";
@@ -563,7 +564,7 @@ function CompetitionDetail({ competitionId, user, canManage, isSystemAdmin, onBa
           {s.format === "colosseum" && s.score.matches.length ? <div style={{ color: C.sage, fontSize: 11, marginTop: 8 }}>{s.score.decidedCount} of {s.score.matchCount} matches decided — open the game for the table and every player&apos;s matches.</div> : null}
           {s.score.matches.length && s.format !== "colosseum" ? <div style={{ borderTop: `1px solid ${C.borderGreen}`, marginTop: 10, paddingTop: 6 }}>{s.score.matches.map((m) => {
             const status = !m.started ? "Not started" : m.decided ? (m.result || (m.lead === 0 ? "Halved" : `${Math.abs(m.lead)} UP`)) : (m.lead === 0 ? `All square thru ${m.thru}` : `${m.winnerTeam === "A" ? competition.team_a_name : competition.team_b_name} ${Math.abs(m.lead)} UP thru ${m.thru}`);
-            return <div key={m.key} style={{ padding: "8px 12px", borderBottom: `1px solid rgba(178,203,189,.14)` }}><div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 18px minmax(0,1fr)", gap: 6, color: C.cream, fontSize: 11.5 }}><span style={{ overflowWrap: "anywhere" }}>{m.leftNames}</span><span style={{ color: C.sage, textAlign: "center" }}>v</span><span style={{ textAlign: "right", overflowWrap: "anywhere" }}>{m.rightNames}</span></div><div style={{ marginTop: 3, color: m.winnerTeam === "A" ? aColor : m.winnerTeam === "B" ? bColor : C.sage, fontSize: 11, fontWeight: 800, textAlign: "center" }}>{m.decided && m.winnerTeam ? `${m.winnerTeam === "A" ? m.leftNames : m.rightNames} · ${status}` : status}</div></div>;
+            return <div key={m.key} style={{ padding: "8px 12px", borderBottom: `1px solid rgba(178,203,189,.14)` }}><div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 18px minmax(0,1fr)", gap: 6, color: C.cream, fontSize: 11.5 }}><span style={{ overflowWrap: "anywhere" }}>{m.leftNames}</span><span style={{ color: C.sage, textAlign: "center" }}>v</span><span style={{ textAlign: "right", overflowWrap: "anywhere" }}>{m.rightNames}</span></div><div style={{ marginTop: 3, color: m.winnerTeam === "A" ? aColor : m.winnerTeam === "B" ? bColor : C.sage, fontSize: 11, fontWeight: 800, textAlign: "center" }}>{noSplit(m.decided && m.winnerTeam ? `${m.winnerTeam === "A" ? m.leftNames : m.rightNames} · ${status}` : status)}</div></div>;
           })}</div> : null}
         </div>
       ))}

@@ -133,7 +133,7 @@ export function AchievementsWall({ user, rounds, refreshKey = 0 }: { user: any; 
                 const isOpen = open === b.key && on;
                 return (
                   <button key={b.key} onClick={() => on && setOpen(isOpen ? null : b.key)} title={b.desc}
-                    style={{ textAlign: "center", opacity: on ? 1 : 0.4, background: "transparent",
+                    style={{ minHeight: 24, textAlign: "center", opacity: on ? 1 : 0.4, background: "transparent",
                       border: "none", padding: 0, cursor: on ? "pointer" : "default",
                       // A <button> vertically centres its content, and grid stretches every cell to the
                       // tallest in its row — so a badge with only a label sat lower than one that also

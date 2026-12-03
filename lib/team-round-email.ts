@@ -1,10 +1,12 @@
 // 212.7 — the recap email for a TEAM round (scramble / alternate shot): one score per team, so no personal round email
 // exists for it. The member's own line, then the game's recap (recapEmailHtml — the app's recap, word for word), in
 // the same plain wrapper as the other BNN emails.
+import { noSplitHtml } from "./no-split-core";
 import type { Recap } from "@/lib/game-recap";
 import { recapEmailHtml } from "@/lib/recap-email";
 
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
+// 212.145: text only (never an attribute) — scores held whole and the last two words kept together (lib/no-split-core)
+const esc = (s: string) => noSplitHtml(s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!)));
 
 export function teamRoundEmail(o: {
   format: "scramble" | "alt_shot"; course: string; recap: Recap; personalLine: string | null; firstName: string | null; gameUrl: string; unsubscribeUrl: string;

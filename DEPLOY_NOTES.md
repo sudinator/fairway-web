@@ -1,3 +1,28 @@
+## 212.145.261202 — A wrapped line ends on a phrase, not a lone word (the 212.144 standard, as the owner wants it)
+
+**No migration.** Code only. (Owner, Dec 2, on 212.144's before / after: "I'd rather see 'need 4½' on the second line instead of 'more to win' which abruptly cuts off the top line … put 'about 3)' on the second line". 212.144's balancing split sentences in the middle; this keeps the top line full and moves a short phrase down.)
+1. **The rule:** a line that wraps keeps the first line as full as it fits; the last line carries at least the last two words ("need 4½", "about 3).", "or better", "Das/Parikh") — never one word, digit or score alone. Scores stay whole (212.144).
+   - **CSS:** app/globals.css `body{text-wrap:pretty}`, inherited (212.144 had `*{text-wrap:balance}`) — the browser's own "no lone last word" layout. Safari (iPhone, iOS 26+) applies it to every paragraph; Chrome applies it only some of the time (short uppercase labels, some widths), so —
+   - **Held in the markup as well:** lib/no-split `noSplit(text, after?)` keeps the last two words (and a following badge or " · 17–1") on one line, unless that phrase is over 20 characters (it could run off a 320px phone). Applied to the shared labels (Eyebrow, FieldLabel, StatCard), the recap (headline, notes, Cup line, tiles, standouts), insights rows, personal-best rows (with the NEW tag), the game list title (with DRAFT / FINAL), confirm titles, the Teams step, team names on the scramble board, diagnostics labels; the emails (recap, team round) do the same for every text run. The text itself is unchanged.
+   - Scores "1–1", "17–1", "2½–3½" added to the held-whole list; the skins and trifecta match totals no longer wrap.
+2. **Fixed a 212.144 side effect:** `*{text-wrap:…}` on every element also reset each child of a `white-space: nowrap` element back to wrapping (the text-wrap shorthand sets the wrap mode too) — so text the code holds on one line (a leaderboard name with its handicap, a "Won 7&5" cell, "Amit Sud · 14 of 14") could wrap on 212.144. On body and inherited, nowrap holds again; the guard now fails on any no-wrap text that wraps (it catches the 212.144 rule).
+3. **Guard** `ci/check_no_split.mjs`: a wrapped block of three or more words fails if its last line is a single word (was: ≤ 3 characters). Every gallery screen at 320 / 360 / 390 / 430px passes; no held phrase runs off a 320px phone.
+
+Deploy: code only (0245 from 212.144 still required if not yet applied). Staging check: the recap's field note ends "…a normal day is / about 3)."; the Cup line ends "…Hawks / need 4½".
+
+## 212.144.261202 — No split scores or stray words on a phone; the setup line stops saying "Team 2"; tap targets
+
+**Migration 0245** (`0245_setup_line_team_names.sql`) — apply on staging, then production. Replaces one server function; nothing else changes. (Owner, Dec 2: todo/next-release.md items 1 and 2, release 1 of 2 — the Cup scramble split is 212.145.)
+1. **Global display standard — no orphans, no split scores** (owner: "9&" with just the "7" on the next line "isn't up to the standard of BNN"):
+   - **Every block balances its lines** (app/globals.css `*{text-wrap:balance}`; inputs excepted): when text must wrap, a fair share moves down — never a stray word, digit or "½" alone on the last line. One rule, every screen.
+   - **Scores and results never break inside themselves** — "9&7", "9 & 7", "3 up", "−4", "+12", "A/S", "T3", "3½" go to the next line whole (lib/no-split noSplit: a no-wrap span, the text unchanged). Applied to the match / result lines: recap matches and highlight tiles, the scramble status, the scramble group card, the Cup match rows, the live page. The recap email does the same for every text run (email apps ignore balancing).
+   - **New guard** `ci/check_no_split.mjs`: every design-gallery screen at 320 / 360 / 390 / 430px; fails on a split score or a last line of ≤ 3 characters under a full line. Without the rule it found 20 cases (e.g. the Cup line ending "Hawks need" / "4½", the recap field note ending "3)."); with it, none. The one left after the rule — the team name's ✎ alone on a line — now stays with the last name.
+   - Not a font-size change: balancing keeps the size and moves the break.
+2. **The players' "you're playing" line** (server, game_setup_line): a team without a nickname reads "Your team with Raj and Dev · Group 2" (was "Team 2 with …"); a nickname is still said ("The Hackers with …"). "Team N", "Match N" and 212.142's legend defaults count as placeholders — the same test as the app (team_nickname, internal, no grants).
+3. **Tap-target guard** (`ci/check_tap_targets`) now reads padding written as a number (`padding: 0`, `padding: 4`), one-value and four-value paddings, and a `height` / `minHeight`; it reads only the button's own tag. It found 17 small buttons it couldn't see before (text links such as Retry, void, Undo, "override / add tee", remove guest; a 22px close button) — each now has `minHeight: 24` (or 24px), nothing wider.
+
+Deploy: apply 0245, then the code. Staging check: open a finished recap and a Cup session on a phone — no line ends with a lone word or number; a scramble player's "you're playing" notification says "Your team with …" (or the nickname).
+
 ## 212.143.261202 — Teams named after their players; missing scores flagged and decided; recap tiles
 
 **No migration.** Code only. (Owner, Dec 2 — todo/next-release.md items 1–4 and the defaults he took with "build it".)

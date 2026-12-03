@@ -56,7 +56,7 @@ begin
   if not pg_temp.refused(format('update public.games set lowdown_team_size = 1 where id = %L', ld), 'lowdown_team_size') then raise exception 'a team size of 1 was accepted'; end if;
   -- the players' setup line: the team and teammates, like a one-leaderboard scramble
   line := public.game_setup_line(ld, '24402000-0000-0000-0000-000000000004');
-  if line is distinct from 'Team 2 with Bo Li · Group 2' then raise exception 'setup line wording: %', line; end if;
+  if line is distinct from 'Your team with Bo Li · Group 2' then raise exception 'setup line wording: %', line; end if;   -- 0245: a placeholder name isn't said
   -- BEFORE scores the organizer may change the settings
   perform pg_temp.as_org();
   update public.games set lowdown_count = 1, lowdown_rotation = false where id = ld;

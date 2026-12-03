@@ -16,6 +16,7 @@ import { UpdateChecker } from "@/components/app-update-checker";
  *   node .testout-screens/lib/design-gallery.js <outDir>
  */
 import * as React from "react";
+import { TEXT_WRAP_CSS } from "@/lib/no-split-core";
 import { renderToStaticMarkup } from "react-dom/server";
 import * as fs from "fs";
 import * as path from "path";
@@ -78,7 +79,7 @@ const S = [[4, 4, 3, 3, 4, 3, 4, 4, 4, 3, 4, 3, 4, 4, 3, 3, 4, 4], [4, 4, 2, 4, 
 const fieldRows = S.flatMap((arr, t) => arr.map((s, i) => ({ game_id: "g", foursome_id: `t${t + 1}`, side: "a", hole_index: i, strokes: s })).filter((r) => r.strokes != null));
 const matchRows = ["m1", "m2"].flatMap((fid, mi) => (["a", "b"] as const).flatMap((side, si) => S[(mi + si) % 2].slice(0, 14).map((s, i) => ({ game_id: "g", foursome_id: fid, side, hole_index: i, strokes: s, drive_key: `u${mi * 4 + si * 2 + (i % 2)}` }))));
 const noop = () => {};
-const page = (inner: string, light = false) => `<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0;background:${light ? "#e9ede9" : "#0A2A20"};font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;width:390px"><div style="padding:12px">${inner}</div></body></html>`;
+const page = (inner: string, light = false) => `<!doctype html><html><head><meta charset="utf-8"><style>${TEXT_WRAP_CSS}</style></head><body style="margin:0;background:${light ? "#e9ede9" : "#0A2A20"};font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;width:390px"><div style="padding:12px">${inner}</div></body></html>`;
 const shots: Record<string, string> = {};
 const add = (name: string, node: React.ReactElement, light = false) => { shots[name] = page(renderToStaticMarkup(node), light); };
 

@@ -99,6 +99,7 @@
     "lib/device-identity.test.ts",
     "lib/colosseum-render.test.tsx",
     "lib/lowdown-render.test.tsx",
+    "lib/no-split.test.tsx",
     "lib/h2h-card-render.test.tsx",
     "lib/save-trace-toggle.test.tsx",
     "lib/design-gallery.tsx",

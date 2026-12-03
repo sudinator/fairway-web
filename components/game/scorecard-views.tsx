@@ -1,4 +1,5 @@
 "use client";
+import { noSplit } from "@/lib/no-split";
 import { askConfirm } from "@/components/confirm";
 import { scrambleResults } from "@/lib/scramble-game";
 import { holeSkip } from "@/lib/hole-skip";
@@ -459,7 +460,7 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
         {/* 212.16: team v team — the match status first (the leaderboard's own calculation) */}
         {game.scramble_mode === "match" && teams.length === 2 ? (() => {
           const m = scrambleResults(game, strokePool as never, altShotScores as never).matches.find((x) => x.groupId === teams[0].altSide!.foursomeId);
-          return m ? <div data-scramble-match-status style={{ background: C.greenLight, borderRadius: 10, padding: "8px 12px", marginBottom: 10, color: C.cream, fontSize: 16, fontWeight: 800, textAlign: "center" }}>{m.line}</div> : null;
+          return m ? <div data-scramble-match-status style={{ background: C.greenLight, borderRadius: 10, padding: "8px 12px", marginBottom: 10, color: C.cream, fontSize: 16, fontWeight: 800, textAlign: "center" }}>{noSplit(m.line)}</div> : null;
         })() : null}
         <div style={{ color: C.sage, fontSize: 11, marginBottom: 6 }}>dots = team strokes · colour = net v par{game.scramble_min_drives ? " · initials = whose drive" : ""}</div>
         {/* the table */}

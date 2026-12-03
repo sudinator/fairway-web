@@ -1,6 +1,7 @@
 "use client";
 // The scramble results on the game screen (211.1): the leaderboard (one leaderboard) or the matches (team v team).
 // Numbers from lib/scramble-game — the same as the recap.
+import { noSplit } from "@/lib/no-split";
 import React from "react";
 import { C } from "@/lib/golf";
 import { Eyebrow } from "@/components/ui";
@@ -9,6 +10,13 @@ import type { Game, Player } from "@/lib/game-types";
 import type { AltShotScoreRow } from "@/lib/alt-shot-side-scores";
 
 const toPar = (n: number) => (n === 0 ? "E" : n > 0 ? `+${n}` : String(n));
+
+// 212.144/145: a player-named team ("Sud/Rao/Das/Parikh") may break after a "/", but the last two names stay together
+const slashName = (name: string) => {
+  const parts = name.split("/");
+  if (parts.length < 3) return name;
+  return <>{parts.slice(0, -2).map((x, i) => <React.Fragment key={i}>{x}/<wbr /></React.Fragment>)}<span style={{ whiteSpace: "nowrap" }}>{parts.slice(-2).join("/")}</span></>;
+};
 
 export function ScrambleView({ game, players, altShotScores }: { game: Game; players: Player[]; altShotScores: AltShotScoreRow[] }) {
   const r = scrambleResults(game, players, altShotScores);
@@ -23,7 +31,7 @@ export function ScrambleView({ game, players, altShotScores }: { game: Game; pla
           {r.matches.map((m) => (
             <div key={m.groupId} data-scramble-match style={{ background: C.greenLight, borderRadius: 12, padding: "8px 12px", marginTop: 8 }}>
               <div data-scramble-match-name style={{ color: C.cream, fontSize: 11, fontWeight: 800, letterSpacing: 1 }}>{m.name.toUpperCase()}</div>
-              <div data-scramble-status style={{ color: C.gold, fontWeight: 800, fontSize: 12, marginTop: 2 }}>{m.line}</div>
+              <div data-scramble-status style={{ color: C.gold, fontWeight: 800, fontSize: 12, marginTop: 2 }}>{noSplit(m.line)}</div>
               {[m.a, m.b].map((t) => {
                 const leading = m.status.thru > 0 && (m.status.lead > 0 ? t.key === m.a.key : m.status.lead < 0 && t.key === m.b.key);
                 const nameColor = leading ? C.gold : C.cream;
@@ -47,7 +55,7 @@ export function ScrambleView({ game, players, altShotScores }: { game: Game; pla
                 <React.Fragment key={row.key}>
                 <tr>
                   <td style={{ ...td, textAlign: "left", color: C.gold, fontWeight: 800 }}>{row.pos}</td>
-                  <td style={{ ...td, textAlign: "left", overflowWrap: "anywhere" }}><b>{row.name.split("/").map((x, i) => <React.Fragment key={i}>{i ? <>/<wbr /></> : null}{x}</React.Fragment>)}</b></td>
+                  <td style={{ ...td, textAlign: "left", overflowWrap: "anywhere" }}><b>{slashName(row.name)}</b></td>
                   <td style={td}>{row.thru || "—"}</td>
                   <td style={td}>{row.thru ? row.gross : "—"}</td>
                   {r.gross ? null : <td style={td}>{row.handicap}</td>}

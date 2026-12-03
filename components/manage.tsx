@@ -2336,7 +2336,7 @@ export function PlayersTab({ user, activeGroupId, isGroupAdmin, onChanged, direc
                 onClick={() => row.user_id && setCardMember(row)}
                 disabled={!row.user_id}
                 title={row.user_id ? "View player card" : undefined}
-                style={{ display: "flex", alignItems: "center", gap: 12, flex: 1, minWidth: 150, background: "transparent", border: "none", padding: 0, textAlign: "left", cursor: row.user_id ? "pointer" : "default" }}
+                style={{ minHeight: 24, display: "flex", alignItems: "center", gap: 12, flex: 1, minWidth: 150, background: "transparent", border: "none", padding: 0, textAlign: "left", cursor: row.user_id ? "pointer" : "default" }}
               >
                 <Avatar src={row.avatar_url} name={p.display_name || row.email || "?"} size={32} />
                 <div style={{ flex: 1, minWidth: 0 }}>

@@ -1,5 +1,6 @@
 "use client";
 
+import { noSplit } from "@/lib/no-split";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { fmtSkins } from "@/lib/skins-format";
 import type { GameType } from "@/lib/game-shape";
@@ -861,7 +862,7 @@ function LiveLowdown({ data }: { data: LiveData }) {
           r.matches.map((m) => (
             <div key={`${m.a}-${m.b}`} style={{ borderTop: `1px solid ${C.line}`, padding: "8px 0" }}>
               <div style={{ fontWeight: 800, fontSize: 14 }}>{m.name ? `${m.name} · ` : ""}{m.aName} v {m.bName}</div>
-              <div style={{ color: C.faint, fontSize: 12 }}>{m.status.thru === 0 ? "Not started" : m.status.decided ? (m.status.lead === 0 ? "Halved" : `${m.status.lead > 0 ? m.aName : m.bName} won ${m.status.result}`) : m.status.lead === 0 ? `All square thru ${m.status.thru}` : `${m.status.lead > 0 ? m.aName : m.bName} ${Math.abs(m.status.lead)} UP thru ${m.status.thru}`}</div>
+              <div style={{ color: C.faint, fontSize: 12 }}>{noSplit(m.status.thru === 0 ? "Not started" : m.status.decided ? (m.status.lead === 0 ? "Halved" : `${m.status.lead > 0 ? m.aName : m.bName} won ${m.status.result}`) : m.status.lead === 0 ? `All square thru ${m.status.thru}` : `${m.status.lead > 0 ? m.aName : m.bName} ${Math.abs(m.status.lead)} UP thru ${m.status.thru}`)}</div>
             </div>
           ))
         )}
@@ -908,7 +909,7 @@ function LiveScramble({ data }: { data: LiveData }) {
             const st = scrambleMatch(resultHoles({ status: game.status, holes_meta: meta } as never) as never, a, b);   // 212.143
             const leader = st.lead > 0 ? a.name : b.name;
             const line = st.thru === 0 ? "Not started" : st.decided ? (st.lead === 0 ? "Halved" : `${leader} won ${st.result}`) : st.lead === 0 ? `All square thru ${st.thru}` : `${leader} ${Math.abs(st.lead)} UP thru ${st.thru}`;
-            return <div key={f.id} style={{ marginBottom: 10 }}><div style={{ fontWeight: 800, fontSize: 15 }}>{line}</div>
+            return <div key={f.id} style={{ marginBottom: 10 }}><div style={{ fontWeight: 800, fontSize: 15 }}>{noSplit(line)}</div>
               <div style={{ color: C.faint, fontSize: 12, marginTop: 3 }}>{a.name}: {a.members.join(" · ")} — {b.name}: {b.members.join(" · ")}</div></div>;
           })}
         </div>

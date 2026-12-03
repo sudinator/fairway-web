@@ -66,7 +66,7 @@ export function CourseHistory({ courseId, clubs, canRestore, onRestored }: { cou
         const when = new Date(v.created_at).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
         return (
           <div key={v.version} data-version={v.version} style={{ borderTop: "1px solid rgba(255,255,255,0.08)", paddingTop: 6, paddingBottom: 6 }}>
-            <button type="button" onClick={() => setOpenV(openV === v.version ? null : v.version)} style={{ background: "transparent", border: "none", padding: 0, width: "100%", textAlign: "left", color: C.cream, cursor: "pointer", WebkitAppearance: "none", appearance: "none" }}>
+            <button type="button" onClick={() => setOpenV(openV === v.version ? null : v.version)} style={{ minHeight: 24, background: "transparent", border: "none", padding: 0, width: "100%", textAlign: "left", color: C.cream, cursor: "pointer", WebkitAppearance: "none", appearance: "none" }}>
               <span style={{ fontSize: 13, fontWeight: 700 }}>{SOURCE[v.source] || v.source}</span>
               <span style={{ color: C.sage, fontSize: 12 }}> · {when}{v.actor && names[v.actor] ? ` · ${names[v.actor]}` : ""}{v.version === current ? " · in use" : ""}</span>
               {v.reason ? <div style={{ color: C.sage, fontSize: 12 }}>{v.reason}</div> : null}

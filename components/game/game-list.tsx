@@ -1,4 +1,5 @@
 "use client";
+import { noSplit } from "@/lib/no-split";
 import React, { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import { createClient } from "@/lib/supabase";
 import { gameRowSummary, type GameRowSummary } from "@/lib/game-list-summary";
@@ -302,8 +303,8 @@ export function GameRow({ g, summary, onOpen, legacy = false }: { g: Game; summa
   const metaText = legacy ? g.course : s ? s.meta : g.course;
   const title = (
     <div style={{ color: C.cream, fontWeight: 700, fontSize: 15 }}>
-      {g.name}{isDraftGame(g) ? <span data-draft-badge style={{ marginLeft: 8, color: C.gold, fontSize: 11, fontWeight: 800, letterSpacing: 0.5 }}>DRAFT</span> : null}
-      {g.status === "ended" ? <span style={{ color: C.cream, background: C.gold, borderRadius: 14, padding: "2px 8px", fontSize: 11, fontWeight: 800, marginLeft: 8 }}>FINAL</span> : null}
+      {noSplit(g.name, <>{isDraftGame(g) ? <span data-draft-badge style={{ marginLeft: 8, color: C.gold, fontSize: 11, fontWeight: 800, letterSpacing: 0.5 }}>DRAFT</span> : null}
+      {g.status === "ended" ? <span style={{ color: C.cream, background: C.gold, borderRadius: 14, padding: "2px 8px", fontSize: 11, fontWeight: 800, marginLeft: 8 }}>FINAL</span> : null}</>)}
     </div>
   );
   const meta = (

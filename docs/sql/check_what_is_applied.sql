@@ -1,4 +1,4 @@
--- check_what_is_applied.sql — which recent migrations (0185 onward, 0185–0244) a database has recorded.
+-- check_what_is_applied.sql — which recent migrations (0185 onward, 0185–0245) a database has recorded.
 -- Run in the Supabase SQL editor (read-only). "missing" rows must be applied, in number order, before the matching release.
 -- Regenerate when a migration is added (212.36 recreated it: the copy referred to in the handoff was not in the package).
 with expected(id) as (values
@@ -61,7 +61,8 @@ with expected(id) as (values
   ('0241_my_data_exports'),
   ('0242_deleted_game_truth'),
   ('0243_colosseum_format'),
-  ('0244_lowdown_format')
+  ('0244_lowdown_format'),
+  ('0245_setup_line_team_names')
 )
 select e.id, case when m.id is null then 'missing' else 'applied' end as status
 from expected e left join public.schema_migrations m on m.id = e.id

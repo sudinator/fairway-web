@@ -35,7 +35,7 @@ export function ClubPendingSignups({ groupId, groupName }: { groupId: string; gr
   };
   return (
     <div data-club-pending style={{ background: C.greenMid, borderLeft: `3px solid ${C.gold}`, borderRadius: 8, padding: "13px 16px", marginBottom: 12 }}>
-      <button type="button" onClick={() => setOpen((o) => !o)} style={{ background: "transparent", border: "none", padding: 0, color: C.cream, fontSize: 14, textAlign: "left", cursor: "pointer", width: "100%" }}>
+      <button type="button" onClick={() => setOpen((o) => !o)} style={{ minHeight: 24, background: "transparent", border: "none", padding: 0, color: C.cream, fontSize: 14, textAlign: "left", cursor: "pointer", width: "100%" }}>
         <b>{rows.length} sign-up{rows.length === 1 ? "" : "s"} waiting</b> — joined with {groupName}&apos;s invite but may already have an account. <span style={{ color: C.gold, fontWeight: 800 }}>{open ? "Hide" : "Review →"}</span>
       </button>
       {open ? rows.map((r) => (

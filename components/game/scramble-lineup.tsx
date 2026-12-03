@@ -78,7 +78,7 @@ export function ScrambleLineupCard({ game, players, title }: { game: Game; playe
           <div data-lineup-team style={{ borderRadius: 10, overflow: "hidden", marginTop: 8, border: `1px solid ${C.borderGreen}` }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", background: C.greenMid, padding: "8px 12px" }}>
               <span style={{ color: C.cream, fontSize: 15, fontWeight: 800 }}>{t.name}</span>
-              <span data-team-hcp style={{ color: C.gold, fontSize: 13, fontWeight: 800 }}>
+              <span data-team-hcp style={{ color: C.gold, fontSize: 13, fontWeight: 800, whiteSpace: "nowrap" }}>
                 Team handicap <span style={{ color: C.cream, fontSize: 20, fontFamily: "Georgia, serif" }}>{method === "gross" ? "—" : t.handicap}</span>
               </span>
             </div>
