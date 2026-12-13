@@ -151,7 +151,7 @@ export function SeasonStandings({ groupId, userId, year = new Date().getFullYear
           ) : null}
           <div style={{ color: C.sage, fontSize: 11, lineHeight: 1.5, marginTop: 10 }}>
             {tab === "games"
-              ? `Ended club games this year — Stableford, stroke play, best ball, trifecta and Colosseum. A win is a first place or a won best-ball match (a Colosseum counts its first place; its matches go in the match record). At least ${STANDINGS_MIN_GAMES} games to be ranked; ties share the place. Tap a name for every number.`
+              ? `Ended club games this year — Stableford, stroke play, best ball, trifecta and Colosseum. A win is a first place or a won best-ball match (a Colosseum counts its first place; its matches go in the match record). At least ${STANDINGS_MIN_GAMES} games to be ranked; ties share the place. Net scores and net birdies are at each player's full course handicap — a season figure, so every game counts alike (a game's own recap uses its allowance). Tap a name for every number.`
               : `Every 18-hole round logged in BNN this year by members who share them (change in Profile). Scoring averages are to par. At least ${ROUNDS_MIN} rounds to be ranked; ties share the place. Members log unevenly — the count is on every row.`}
           </div>
         </>

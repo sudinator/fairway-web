@@ -406,3 +406,10 @@ Before packaging, run every lane GitHub runs (.github/workflows/ci.yml), in this
 than a 5-minute shell limit, so run it in the background and wait), `npm run test:charts`, `npm run test:diagnostics`,
 `npm run build`. The database lane (ci/test_fresh_db_rebuild.sh) needs Postgres and runs only on GitHub — for a release
 with a migration or SQL test, say so in the hand-off. 212.124 shipped after skipping ci:app and failed there.
+
+## Scoring take-over and net bases (212.150, owner Dec 13, 2026)
+
+- **One scorer per tee group.** The organizer or a system admin may take over a group's scoring on a live game, fix it, and hand it back. While held, only the holder can save that group's scores (server-enforced, 0248). Members' own stats stay theirs.
+- **Recap nets are at the game's allowance** (the playing handicap — course handicap × allowance, rounded once, as the matches). Standout rounds stay at the full course handicap.
+- **A game round's email is at the game's allowance throughout** (net, position, net birdies, scorecard) and adds the net at the full course handicap; a solo round or 100% game is at the full course handicap and says so. The email's change fingerprint keeps the full-handicap figures.
+- **Rounds, the dashboard, personal bests and Season standings are at the full course handicap.** Beside a game's net, the net personal best is labelled "(full handicap)"; the standings say so under the table.

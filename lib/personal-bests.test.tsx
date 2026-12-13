@@ -1,7 +1,7 @@
 /** Personal bests (owner, Oct 30: variant C) — the engine, the dashboard card, the celebration in recap and email. */
 import { renderScreen, ok, report } from "./screen-harness";
 import * as React from "react";
-import { personalBests, newBestsOf, beatLine } from "@/lib/personal-bests";
+import { personalBests, newBestsOf, beatLine, bestLabelBesideGame } from "@/lib/personal-bests";
 import { PersonalBestsCard } from "@/components/personal-bests-card";
 import { pbEmailHtml } from "@/lib/round-email-server";
 import type { Round } from "@/lib/golf";
@@ -46,4 +46,8 @@ t.unmount();
 const html = pbEmailHtml(newBestsOf([r1, r2, r3], "r3"));
 ok(html.includes("NEW PERSONAL BESTS") && html.includes("Lowest gross") && html.includes("beat your 81"), "email: the recipient's new bests, with what they beat");
 ok(pbEmailHtml([]) === "", "email: nothing when no new best");
+// 212.150: beside a game played at an allowance, the net best says it's at the full handicap; elsewhere the plain label
+ok(bestLabelBesideGame({ key: "net", label: "Lowest net" }, 85) === "Lowest net (full handicap)", "net best labelled beside an 85% game");
+ok(bestLabelBesideGame({ key: "net", label: "Lowest net" }, 100) === "Lowest net", "a 100% game: plain label");
+ok(bestLabelBesideGame({ key: "gross", label: "Lowest gross" }, 85) === "Lowest gross", "gross is never labelled");
 report("personal bests");

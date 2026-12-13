@@ -2,6 +2,7 @@
 // The completed-game recap on a finished game's Play screen (207.2), with "Share with the group":
 // every player can send the 9:16 image (RecapBody in share mode) through the phone's share sheet.
 // One recap (lib/game-recap) drives both, so the in-app recap and the image never disagree.
+import { applyAllowance } from "@/lib/golf";   // 212.150
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { C } from "@/lib/golf";
 import { btn } from "@/components/ui";
@@ -12,7 +13,7 @@ import { pkey, chBasis } from "@/lib/game-shape";
 import { buildRecap } from "@/lib/game-recap";
 import { loadContestLines } from "@/lib/contests";
 import { newBestsForGame } from "@/lib/personal-bests-load";
-import { beatLine, type Best } from "@/lib/personal-bests";
+import { beatLine, type Best, bestLabelBesideGame } from "@/lib/personal-bests";
 import { useCardExport } from "@/components/share-card";
 import { RecapBody, type RecapContest } from "@/components/game/recap-body";
 import type { AltShotScoreRow } from "@/lib/alt-shot-side-scores";
@@ -57,7 +58,8 @@ export function GameRecapCard({ game, players, altShotScores, userId, betStale, 
     const holes = game.holes_meta?.length ?? 18;
     const sc = (me.scores || []).filter((x): x is number => typeof x === "number" && x > 0);
     if (sc.length < holes) return null;
-    const gross = sc.reduce((s, x) => s + x, 0), net = gross - Math.round(Number(chBasis(me, game.course_par, holes) ?? 0));
+    // 212.150: the recap's net — at the game's allowance (lib/game-highlights)
+    const gross = sc.reduce((s, x) => s + x, 0), net = gross - applyAllowance(Number(chBasis(me, game.course_par, holes) ?? 0), game.allowance_pct ?? 100);
     const nb = recap.highlights.netBirdies.all.find((r) => r.key === pkey(me));
     return `You shot ${gross} (net ${net})${nb ? ` · ${nb.birdies} net birdie${nb.birdies === 1 ? "" : "s"}${nb.eagles ? `, ${nb.eagles} net eagle${nb.eagles === 1 ? "" : "s"}` : ""}` : ""}.`;
   })();
@@ -73,7 +75,7 @@ export function GameRecapCard({ game, players, altShotScores, userId, betStale, 
       {newBests.length ? (
         <div data-recap-personal-bests style={{ border: `1px solid ${C.gold}`, background: C.greenMid, borderRadius: 12, padding: "8px 12px", marginBottom: 10 }}>
           <div style={{ color: C.gold, fontSize: 11, fontWeight: 800, letterSpacing: 1.2 }}>🏆 NEW PERSONAL {newBests.length === 1 ? "BEST" : "BESTS"}</div>
-          {newBests.map((b) => <div key={b.key} style={{ color: C.cream, fontSize: 13, marginTop: 4 }}><b>{b.label}</b> · {b.display} — {beatLine(b)}</div>)}
+          {newBests.map((b) => <div key={b.key} style={{ color: C.cream, fontSize: 13, marginTop: 4 }}><b>{bestLabelBesideGame(b, game.allowance_pct)}</b> · {b.display} — {beatLine(b)}</div>)}
         </div>
       ) : null}
       <RecapBody game={shown} recap={recap} mode="app" contests={contests} myLine={myLine} myScore={myScore} cup={cup} />

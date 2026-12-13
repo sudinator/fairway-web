@@ -1,3 +1,9 @@
+## 212.150 — admin take-over, putts prompt, recap allowance (0248)
+
+- **One scorer per tee group, server-held:** games.organizer_scoring_holders names the holder after a take-over; guard_score_owner, RLS scoring_holder_can_update and claim_group_marker all read it. The app's `holderOf(group)` (components/tournaments.tsx) mirrors it — falls back to the creator when nobody holds the group.
+- **Putts keyed as penalties:** lib/putts-as-penalties (2 consecutive holes with penalty 1–3 and no putts, wrapping 18 → 1); the prompt fires after a marker's save in setMyHole / setPlayerHole.
+- **Two net bases, deliberately:** a GAME (recap screen, recap email, a game round's email) is at the game's allowance (applyAllowance on the unrounded CH); a ROUND (posted rounds, dashboard, Rounds tab, personal bests, standout differentials, Season standings) is at the full course handicap. The round email's fingerprint keeps the full-handicap net and position (`positionFull`) — never the allowance figures — or every recent email re-sends as "Updated:" (tested in lib/round-email.test.ts).
+
 ## 212.149 — play order (0247)
 
 - **Start hole, two implementations held together:** public.compute_start_hole (0247) and lib/start-hole.ts computeStartHole; ci/test-start-hole-parity.cjs runs ci/assert-start-hole.sql's matrix through the TypeScript. Order-dependent loops walk holes by `pos` (lib/golf withPlayStart / playOrder / mapInPlayOrder) — a new match engine or caller must pass its players to resultHoles (or matchHoles) and the order to matchCloseoutStatus. scripts/replay-play-order.cjs replays a production export through both orders.

@@ -63,7 +63,9 @@ export function seasonStandings(games: Game[], playersByGame: Record<string, Pla
     const finishers = players.filter((p) => !p.no_show && PS.playerThru(p) >= holes);
     if (!finishers.length) continue;
     // every own-ball game: a game played, points, gross / net, birdies & eagles
-    const h = buildHighlights(game, players);
+    // 212.150 review: standings stay at the FULL course handicap (as before, and as bestNet below) — the recap's nets moved
+    // to the game's allowance, which would otherwise have changed every past allowance game's birdie totals here
+    const h = buildHighlights({ ...game, allowance_pct: 100 }, players);
     const birdiesBy = new Map(h.netBirdies.all.map((x) => [x.name, x]));
     for (const p of finishers) {
       const r = row(p); if (!r) continue;

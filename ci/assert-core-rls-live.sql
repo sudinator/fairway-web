@@ -80,6 +80,12 @@ begin
     WHERE ((g.id = game_players.game_id) AND (g.created_by = auth.uid())))))'::text, null::text),
       ('game_players'::text, 'see co-players'::text, 'PERMISSIVE'::text, 'public'::text, 'SELECT'::text, 'is_game_member(game_id)'::text, null::text),
       ('game_players'::text, 'system admins read game players'::text, 'PERMISSIVE'::text, 'authenticated'::text, 'SELECT'::text, 'is_admin()'::text, null::text),
+      -- 212.150 (0248, owner Dec 13): the holder of a taken-over tee group (organizer or system admin) scores that group only
+      ('game_players'::text, 'scoring_holder_can_update'::text, 'PERMISSIVE'::text, 'authenticated'::text, 'UPDATE'::text, '(EXISTS ( SELECT 1
+   FROM games g
+  WHERE ((g.id = game_players.game_id) AND (game_players.tee_group IS NOT NULL) AND (g.status IS DISTINCT FROM ''ended''::text) AND (game_players.tee_group = ANY (g.organizer_scoring_groups)) AND (COALESCE(((g.organizer_scoring_holders ->> (game_players.tee_group)::text))::uuid, g.created_by) = auth.uid()))))'::text, '(EXISTS ( SELECT 1
+   FROM games g
+  WHERE ((g.id = game_players.game_id) AND (game_players.tee_group IS NOT NULL) AND (g.status IS DISTINCT FROM ''ended''::text) AND (game_players.tee_group = ANY (g.organizer_scoring_groups)) AND (COALESCE(((g.organizer_scoring_holders ->> (game_players.tee_group)::text))::uuid, g.created_by) = auth.uid()))))'::text),
       ('game_players'::text, 'tee_group_marker_can_update'::text, 'PERMISSIVE'::text, 'authenticated'::text, 'UPDATE'::text, 'is_tee_group_marker(game_id, tee_group)'::text, 'is_tee_group_marker(game_id, tee_group)'::text),
       ('games'::text, 'create games'::text, 'PERMISSIVE'::text, 'public'::text, 'INSERT'::text, null::text, '(auth.uid() = created_by)'::text),
       ('games'::text, 'find or member games'::text, 'PERMISSIVE'::text, 'public'::text, 'SELECT'::text, '(is_game_member(id) OR is_group_member(group_id, auth.uid()) OR (created_by = auth.uid()) OR is_admin())'::text, null::text),

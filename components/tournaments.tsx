@@ -1,5 +1,6 @@
 "use client";
 import { GameIcon } from "@/components/game/game-icon";
+import { puttsKeyedAsPenalties, movePenaltiesToPutts } from "@/lib/putts-as-penalties";   // 212.150
 import { askConfirm } from "@/components/confirm";
 import { trace } from "@/lib/save-trace";
 import { SaveTraceView, useSaveTraceOn } from "@/components/save-trace-view";
@@ -2155,6 +2156,11 @@ function GameRoom({
   // 212.55 (owner, Oct 27): groups whose scoring the ORGANIZER has taken over — the organizer owns their scores until handing back
   const organizerHolds = (grp: number | null | undefined) => grp != null && (game?.organizer_scoring_groups ?? []).includes(grp);
   const iAmOrganizer = !!game && game.created_by === user.id;
+  // 212.150 (0248): a taken-over group is held by the organizer OR a system admin — whoever took it last
+  const holderOf = (grp: number | null | undefined) => (grp == null ? null : game?.organizer_scoring_holders?.[String(grp)] ?? game?.created_by ?? null);
+  const iHold = (grp: number | null | undefined) => organizerHolds(grp) && holderOf(grp) === user.id;
+  const canManageScoring = iAmOrganizer || !!isAdmin;
+  const holderName = (grp: number | null | undefined) => { const h = holderOf(grp); const p = players.find((x) => x.user_id === h); return p?.display_name ?? (h === game?.created_by ? "The organizer" : "An admin"); };
   const myGroupHasMarker = teeGroupsInUse && myRow?.tee_group != null && (players.some((p) => p.tee_group === myRow!.tee_group && p.is_marker) || organizerHolds(myRow.tee_group));
   // Roll everyone up to the group card when group scoring turns ON, and drop
   // everyone back to their own scorecard when it turns OFF (disband). Only fires
@@ -2196,7 +2202,7 @@ function GameRoom({
   const viewedGroupLocked = teeGroupsInUse && cardPlayers.length > 0 && cardPlayers.some((p) => p.group_locked);
   const myGroupLocked = !!myRow?.group_locked;
   const iAmViewedMarker = !!myRow?.is_marker && myRow?.tee_group != null && myRow?.tee_group === viewGroup;
-  const cardCanEdit = correctingScores ? true : gameEnded ? false : (teeGroupsInUse ? (organizerHolds(viewGroup) ? iAmOrganizer && !viewedGroupLocked : iAmViewedMarker && !viewedGroupLocked) : (game?.marker_user_id === user.id));
+  const cardCanEdit = correctingScores ? true : gameEnded ? false : (teeGroupsInUse ? (organizerHolds(viewGroup) ? iHold(viewGroup) && !viewedGroupLocked : iAmViewedMarker && !viewedGroupLocked) : (game?.marker_user_id === user.id));
   const viewedMarkerPlayer = teeGroupsInUse
     ? (players.find((p) => p.tee_group === viewGroup && p.is_marker) || null)
     : (game?.marker_user_id ? (players.find((p) => p.user_id === game.marker_user_id) || null) : null);
@@ -2630,7 +2636,7 @@ function GameRoom({
     myIsMarker: myRow?.is_marker ?? false,
     gameMarkerUserId: game?.marker_user_id ?? null,
     players,
-  }) || (!!myRow && organizerHolds(myRow.tee_group) && game?.created_by !== user.id);   // 212.55: the organizer holds my group
+  }) || (!!myRow && organizerHolds(myRow.tee_group) && holderOf(myRow.tee_group) !== user.id);   // 212.55/212.150: someone else holds my group
   // True when the gross score for a given row is owned by SOMEONE ELSE (a group/tee-group
   // marker, or the whole-game marker) — i.e. this device may write that row's peripheral
   // stats but never its score. Individual scoring returns false (you own your own row).
@@ -2638,7 +2644,7 @@ function GameRoom({
     const row = playersRef.current.find((p) => p.id === rowId);
     if (!row) return true;
     if (correctingRef.current) return false;   // 212.54: the organizer correcting an ended game
-    if (row.tee_group != null && (gameRef.current?.organizer_scoring_groups ?? []).includes(row.tee_group)) return gameRef.current?.created_by !== user.id;   // 212.55
+    if (row.tee_group != null && (gameRef.current?.organizer_scoring_groups ?? []).includes(row.tee_group)) return (gameRef.current?.organizer_scoring_holders?.[String(row.tee_group)] ?? gameRef.current?.created_by) !== user.id;   // 212.55; 212.150: the HOLDER (organizer or admin), as the server (0248 guard_score_owner)
     if (playersRef.current.some(p => p.tee_group != null) && row.tee_group != null) {
       const mk = playersRef.current.find((p) => p.tee_group === row.tee_group && p.is_marker);
       if (mk) return mk.user_id !== user.id;
@@ -2824,8 +2830,46 @@ function GameRoom({
     await pushScores(me.id, { scores, putts, fairways, penalties, sand, ...clockPatch });
     lastEditRef.current = Date.now();
     setSavingHole(null);
+    if ("penalties" in patch) void checkPuttsAsPenalties(updated);   // 212.150
 
 
+  };
+
+  // 212.150 (owner, Dec 13 — game 155630): a card that looks like PUTTS keyed into the penalty box (two holes in a row with a
+  // penalty of 1–3 and no putts) gets one question: move them to putts, or keep them. "They're penalties" is remembered
+  // for that card for this visit; after a move, later holes are still watched.
+  const puttsPromptQuiet = React.useRef<Set<string>>(new Set());
+  const checkPuttsAsPenalties = async (row: Player) => {
+    if (!game) return;
+    const key = `${game.id}:${row.id}`;
+    const keptKey = `bnn.puttsPromptKept.${key}`;
+    let kept = false; try { kept = localStorage.getItem(keptKey) === "1"; } catch { /* storage unavailable */ }
+    if (kept || puttsPromptQuiet.current.has(key)) return;
+    const n = game.holes_meta.length || 18;
+    const wrap = Number((row as { start_hole?: number | null }).start_hole ?? 1) > 1;   // 18 → 1 in a row only after a later start
+    const idx = puttsKeyedAsPenalties((row.putts || []) as (number | null)[], (row.penalties || []) as (number | null)[], n, wrap);
+    if (!idx) return;
+    puttsPromptQuiet.current.add(key);   // one question at a time
+    const list = idx.map((i) => game.holes_meta[i]?.n ?? i + 1).join(", ");
+    const ok = await askConfirm({ title: "Putts, not penalties?", message: `${row.display_name} has a penalty and no putts on ${idx.length === 1 ? "hole" : "holes"} ${list}. Did you mean putts?`, confirmLabel: "Move to putts", cancelLabel: "They're penalties" });
+    if (!ok) { try { localStorage.setItem(keptKey, "1"); } catch { /* the in-memory flag still holds for this visit */ } return; }   // "They're penalties": not asked again for this card
+    puttsPromptQuiet.current.delete(key);
+    // review (212.150): the card may have moved on while the question was open — re-read the LATEST row, work the holes out
+    // again, and change only those cells' putts and penalties; every other value is the latest one
+    const latest = playersRef.current.find((p) => p.id === row.id);
+    if (!latest) return;
+    const idx2 = puttsKeyedAsPenalties((latest.putts || []) as (number | null)[], (latest.penalties || []) as (number | null)[], n, wrap);
+    if (!idx2) return;
+    const moved = movePenaltiesToPutts([...((latest.putts || Array(n).fill(null)) as (number | null)[])], [...((latest.penalties || Array(n).fill(null)) as (number | null)[])], idx2);
+    const scores = [...(latest.scores || Array(n).fill(null))], fairways = [...(latest.fairways || Array(n).fill(null))], sand = [...(latest.sand || Array(n).fill(null))];
+    const fixed = { ...latest, putts: moved.putts, penalties: moved.penalties };
+    setPlayers((ps) => ps.map((p) => (p.id === row.id ? { ...p, putts: moved.putts, penalties: moved.penalties } : p)));
+    if (row.id === me?.id) setMe(fixed);
+    saveGameScores(game.id, row.id, { scores, putts: moved.putts, fairways, penalties: moved.penalties, sand }, true, undefined, game.scoring_version ?? 0);
+    scoreRevisionRef.current++;
+    lastEditRef.current = Date.now();
+    await pushScores(row.id, { scores, putts: moved.putts, fairways, penalties: moved.penalties, sand });
+    lastEditRef.current = Date.now();
   };
 
   // Marker: write one hole for ANY player in the group. Requires marker rights,
@@ -2865,6 +2909,7 @@ function GameRoom({
     lastEditRef.current = Date.now();
     await pushScores(playerId, { scores, putts, fairways, penalties, sand, ...clockPatch });
     lastEditRef.current = Date.now();
+    if ("penalties" in patch) void checkPuttsAsPenalties(updated);   // 212.150
 
 
   };
@@ -4217,6 +4262,18 @@ function GameRoom({
         <GameRecapCard game={game} players={players} altShotScores={altShotScores} userId={user.id} betStale={betStale}
           competition={competitionLink} onOpenCompetition={onOpenCompetition} />
       )}
+      {/* 212.150 (owner, Dec 13 — game 155630): on a LIVE game the organizer or an admin fixes a card by taking over the
+          group's scoring (one scorer at a time), fixing any score, putts or penalty, then handing it back */}
+      {roomTab === "play" && !isEnded && (isOrganizer || !!isAdmin) && teeGroupsInUse && !cardView && (
+        <div data-fix-live-score style={{ background: C.greenLight, border: `1px solid ${C.borderGreen}`, borderRadius: 14, padding: 14, marginTop: 16 }}>
+          <div style={{ color: C.cream, fontWeight: 800, fontSize: 14 }}>Need to fix a score?</div>
+          <div style={{ color: C.sage, fontSize: 12.5, marginTop: 6, lineHeight: 1.5 }}>
+            Open the Group Card, choose the group and take over its scoring — you can then change any player's score, putts or penalties. Hand it back when you're done; its scorer is told both times, and every change is logged.
+          </div>
+          {!primary ? <div data-fix-live-score-primary style={{ color: C.gold, fontSize: 12, marginTop: 6 }}>Taking over needs this device to be your scoring device — make it primary first.</div> : null}
+          <button onClick={() => setCardView(true)} style={{ ...btn(true), marginTop: 10, fontSize: 13 }}>Open the Group Card</button>
+        </div>
+      )}
       {/* 212.54: correcting an ENDED game's scores (the organizer only), then the re-post the organizer confirms */}
       {roomTab === "play" && isEnded && isOrganizer && (
         <div data-correct-scores style={{ background: C.greenLight, border: `1px solid ${correcting ? C.gold : C.borderGreen}`, borderRadius: 14, padding: 14, marginTop: 16 }}>
@@ -4527,7 +4584,7 @@ function GameRoom({
         </div>
       )}
       {roomTab === "setup" && (isOrganizer || isAdmin) && <ScoreHistory gameId={gameId} />}
-      {roomTab === "play" && cardView && (game.marker_user_id || myGroupHasMarker) && !isEnded && !(organizerHolds(myRow?.tee_group) && !iAmOrganizer) && (
+      {roomTab === "play" && cardView && (game.marker_user_id || myGroupHasMarker) && !isEnded && !(organizerHolds(myRow?.tee_group) && !iHold(myRow?.tee_group)) && (
         <div style={{ background: "#16302A", border: `1px solid ${C.borderCard}`, borderRadius: 12, padding: "12px 14px", marginTop: 10 }}>
           <div style={{ color: C.cream, fontSize: 13, fontWeight: 700 }}>Group scoring is on</div>
           <div style={{ color: C.sage, fontSize: 12, lineHeight: 1.5, marginTop: 4 }}>
@@ -4556,8 +4613,8 @@ function GameRoom({
           )}
           {/* 212.55 (owner, Oct 27): the organizer takes over any group's scoring (its scorer is told, no permission needed)
               and hands it back for anyone in the group who chooses to score */}
-          {teeGroupsInUse && viewGroup != null && !gameEnded && !viewedGroupLocked && iAmOrganizer && (
-            organizerHolds(viewGroup) ? (
+          {teeGroupsInUse && viewGroup != null && !gameEnded && !viewedGroupLocked && canManageScoring && (
+            iHold(viewGroup) ? (
               <div data-organizer-holds style={{ background: C.greenLight, border: `1px solid ${C.gold}`, borderRadius: 12, padding: 14, marginTop: 12 }}>
                 <div style={{ color: C.cream, fontSize: 14, fontWeight: 700 }}>You're keeping score for {matchesLabel(viewGroup)}</div>
                 <div style={{ color: C.sage, fontSize: 12, lineHeight: 1.5, marginTop: 4 }}>The group's players can still enter their own stats. Hand it back when you're done — anyone in the group can then keep score.</div>
@@ -4570,7 +4627,7 @@ function GameRoom({
               </div>
             ) : (myRow?.tee_group !== viewGroup || !iAmViewedMarker) ? (
               <button data-organizer-take-over disabled={!primary || offline} onClick={async () => {
-                const who = viewedMarkerPlayer?.display_name;
+                const who = organizerHolds(viewGroup) ? holderName(viewGroup) : viewedMarkerPlayer?.display_name;
                 if (!(await askConfirm(`Take over scoring for ${matchesLabel(viewGroup!)}?${who ? ` ${who} is keeping score now — they'll be told, no permission needed.` : ""}`))) return;
                 const { error } = await supabase.rpc("organizer_take_group_scoring", { p_game: game.id, p_group: viewGroup });
                 saved(error, `take over ${matchesLabel(viewGroup!)}'s scoring`, `You're keeping score for ${matchesLabel(viewGroup!)}.`);
@@ -4578,9 +4635,9 @@ function GameRoom({
               }} style={{ ...btn(false), fontSize: 13, marginTop: 12 }}>Take over scoring for {matchesLabel(viewGroup)}</button>
             ) : null
           )}
-          {teeGroupsInUse && viewGroup != null && !gameEnded && !iAmOrganizer && organizerHolds(viewGroup) && (
+          {teeGroupsInUse && viewGroup != null && !gameEnded && organizerHolds(viewGroup) && !iHold(viewGroup) && (
             <div data-organizer-holds-notice style={{ background: C.greenLight, border: `1px solid ${C.borderCard}`, borderRadius: 12, padding: 14, marginTop: 12, color: C.sage, fontSize: 12.5, lineHeight: 1.5 }}>
-              The organizer is keeping score for {matchesLabel(viewGroup)}. You can still enter your own stats; they'll hand the card back when they're done.
+              {holderName(viewGroup)} is keeping score for {matchesLabel(viewGroup)}. You can still enter your own stats; they'll hand the card back when they're done.
             </div>
           )}
           {canClaimViewed && !viewedMarkerPlayer && (
@@ -4602,7 +4659,7 @@ function GameRoom({
           <GroupScorecard game={game} players={cardPlayers} allPlayers={players} user={user} courseTees={courseTees}
             readOnly={!primary}
             isMarker={primary && cardCanEdit}
-            markerName={organizerHolds(viewGroup) ? `${players.find((x) => x.user_id === game.created_by)?.display_name ?? "The organizer"} (organizer)` : (viewedMarkerPlayer?.display_name ?? null)}
+            markerName={organizerHolds(viewGroup) ? (holderOf(viewGroup) === game.created_by ? `${holderName(viewGroup)} (organizer)` : holderName(viewGroup)) : (viewedMarkerPlayer?.display_name ?? null)}
             onTakeOver={takeOverScoring}
             onRelease={releaseScoring}
             onSetHole={setPlayerHole}

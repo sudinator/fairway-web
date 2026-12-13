@@ -145,7 +145,7 @@ for (const [label, g, teamed] of formats) {
   ok(!!img?.querySelector("[data-recap-top3]") && (hasStandouts || !!img?.querySelector("[data-recap-net-birdies]")) && !!img?.querySelector("[data-recap-tiles]"), "share image: top 3, net birdies (or standouts), tiles");
   const nbImg = img?.querySelectorAll("[data-recap-net-birdies] > div").length ?? 0, nbApp = app?.querySelectorAll("[data-recap-net-birdies] > div").length ?? 0;
   ok(nbApp >= nbImg, "the app's net-birdie list is at least as long as the image's top 5");
-  ok((img?.textContent || "").includes("Net uses each player's full Course Handicap — you against the course. Match results use the game's allowance."), "net footnote on the image (USGA terms)");
+  ok((img?.textContent || "").includes("Net uses each player's playing handicap — their Course Handicap at the game's 90% allowance, as the matches do."), "net footnote on the image: the game's allowance (212.150)");
   ok(hasStandouts || ((img?.textContent || "").includes("Net birdies") && (img?.textContent || "").includes("Net eagles")), "columns say Net birdies / Net eagles (when the box is shown)");
   // 209.3: the round-summary email's "how the field played" lines read exactly like the recap card's,
   // for the same game — the email mirrors the card's wording, and this keeps the two from drifting.

@@ -1,5 +1,5 @@
 {
-  "total": 448042,
+  "total": 448059,
   "suites": {
     "(unnamed suites)": 522,
     "add player blocked": 4,
@@ -92,10 +92,11 @@
     "no split": 47,
     "odd field": 26,
     "one-step walkthrough": 156,
-    "personal bests": 16,
+    "personal bests": 19,
     "phone diagnostic export": 26,
     "play order": 18,
     "player-scoring": 71,
+    "putts as penalties": 14,
     "recap additions": 50,
     "recap stat contract": 59,
     "recap tiles": 9,

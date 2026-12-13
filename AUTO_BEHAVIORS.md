@@ -132,6 +132,11 @@ it. Moving a player to another tee group works both groups out again. Migration 
 game with audited scores, and moved every complete card's
 clock_end to the time its last hole was first scored (it had been stamped when hole 18 was scored).
 
+**D3 · Who may save a held group's scores (212.150, owner)** — after the organizer or a system admin taps "Take over
+scoring" for a tee group, the server records them as that group's holder (games.organizer_scoring_holders) and from then
+on refuses score saves from anyone else in that group — the old marker, other players, even the organizer when an admin
+holds it — until the holder hands back. Nothing changes data on its own: take-over and hand-back are always a tap.
+
 These run inside Postgres when rows change. They're infrastructure/notification plumbing, not gameplay:
 - Notifications auto-created on: being added to a game, money owed, a tee time posted, a bet posted, a
   game finishing, a club-member joining (each de-duped; all default to in-app).
