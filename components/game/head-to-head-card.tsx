@@ -52,7 +52,9 @@ export function HeadToHeadCard({ holes, a, b, aIsViewer = true, basis, stakes, o
   const nine = holes.length === 18 ? sum(h.rows.slice(0, 9)) : null;
   const back = holes.length === 18 ? sum(h.rows.slice(9)) : null;
   const tot = sum(h.rows);
-  const lastLead = (rows: typeof h.rows) => { for (let k = rows.length - 1; k >= 0; k--) if (rows[k].lead != null) return rows[k].lead; return null; };
+  // 212.149: a span's state is the lead after its LAST hole AS PLAYED (a start on 10 plays 10–18 first, so OUT ends the round)
+  const lastLead = (idx: number[]) => { for (let k = h.order.length - 1; k >= 0; k--) { const i = h.order[k]; if (idx.includes(i) && h.rows[i].lead != null) return h.rows[i].lead; } return null; };
+  const span = (from: number, to: number) => Array.from({ length: to - from }, (_, k) => from + k);
   const totalRow = (key: string, name: string, t: typeof tot, lead: number | null) => (
     <tr {...{ [key]: "" }}><td style={{ ...td, textAlign: "left", paddingLeft: 12, fontWeight: 800, background: C.cellChip, fontSize: 11, letterSpacing: 0.5 }}>{name}</td>
       <td style={{ ...td, fontWeight: 800, background: C.cellChip }}>{t.ag || ""}</td><td style={{ ...td, fontWeight: 800, background: C.cellChip }}>{t.an || ""}</td>
@@ -117,9 +119,9 @@ export function HeadToHeadCard({ holes, a, b, aIsViewer = true, basis, stakes, o
                   <td style={{ ...td, fontWeight: 800, color: r.result === "a" ? WIN : r.result === "b" ? C.ink : C.faint }}>{r.result === "a" ? "W" : r.result === "b" ? "L" : r.result === "half" ? "½" : ""}</td>
                   <td style={{ ...td, textAlign: "right", paddingRight: 12, fontWeight: 800, whiteSpace: "nowrap", color: r.lead == null || r.lead === 0 ? C.faint : r.lead > 0 ? WIN : C.ink }}>{runningLabel(r.lead)}</td>
                 </tr>
-                {nine && i === 8 && totalRow("data-h2h-out", "OUT", nine, lastLead(h.rows.slice(0, 9)))}
-                {back && i === 17 && totalRow("data-h2h-in", "IN", back, lastLead(h.rows))}
-                {i === h.rows.length - 1 && totalRow("data-h2h-tot", "TOT", tot, lastLead(h.rows))}
+                {nine && i === 8 && totalRow("data-h2h-out", "OUT", nine, lastLead(span(0, 9)))}
+                {back && i === 17 && totalRow("data-h2h-in", "IN", back, lastLead(span(9, 18)))}
+                {i === h.rows.length - 1 && totalRow("data-h2h-tot", "TOT", tot, h.status.thru ? h.status.lead : null)}
               </React.Fragment>
             ))}
           </tbody>

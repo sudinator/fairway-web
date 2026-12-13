@@ -5,6 +5,7 @@
  * matches. The 28 (or 120) matches are never listed as cards. Numbers from lib/colosseum — the same as the recap.
  * The scorecard is the existing group card below this; nothing here enters a score.
  */
+import { matchHoles } from "@/lib/game-results";   // 212.149
 import React, { useState } from "react";
 import { C, resultHoles } from "@/lib/golf";
 import { Eyebrow, btn } from "@/components/ui";
@@ -40,7 +41,7 @@ export function ColosseumView({ game, players, user, embedded = false }: { game:
   if (match) {
     const aKey = match.a === myKey || match.b !== myKey ? match.a : match.b, bKey = aKey === match.a ? match.b : match.a;
     const sides = colosseumSides(game, players, aKey, bKey);
-    if (sides) return <HeadToHeadCard holes={resultHoles(game)} a={sides.a} b={sides.b} basis="course" aIsViewer={aKey === myKey} stakes={colosseumStakes(game, players, aKey, bKey, aKey === myKey)} onBack={() => setMatch(null)} backLabel={`‹ ${openRow?.name ?? "Standings"}`} />;
+    if (sides) return <HeadToHeadCard holes={matchHoles(game, players, [aKey, bKey])} a={sides.a} b={sides.b} basis="course" aIsViewer={aKey === myKey} stakes={colosseumStakes(game, players, aKey, bKey, aKey === myKey)} onBack={() => setMatch(null)} backLabel={`‹ ${openRow?.name ?? "Standings"}`} />;
   }
   if (openRow) {
     const lines = colosseumPlayerMatches(st, openRow.key);

@@ -9,8 +9,9 @@ s = s + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'lib
 t = Path('components/tournaments.tsx').read_text(encoding='utf-8')
 checks = {
     'FourballView identifies alternate shot explicitly': 'const isAltShot = game.game_type === "alt_shot";' in s,
-    'Alternate shot match summary uses altShotStatus': 'altShotStatus(resultHoles(game), alt!.a as never, alt!.b as never)' in s or 'altShotStatus(resultHoles(game), alt.a as never, alt.b as never)' in s,
-    'Alternate shot hole detail uses altShotHoleDetail': 'altShotHoleDetail(resultHoles(game), alt.a as never, alt.b as never)' in s,
+    # 212.149: the holes come in the match's play order (matchHoles = resultHoles with the foursome's players)
+    'Alternate shot match summary uses altShotStatus': 'altShotStatus(matchHoles(game, players, [...f.a, ...f.b]), alt.a as never, alt.b as never)' in s or 'altShotStatus(resultHoles(game), alt.a as never, alt.b as never)' in s,
+    'Alternate shot hole detail uses altShotHoleDetail': 'altShotHoleDetail(matchHoles(game, players, [...f.a, ...f.b]), alt.a as never, alt.b as never)' in s,
     'Alternate shot reads duplicated partner rows safely': 'readAltShotSideScores(' in s,
     'Alternate shot surfaces partner-row conflicts': 'Those holes are excluded from the match result until the scores agree.' in s,
     'Alternate shot has its own results heading': 'ALTERNATE SHOT MATCHES' in s,

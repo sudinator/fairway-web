@@ -381,7 +381,63 @@ export function netBySix(holes: Hole[]): [number, number, number] {
 // Relative allowance: the lower course handicap plays off scratch; the opponent
 // receives the difference in strokes, allocated by stroke index.
 // 212.143: `closed` — the game has ended, so a hole is decided even with a score missing (resultHoles)
-export type MatchHoleMeta = { n: number; par: number; si: number | null; closed?: boolean };
+export type MatchHoleMeta = { n: number; par: number; si: number | null; closed?: boolean; pos?: number };
+
+/**
+ * 212.149 (owner, Dec 12 — production game 795575 started on 10): PLAY ORDER. A hole may carry `pos`, its position in
+ * the order the group played (a start on 10 gives hole 10 pos 0 … hole 9 pos 17). Every order-dependent loop — the running
+ * match lead, the close-out, skins carry-overs, the "played through" span — walks holes by `pos`; with no `pos` the order
+ * is the hole order, exactly as before. Totals, nines and sixes never read `pos` (owner: segments stay by hole number).
+ * The start hole comes from the server (game_players.start_hole, migration 0247 — lib/start-hole.ts is the same rule).
+ */
+export function withPlayStart<H extends { n: number }>(holes: H[], startHole: number | null | undefined): (H & { pos?: number })[] {
+  const k = startHole == null ? -1 : holes.findIndex((h) => h.n === startHole);
+  if (k <= 0) return holes;   // unknown or hole-order start: unchanged
+  return holes.map((h, i) => ({ ...h, pos: (i - k + holes.length) % holes.length }));
+}
+/** 212.149: the round clock's finish — every hole of the card has a score (hole 18 is only the last hole when the group
+ *  started on 1; game 795575 started on 10 and its clock stopped at the turn). */
+export function cardComplete(scores: (number | null | undefined)[], n: number): boolean {
+  if (n <= 0) return false;
+  for (let i = 0; i < n; i++) { const v = scores[i]; if (v == null || v <= 0) return false; }
+  return true;
+}
+/** 212.149: the round clock stops when the card is complete OR the group's last hole as played (the one before its start
+ *  hole: 18 from a start on 1, 9 from a start on 10) is scored — a picked-up hole mustn't keep the clock running. With
+ *  no known start, only a complete card stops it (hole 18 isn't the last hole for a group that started on 10). */
+export function roundFinished(scores: (number | null | undefined)[], holes: { n: number }[], startHole?: number | null): boolean {
+  const n = holes.length;
+  if (cardComplete(scores, n)) return true;
+  const k = startHole == null ? -1 : holes.findIndex((h) => h.n === startHole);
+  if (k < 0) return false;
+  const v = scores[(k - 1 + n) % n];
+  return v != null && v > 0;
+}
+/** Hole indices in play order (`pos`, else hole order). */
+export function playOrder(holes: { pos?: number }[]): number[] {
+  const idx = holes.map((_, i) => i);
+  return holes.some((h) => h.pos != null) ? idx.sort((a, b) => (holes[a].pos ?? a) - (holes[b].pos ?? b)) : idx;
+}
+/** `holes.map` walked in play order — each result stays at its hole's index, so running totals follow play. */
+export function mapInPlayOrder<H extends { pos?: number }, T>(holes: H[], fn: (h: H, i: number) => T): T[] {
+  const out = new Array<T>(holes.length);
+  for (const i of playOrder(holes)) out[i] = fn(holes[i], i);
+  return out;
+}
+/** 212.149: a match's per-hole rows listed in play order; with `thru`, only up to the hole that decided it (counted by
+ *  holes both sides played, so a skipped hole doesn't shift the cut). */
+export function rowsInPlayOrder<T extends { r: number | null }>(rows: T[], holes: { pos?: number }[], thru?: number): T[] {
+  const seq = playOrder(holes).map((i) => rows[i]).filter((x): x is T => x != null);
+  if (thru == null) return seq;
+  let seen = 0;
+  const k = seq.findIndex((x) => x.r != null && ++seen === thru);
+  return k < 0 ? seq : seq.slice(0, k + 1);
+}
+/** The start hole a set of players share (game_players.start_hole), or null when unknown or different. */
+export function sharedStartHole(players: readonly unknown[]): number | null {
+  const s = players.map((p) => (p as { start_hole?: number | null } | null | undefined)?.start_hole ?? null);
+  return s.length && s[0] != null && s.every((x) => x === s[0]) ? s[0] : null;
+}
 
 /**
  * 212.143 (owner, Dec 2: "If the organizer still ends it then that hole is lost to the team that didn't enter the
@@ -399,7 +455,7 @@ export function holeOutcome(a: number | null | undefined, b: number | null | und
  * 10..18 then 1..9 — from the start of its run up to the furthest hole anyone scored (`last`). A hole after `last` is
  * still to play: never "missing", never decided by the end-of-game rule. Nothing scored → nothing played.
  */
-export function playedThrough(rows: (number | null | undefined)[][], n: number, preferFirst = false): { through: boolean[]; last: number } {
+export function playedThrough(rows: (number | null | undefined)[][], n: number, preferFirst = false, knownStart?: number | null): { through: boolean[]; last: number } {
   const g = Array.from({ length: n }, (_, i) => rows.some((r) => (r?.[i] ?? 0) > 0));
   if (!g.some(Boolean)) return { through: g.map(() => false), last: -1 };
   if (g.every(Boolean)) return { through: g.map(() => true), last: n - 1 };
@@ -407,10 +463,13 @@ export function playedThrough(rows: (number | null | undefined)[][], n: number, 
   // `preferFirst` (the game has ended): a round that has hole 1 began there — a hole the whole group skipped is then
   // passed, not "a shotgun start on the hole after it" (the same scores read either way; an ended game takes hole 1)
   let start = -1, best = -1;
+  // 212.149: the server knows where the group started (an index here) — that wins over any guess
+  if (knownStart != null && knownStart >= 0 && knownStart < n) start = knownStart;
   // …unless the "gap" is a stretch of 4+ holes: that is a shotgun group that ended early (15–18, 1–3), not a skip
   let gap = 0, run = 0; const lastG = g.lastIndexOf(true);
   for (let i = 0; i <= lastG; i++) { run = g[i] ? 0 : run + 1; gap = Math.max(gap, run); }
-  if (preferFirst && g[0] && gap <= 3) start = 0;
+  if (start >= 0) { /* known */ }
+  else if (preferFirst && g[0] && gap <= 3) start = 0;
   else for (let i = 0; i < n; i++) {
     if (!g[i] || g[(i - 1 + n) % n]) continue;
     let len = 0; while (len < n && g[(i + len) % n]) len++;
@@ -430,12 +489,18 @@ export function closedMask(holes: { closed?: boolean }[], sideA: (number | null 
   if (!holes.some((h) => h.closed)) return none;
   const any = (rows: (number | null | undefined)[][]) => rows.some((r) => (r || []).some((v) => (v ?? 0) > 0));
   if (!any(sideA) || !any(sideB)) return none;
-  const { through } = playedThrough([...sideA, ...sideB], holes.length, true);
+  const order = playOrder(holes as { pos?: number }[]);
+  const known = (holes as { pos?: number }[]).some((h) => h.pos != null) ? order[0] : null;
+  const { through } = playedThrough([...sideA, ...sideB], holes.length, true, known);
   return holes.map((h, i) => !!h.closed && through[i]);
 }
 /** 212.143: the holes a game's RESULTS are computed on — each marked closed once the game has ended. */
-export function resultHoles<H extends { n: number; par: number; si?: number | null }>(game: { status?: string | null; holes_meta?: H[] | null }): (H & { closed?: boolean })[] {
-  const hs = (game.holes_meta || []) as H[];
+export function resultHoles<H extends { n: number; par: number; si?: number | null }>(
+  game: { status?: string | null; holes_meta?: H[] | null },
+  // 212.149: the players of THIS match/contest — their shared start hole puts the holes in play order (none → hole order)
+  players?: readonly unknown[],
+): (H & { closed?: boolean; pos?: number })[] {
+  const hs = withPlayStart((game.holes_meta || []) as H[], players ? sharedStartHole(players) : null);
   return game.status === "ended" ? hs.map((h) => ({ ...h, closed: true })) : hs;
 }
 
@@ -555,7 +620,7 @@ export function matchProgress(
   let lead = 0;
   const ah = asAllocHoles(holes);
   const closed = closedMask(holes, [grossA], [grossB]);
-  return holes.map((h, i) => {
+  return mapInPlayOrder(holes, (h, i) => {   // 212.149: the lead runs in play order
     const ga = grossA[i], gb = grossB[i];
     const netA = ga != null && ga > 0 ? ga - matchStrokesFor(allow.a, h.si, ah) : null;
     const netB = gb != null && gb > 0 ? gb - matchStrokesFor(allow.b, h.si, ah) : null;
@@ -586,8 +651,10 @@ export type MatchCloseoutStatus = {
 export function matchCloseoutStatus(
   progress: (number | null)[],
   holeCount: number = progress.length,
+  // 212.149: hole indices in play order (playOrder(holes)) — the margin freezes at the hole that decided it AS PLAYED
+  order?: number[],
 ): MatchCloseoutStatus {
-  const played = progress.filter((lead): lead is number => lead != null);
+  const played = (order ? order.map((i) => progress[i]) : progress).filter((lead): lead is number => lead != null);
   if (!played.length) return { thru: 0, lead: 0, result: "", decided: false };
   for (let i = 0; i < played.length; i++) {
     const thru = i + 1;
@@ -631,6 +698,7 @@ export function matchStatus(
   const { thru, lead, result } = matchCloseoutStatus(
     matchProgress(holes, grossA, grossB, chA, chB, allowancePct),
     holes.length,
+    playOrder(holes),
   );
   return { thru, lead, aWins, bWins, halves, result };
 }
@@ -883,7 +951,7 @@ export function fourballProgress(
   const grossOf = (ids: string[]) => ids.map((id) => members.find((m) => m.id === id)?.gross || []);
   const closed = closedMask(holes, grossOf(aIds), grossOf(bIds));
   let lead = 0;
-  return holes.map((h, i) => {
+  return mapInPlayOrder(holes, (h, i) => {   // 212.149: play order
     let a: number | null, b: number | null;
     if (useAgg) {
       // Both partners' nets must be in before the hole is decided.
@@ -914,7 +982,7 @@ export function fourballStatus(
 ): { thru: number; lead: number; result: string } {
   const prog = fourballProgress(holes, members, aIds, bIds, allowancePct, mode);
   // One close-out rule, shared with singles, Trifecta, the Cup tally and the public share page.
-  const c = matchCloseoutStatus(prog, holes.length);
+  const c = matchCloseoutStatus(prog, holes.length, playOrder(holes));
   const { thru, lead } = c;
   let result = c.result;
   if (thru === 0) result = "Not started";
@@ -1020,7 +1088,7 @@ export function computeTrifecta(
   const buildContest = (kind: "single" | "team", aIdsC: string[], bIdsC: string[], pairs: { aNet: number | null; bNet: number | null }[]): TrifectaContest => {
     let aRun = 0, bRun = 0;
     const closed = closedMask(holes, grossOf(aIdsC), grossOf(bIdsC));
-    const perHole: ContestHole[] = holes.map((h, i) => {
+    const perHole: ContestHole[] = mapInPlayOrder(holes, (h, i) => {   // 212.149: running points in play order
       const { aNet, bNet } = pairs[i];
       const r = holeOutcome(aNet, bNet, closed[i]);   // 212.143
       if (r != null) { if (r > 0) aRun += 1; else if (r < 0) bRun += 1; else { aRun += 0.5; bRun += 0.5; } }
@@ -1029,13 +1097,14 @@ export function computeTrifecta(
     // The contest is worth ONE point, decided by the match over the round (½ each if halved).
     // No points until the match is settled; the margin freezes at the mathematical close-out.
     let runningLead = 0;
-    const progress = perHole.map((d) => {
+    const progress = mapInPlayOrder(holes, (_h, i) => {
+      const d = perHole[i];
       if (d.r == null) return null;
       if (d.r > 0) runningLead++;
       else if (d.r < 0) runningLead--;
       return runningLead;
     });
-    const { lead, thru, decided: settled, result } = matchCloseoutStatus(progress, holes.length);
+    const { lead, thru, decided: settled, result } = matchCloseoutStatus(progress, holes.length, playOrder(holes));
     let aPts = 0, bPts = 0;
     if (settled) { if (lead > 0) aPts = 1; else if (lead < 0) bPts = 1; else { aPts = 0.5; bPts = 0.5; } }
     return { kind, aIds: aIdsC, bIds: bIdsC, aPts, bPts, thru, lead, settled, result, perHole };
@@ -1080,7 +1149,7 @@ export function fourballHoleDetail(
   const grossOf = (ids: string[]) => ids.map((id) => members.find((m) => m.id === id)?.gross || []);
   const closed = closedMask(holes, grossOf(aIds), grossOf(bIds));
   let aRun = 0, bRun = 0;
-  return holes.map((h, i) => {
+  return mapInPlayOrder(holes, (h, i) => {   // 212.149: play order
     const aN = aIds.map((id) => nets[id]?.[i]).filter((n): n is number => n != null);
     const bN = bIds.map((id) => nets[id]?.[i]).filter((n): n is number => n != null);
     const aNet = aN.length ? Math.min(...aN) : null, bNet = bN.length ? Math.min(...bN) : null;
@@ -1124,13 +1193,13 @@ export function computeSkins(
 ): SkinResult {
   const skinsByPlayer: Record<string, number> = {};
   players.forEach((p) => (skinsByPlayer[p.id] = 0));
-  const out: SkinHole[] = [];
+  const out: SkinHole[] = new Array(holes.length);
   let carry = 0;
   const split = mode === "split";
   // The allocator wants { hole_number, stroke_index }; these carry { n, si }. Mapped ONCE, not per
   // hole per player — this loop runs for every player on every hole.
   const betHoles = holes.map((h, i) => ({ hole_number: h.n ?? i + 1, stroke_index: h.si ?? null }));
-  holes.forEach((h, i) => {
+  playOrder(holes).forEach((i) => { const h = holes[i];   // 212.149: carry-overs follow play order
     const netById: Record<string, number | null> = {};
     let allPlayed = true;
     for (const p of players) {
@@ -1140,7 +1209,7 @@ export function computeSkins(
     }
     if (!allPlayed || players.length < 2) {
       // In split mode every hole is worth exactly 1 (no pot); carryover builds the pot.
-      out.push({ hole: h.n, winnerId: null, carriedIn: split ? 0 : carry, value: split ? 1 : carry + 1, decided: false, netById });
+      out[i] = ({ hole: h.n, winnerId: null, carriedIn: split ? 0 : carry, value: split ? 1 : carry + 1, decided: false, netById });
       return; // not yet resolvable
     }
     const nets = players.map((p) => netById[p.id] as number);
@@ -1150,21 +1219,21 @@ export function computeSkins(
       // Each hole is its own 1-skin prize; a tie splits it evenly. Nothing carries.
       if (winners.length === 1) {
         skinsByPlayer[winners[0].id] += 1;
-        out.push({ hole: h.n, winnerId: winners[0].id, carriedIn: 0, value: 1, decided: true, netById });
+        out[i] = ({ hole: h.n, winnerId: winners[0].id, carriedIn: 0, value: 1, decided: true, netById });
       } else {
         const share = 1 / winners.length;
         winners.forEach((w) => (skinsByPlayer[w.id] += share));
-        out.push({ hole: h.n, winnerId: null, carriedIn: 0, value: 1, decided: true, netById, splitIds: winners.map((w) => w.id) });
+        out[i] = ({ hole: h.n, winnerId: null, carriedIn: 0, value: 1, decided: true, netById, splitIds: winners.map((w) => w.id) });
       }
       return;
     }
     const value = carry + 1;
     if (winners.length === 1) {
       skinsByPlayer[winners[0].id] += value;
-      out.push({ hole: h.n, winnerId: winners[0].id, carriedIn: carry, value, decided: true, netById });
+      out[i] = ({ hole: h.n, winnerId: winners[0].id, carriedIn: carry, value, decided: true, netById });
       carry = 0;
     } else {
-      out.push({ hole: h.n, winnerId: null, carriedIn: carry, value, decided: true, netById });
+      out[i] = ({ hole: h.n, winnerId: null, carriedIn: carry, value, decided: true, netById });
       carry = value;
     }
   });
@@ -1185,10 +1254,10 @@ export function computeHeadToHeadSkins(
 ): SkinMatchResult {
   const allow = matchAllowance(a.ch, b.ch, allowancePct);
   const skinsBySide: Record<string, number> = { [a.id]: 0, [b.id]: 0 };
-  const out: SkinHole[] = [];
+  const out: SkinHole[] = new Array(holes.length);
   let carry = 0;
   const closed = closedMask(holes, [a.gross], [b.gross]);
-  holes.forEach((h, i) => {
+  playOrder(holes).forEach((i) => { const h = holes[i];   // 212.149: carry-overs follow play order
     const ga = a.gross[i], gb = b.gross[i];
     const ah = asAllocHoles(holes);
     const netA = ga != null && ga > 0 ? ga - matchStrokesFor(allow.a, h.si, ah) : null;
@@ -1197,25 +1266,25 @@ export function computeHeadToHeadSkins(
     const value = tie === "carryover" ? carry + 1 : 1;
     const r = holeOutcome(netA, netB, closed[i]);   // 212.143: once ended, a missing score loses the skin
     if (r == null) {
-      out.push({ hole: h.n, winnerId: null, carriedIn: carry, value, decided: false, netById });
+      out[i] = ({ hole: h.n, winnerId: null, carriedIn: carry, value, decided: false, netById });
       return;
     }
     if (r > 0) {
       skinsBySide[a.id] += value;
-      out.push({ hole: h.n, winnerId: a.id, carriedIn: carry, value, decided: true, netById });
+      out[i] = ({ hole: h.n, winnerId: a.id, carriedIn: carry, value, decided: true, netById });
       carry = 0;
     } else if (r < 0) {
       skinsBySide[b.id] += value;
-      out.push({ hole: h.n, winnerId: b.id, carriedIn: carry, value, decided: true, netById });
+      out[i] = ({ hole: h.n, winnerId: b.id, carriedIn: carry, value, decided: true, netById });
       carry = 0;
     } else if (tie === "halved") {
       // Tie is split half a skin to each side; nothing carries.
       skinsBySide[a.id] += value / 2;
       skinsBySide[b.id] += value / 2;
-      out.push({ hole: h.n, winnerId: null, carriedIn: carry, value, decided: true, netById });
+      out[i] = ({ hole: h.n, winnerId: null, carriedIn: carry, value, decided: true, netById });
       carry = 0;
     } else {
-      out.push({ hole: h.n, winnerId: null, carriedIn: carry, value, decided: true, netById });
+      out[i] = ({ hole: h.n, winnerId: null, carriedIn: carry, value, decided: true, netById });
       carry = value;
     }
   });
@@ -1240,7 +1309,7 @@ export function computeTeamBestBallSkins(
   ];
   const skinsBySide: Record<string, number> = { a: 0, b: 0 };
   const nets = fourballNets(holes, members, allowancePct);
-  const out: SkinHole[] = [];
+  const out: SkinHole[] = new Array(holes.length);
   let carry = 0;
   // The side's hole score: best ball = lowest net of the side; aggregate = the
   // sum of every member's net (so the side must have ALL its nets to count).
@@ -1252,7 +1321,7 @@ export function computeTeamBestBallSkins(
   };
   const grossOfT = (ids: string[]) => ids.map((id) => members.find((m) => m.id === id)?.gross || []);
   const closedT = closedMask(holes, grossOfT(aIds), grossOfT(bIds));
-  holes.forEach((h, i) => {
+  playOrder(holes).forEach((i) => { const h = holes[i];   // 212.149: carry-overs follow play order
     const netById: Record<string, number | null> = {};
     members.forEach((m) => (netById[m.id] = nets[m.id]?.[i] ?? null));
     // Carry mode builds the pot; halved mode never carries (each hole = 1 skin).
@@ -1260,25 +1329,25 @@ export function computeTeamBestBallSkins(
     const aNet = sideNet(aIds, i), bNet = sideNet(bIds, i);
     const r = !aIds.length || !bIds.length ? null : holeOutcome(aNet, bNet, closedT[i]);   // 212.143
     if (r == null) {
-      out.push({ hole: h.n, winnerId: null, carriedIn: carry, value, decided: false, netById });
+      out[i] = ({ hole: h.n, winnerId: null, carriedIn: carry, value, decided: false, netById });
       return;
     }
     if (r > 0) {
       skinsBySide.a += value;
-      out.push({ hole: h.n, winnerId: "a", carriedIn: carry, value, decided: true, netById });
+      out[i] = ({ hole: h.n, winnerId: "a", carriedIn: carry, value, decided: true, netById });
       carry = 0;
     } else if (r < 0) {
       skinsBySide.b += value;
-      out.push({ hole: h.n, winnerId: "b", carriedIn: carry, value, decided: true, netById });
+      out[i] = ({ hole: h.n, winnerId: "b", carriedIn: carry, value, decided: true, netById });
       carry = 0;
     } else if (tie === "halved") {
       // Tie is split half a skin to each side; nothing carries.
       skinsBySide.a += value / 2;
       skinsBySide.b += value / 2;
-      out.push({ hole: h.n, winnerId: null, carriedIn: carry, value, decided: true, netById });
+      out[i] = ({ hole: h.n, winnerId: null, carriedIn: carry, value, decided: true, netById });
       carry = 0;
     } else {
-      out.push({ hole: h.n, winnerId: null, carriedIn: carry, value, decided: true, netById });
+      out[i] = ({ hole: h.n, winnerId: null, carriedIn: carry, value, decided: true, netById });
       carry = value;
     }
   });
@@ -1625,7 +1694,7 @@ export function altShotHoleDetail(
   );
   let aRun = 0, bRun = 0;
   const closed = closedMask(holes, [a.gross], [b.gross]);
-  return holes.map((h, i) => {
+  return mapInPlayOrder(holes, (h, i) => {   // 212.149: running points in play order
     const n = h.n ?? i + 1;
     const got = alloc[n] ?? 0;
     const aRecv = receiving === "a" ? got : 0;
@@ -1647,7 +1716,9 @@ export function altShotProgress(
   b: AltShotSideInput,
 ): (number | null)[] {
   let lead = 0;
-  return altShotHoleDetail(holes, a, b).map((d) => {
+  const detail = altShotHoleDetail(holes, a, b);
+  return mapInPlayOrder(holes, (_h, i) => {   // 212.149: play order
+    const d = detail[i];
     if (d.r == null) return null;
     lead += d.r;
     return lead;
@@ -1664,7 +1735,7 @@ export function altShotStatus(
   // page. 184.1 unified matchStatus and fourballStatus and MISSED this one, so an Alternate Shot card
   // kept counting past the decision: staging 248110 read "4 UP" in the app on a match won 3 & 2,
   // while the share page (which goes through matchCloseoutStatus) read it correctly.
-  const c = matchCloseoutStatus(altShotProgress(holes, a, b), holes.length);
+  const c = matchCloseoutStatus(altShotProgress(holes, a, b), holes.length, playOrder(holes));
   const { thru, lead } = c;
   let result = c.result;
   if (thru === 0) result = "Not started";

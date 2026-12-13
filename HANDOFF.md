@@ -1,3 +1,7 @@
+## 212.149 — play order (0247)
+
+- **Start hole, two implementations held together:** public.compute_start_hole (0247) and lib/start-hole.ts computeStartHole; ci/test-start-hole-parity.cjs runs ci/assert-start-hole.sql's matrix through the TypeScript. Order-dependent loops walk holes by `pos` (lib/golf withPlayStart / playOrder / mapInPlayOrder) — a new match engine or caller must pass its players to resultHoles (or matchHoles) and the order to matchCloseoutStatus. scripts/replay-play-order.cjs replays a production export through both orders.
+
 ## 212.148 — sand/penalties from the card (0246)
 
 - **Hole-stats rule, two implementations held together:** normalize_hole_stats (SQL trigger, 0246) and lib/golf holeStatsRecorded/holePenalties; ci/test-hole-stats-parity.cjs runs ci/assert-penalty-tracking.sql's matrix through the TypeScript. The 212.108 confirmation (penalties_tracked) is gone; penalty stats live in lib/round-penalties.ts (per-18 rate, par-3 rule, penaltyLabel for every single-round surface). The 212.108 entry below is history.

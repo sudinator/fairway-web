@@ -1,5 +1,5 @@
 {
-  "total": 448024,
+  "total": 448042,
   "suites": {
     "(unnamed suites)": 522,
     "add player blocked": 4,
@@ -94,6 +94,7 @@
     "one-step walkthrough": 156,
     "personal bests": 16,
     "phone diagnostic export": 26,
+    "play order": 18,
     "player-scoring": 71,
     "recap additions": 50,
     "recap stat contract": 59,

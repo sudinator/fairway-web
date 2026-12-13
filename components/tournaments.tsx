@@ -70,7 +70,7 @@ import {
   type BetPlayer,
   type BetSplit,
   markerOwnsMyRow,
-  mergeBackupRow, resultHoles } from "@/lib/golf";
+  mergeBackupRow, resultHoles, roundFinished } from "@/lib/golf";
 import { pkey, chBasis, shapeOf, dotStrokes, fullStrokes, strokeSets, hasCourseHandicap } from "@/lib/game-shape";
 import { decideSetupChange, type SetupAction, type SetupDecision } from "@/lib/game-setup-policy";
 import { applyTeamGroupSlotMove, balancedTeamGroups, balancedTeamMatchups, randomTeeGroups, allowsOneShortGroup, teamSizesFitGroups, fieldFitsTeamGroups, type GPlayer } from "@/lib/grouping";
@@ -2811,7 +2811,7 @@ function GameRoom({
     const clockPatch: { clock_start?: string; clock_end?: string } = {};
     const nowIso = new Date().toISOString();
     if (me.clock_start == null) clockPatch.clock_start = nowIso;
-    if (scores[n - 1] != null && me.clock_end == null) clockPatch.clock_end = nowIso;
+    if (roundFinished(scores, game?.holes_meta || [], me.start_hole) && me.clock_end == null) clockPatch.clock_end = nowIso;   // 212.149: the group's last hole as played, not hole 18
     const updated = { ...me, scores, putts, fairways, penalties, sand, ...clockPatch };
     setMe(updated);
     setPlayers((ps) => ps.map((p) => (p.id === me.id ? updated : p)));
@@ -2852,7 +2852,7 @@ function GameRoom({
     const clockPatch: { clock_start?: string; clock_end?: string } = {};
     const nowIso = new Date().toISOString();
     if (target.clock_start == null) clockPatch.clock_start = nowIso;
-    if (scores[n - 1] != null && target.clock_end == null) clockPatch.clock_end = nowIso;
+    if (roundFinished(scores, game?.holes_meta || [], target.start_hole) && target.clock_end == null) clockPatch.clock_end = nowIso;   // 212.149: the group's last hole as played, not hole 18
     const updated = { ...target, scores, putts, fairways, penalties, sand, ...clockPatch };
     setPlayers((ps) => ps.map((p) => (p.id === playerId ? updated : p)));
     if (target.id === me?.id) setMe(updated);
@@ -4941,7 +4941,7 @@ function GameRoom({
                 const oppP = players.find((p) => pkey(p) === oppId);
                 if (!oppP) return undefined;
                 // Compute from MY perspective: me = A.
-                const prog = matchProgress(resultHoles(game),
+                const prog = matchProgress(resultHoles(game, [me, oppP]),   // 212.149: our start hole sets play order
                   me.scores || [],
                   oppP.scores || [],
                   chBasis(me, game.course_par, game.holes_meta?.length),
@@ -4962,7 +4962,7 @@ function GameRoom({
                   const p = players.find((pp) => pkey(pp) === uid);
                   return { id: uid, gross: p?.scores || [], ch: p ? chBasis(p, game.course_par, game.holes_meta?.length) : null, noShow: !!p?.no_show };
                 });
-                const prog = fourballProgress(resultHoles(game), members, myIds, oppIds, game.allowance_pct ?? 100, game.team_score_mode === "aggregate" ? "aggregate" : "best_ball");
+                const prog = fourballProgress(resultHoles(game, [...f.a, ...f.b].map((uid: string) => players.find((pp) => pkey(pp) === uid))), members, myIds, oppIds, game.allowance_pct ?? 100, game.team_score_mode === "aggregate" ? "aggregate" : "best_ball");
                 return prog.map((lead) => matchLeadLabel(lead));
               }
               if (game.game_type === "trifecta" && Array.isArray(game.foursomes)) {
@@ -4979,7 +4979,7 @@ function GameRoom({
                 // Same engine call as Results (scoring-views) and the Cup tally (competition.ts). Until 183.0 a
                 // second per-hole path existed and the card fell into it, disagreeing with Results from the 14th
                 // on (Architects, Jul 5 2026 — lib/trifecta-card-scoring.test.ts). One rule now.
-                const res = computeTrifecta(resultHoles(game), members, f.a, f.b, game.allowance_pct ?? 100, game.team_score_mode === "aggregate" ? "aggregate" : "best_ball", !!(f as any).swap);
+                const res = computeTrifecta(resultHoles(game, [...f.a, ...f.b].map((uid: string) => players.find((pp) => pkey(pp) === uid))), members, f.a, f.b, game.allowance_pct ?? 100, game.team_score_mode === "aggregate" ? "aggregate" : "best_ball", !!(f as any).swap);
                 const mine = res.contests.find((c) => c.kind === "single" && (c.aIds[0] === myKey || c.bIds[0] === myKey));
                 if (!mine) return undefined;
                 const iAmA = mine.aIds[0] === myKey;

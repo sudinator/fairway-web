@@ -27,6 +27,9 @@ import {
   matchCloseoutStatus,
   type FourballMember,
   type MatchHoleMeta,
+  withPlayStart,
+  sharedStartHole,
+  playOrder,
 } from "./golf";
 
 export type LiveScoringMeta = { n: number; par: number; si: number | null };
@@ -37,6 +40,8 @@ export type LiveScoringPlayer = {
   team: string | null;
   no_show: boolean;
   scores: (number | null)[];
+  /** 212.149: the group's start hole (game_players.start_hole on the feed) */
+  start_hole?: number | null;
 };
 export type LiveScoringGame = {
   game_type: string;
@@ -99,7 +104,7 @@ export function liveLowdownGame(game: LiveScoringGame, foursomes: { id: string; 
   } as never as import("./lowdown").LowdownGame;
 }
 export function liveLowdownPlayers(byId: Record<string, LiveScoringPlayer>, holes: number) {
-  return Object.values(byId).map((p) => ({ id: p.id, user_id: p.id, display_name: (p as { display_name?: string }).display_name ?? "", course_handicap: liveCh(p.ch ?? null, holes, p.course_handicap_source), course_handicap_source: "manual" as const, scores: p.scores || [], team: p.team, no_show: p.no_show }));
+  return Object.values(byId).map((p) => ({ id: p.id, user_id: p.id, display_name: (p as { display_name?: string }).display_name ?? "", course_handicap: liveCh(p.ch ?? null, holes, p.course_handicap_source), course_handicap_source: "manual" as const, scores: p.scores || [], team: p.team, no_show: p.no_show, start_hole: p.start_hole ?? null }));
 }
 
 const asMeta = (meta: LiveScoringMeta[], closed = false): MatchHoleMeta[] =>
@@ -131,8 +136,10 @@ export function liveLegs(
   const mem = (ids: (string | null)[]): FourballMember[] =>
     ids.filter(Boolean).map((id) => memberOf(byId[id as string], id as string, holes));
 
+  // 212.149: a leg's holes in its players' play order (their shared start hole)
+  const legHoles = (ids: (string | null)[]) => withPlayStart(m, sharedStartHole(ids.filter(Boolean).map((id) => byId[id as string])));
   const fromProgress = (progress: (number | null)[], aIds: string[], bIds: string[], kind: LiveLeg["kind"]): LiveLeg => {
-    const c = matchCloseoutStatus(progress, holes);
+    const c = matchCloseoutStatus(progress, holes, playOrder(legHoles([...aIds, ...bIds])));
     return { kind, aIds, bIds, thru: c.thru, lead: c.lead, settled: c.decided, result: c.result };
   };
 
@@ -141,7 +148,7 @@ export function liveLegs(
       .filter((pr) => pr.a && pr.b)
       .map((pr) => {
         const a = byId[pr.a as string], b = byId[pr.b as string];
-        const progress = matchProgress(m, a?.scores || [], b?.scores || [], liveCh(a?.ch ?? null, holes, a?.course_handicap_source), liveCh(b?.ch ?? null, holes, b?.course_handicap_source), allowance);
+        const progress = matchProgress(legHoles([pr.a, pr.b]), a?.scores || [], b?.scores || [], liveCh(a?.ch ?? null, holes, a?.course_handicap_source), liveCh(b?.ch ?? null, holes, b?.course_handicap_source), allowance);
         return fromProgress(progress, [pr.a as string], [pr.b as string], "single");
       });
   }
@@ -150,7 +157,7 @@ export function liveLegs(
   // the app's engine, on the live feed's players (course handicap as the feed carries it; nine-hole halving already done).
   if (game.game_type === "colosseum") {
     const shapeGame = { game_type: "colosseum", status: game.status ?? null, course_par: game.course_par ?? null, allowance_pct: game.allowance_pct, holes_meta: meta, pairings: [], teams: (game as { teams?: unknown }).teams ?? null, foursomes: null } as never;
-    const field = Object.values(byId).map((p) => ({ id: p.id, user_id: p.id, display_name: "", course_handicap: liveCh(p.ch ?? null, holes, p.course_handicap_source), course_handicap_source: "manual" as const, scores: p.scores || [], team: p.team, no_show: p.no_show }));
+    const field = Object.values(byId).map((p) => ({ id: p.id, user_id: p.id, display_name: "", course_handicap: liveCh(p.ch ?? null, holes, p.course_handicap_source), course_handicap_source: "manual" as const, scores: p.scores || [], team: p.team, no_show: p.no_show, start_hole: p.start_hole ?? null }));
     return colosseumMatches(shapeGame, field as never).map((m) => ({ kind: "single" as const, aIds: [m.a], bIds: [m.b], thru: m.status.thru, lead: m.status.lead, settled: m.status.decided, result: m.status.result }));
   }
 
@@ -172,7 +179,7 @@ export function liveLegs(
       .filter((f) => f.a.filter(Boolean).length && f.b.filter(Boolean).length)
       .map((f) => {
         const aIds = f.a.filter(Boolean) as string[], bIds = f.b.filter(Boolean) as string[];
-        const progress = fourballProgress(m, mem([...aIds, ...bIds]), aIds, bIds, allowance, mode);
+        const progress = fourballProgress(legHoles([...aIds, ...bIds]), mem([...aIds, ...bIds]), aIds, bIds, allowance, mode);
         return fromProgress(progress, aIds, bIds, "fourball");
       });
   }
@@ -195,7 +202,7 @@ export function liveLegs(
         const bLegacy = readAltShotSideScores(byId[bIds[0]].scores, byId[bIds[1]].scores, holes);
         const aGross = canonicalAltShotGross(altShotScores as never, f.id, "a", holes, aLegacy.gross);
         const bGross = canonicalAltShotGross(altShotScores as never, f.id, "b", holes, bLegacy.gross);
-        const progress = altShotProgress(m, { ids: aIds, chs: [sides.aCh, 0], gross: aGross } as never, { ids: bIds, chs: [sides.bCh, 0], gross: bGross } as never);
+        const progress = altShotProgress(legHoles([...aIds, ...bIds]), { ids: aIds, chs: [sides.aCh, 0], gross: aGross } as never, { ids: bIds, chs: [sides.bCh, 0], gross: bGross } as never);
         return fromProgress(progress, aIds, bIds, "team");
       })
       .filter((x): x is LiveLeg => x != null);
@@ -223,7 +230,7 @@ export function liveLegs(
     for (const f of foursomes) {
       const aIds = f.a.filter(Boolean) as string[], bIds = f.b.filter(Boolean) as string[];
       if (!aIds.length || !bIds.length) continue;
-      const tri = computeTrifecta(m, mem([...aIds, ...bIds]), aIds, bIds, allowance, mode, !!f.swap);
+      const tri = computeTrifecta(legHoles([...aIds, ...bIds]), mem([...aIds, ...bIds]), aIds, bIds, allowance, mode, !!f.swap);
       for (const c of tri.contests) {
         out.push({ kind: c.kind, aIds: c.aIds, bIds: c.bIds, thru: c.thru, lead: c.lead, settled: c.settled, result: c.result });
       }

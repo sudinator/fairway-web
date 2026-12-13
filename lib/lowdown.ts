@@ -23,7 +23,7 @@
  * games store each team as a group with its players in `a`; a Ryder Cup session stores each match as a group with
  * side A's team in `a` and side B's in `b`.
  */
-import { matchCloseoutStatus, holeOutcome, playedThrough, closedMask, type MatchCloseoutStatus, type MatchHoleMeta, resultHoles } from "./golf";
+import { matchCloseoutStatus, holeOutcome, playedThrough, closedMask, type MatchCloseoutStatus, type MatchHoleMeta, resultHoles, sharedStartHole, withPlayStart, mapInPlayOrder, playOrder } from "./golf";
 import { fullStrokes, pkey, type DotGame, type ShapePlayer } from "./game-shape";
 import { scrambleTeamsOf, cupSideNames, type ScrambleGroup } from "./scramble-teams";
 import { rankRoundRobin } from "./round-robin";
@@ -141,7 +141,9 @@ export type LowdownHole = {
   /** the counted nets added (null until complete) and their par (N × par) */
   net: number | null; gross: number | null; par: number;
 };
-export type LowdownTeamCard = LowdownTeam & { holes: LowdownHole[]; thru: number; net: number; gross: number; par: number; toPar: number; counting: number };
+export type LowdownTeamCard = LowdownTeam & { holes: LowdownHole[]; thru: number; net: number; gross: number; par: number; toPar: number; counting: number;
+  /** 212.149: the team's shared start hole (game_players.start_hole), null when unknown or mixed */
+  start?: number | null };
 
 /** Every team's card, hole by hole — the ONE place a Lowdown hole is decided. */
 export function lowdownCards(game: LowdownGame, players: LowdownPlayer[]): LowdownTeamCard[] {
@@ -157,7 +159,9 @@ export function lowdownCards(game: LowdownGame, players: LowdownPlayer[]): Lowdo
     const field = fieldOf(t.members, players);
     // 212.143: the holes this team has played THROUGH, in play order (a shotgun start on 10 runs 10..18, 1..9) — a blank
     // before the furthest one is a missed score; the furthest may still be coming in (unless the game has ended)
-    const pt = playedThrough(field.map((k) => (byKey.get(k)?.scores || []) as (number | null)[]), holes.length, holes.some((h) => (h as { closed?: boolean }).closed));
+    const start = sharedStartHole(field.map((k) => byKey.get(k)));   // 212.149
+    const startIdx = start == null ? -1 : holes.findIndex((h) => (h as { n: number }).n === start);
+    const pt = playedThrough(field.map((k) => (byKey.get(k)?.scores || []) as (number | null)[]), holes.length, holes.some((h) => (h as { closed?: boolean }).closed), startIdx >= 0 ? startIdx : null);
     const closed = (h: object) => !!(h as { closed?: boolean }).closed;
     const cards: LowdownHole[] = holes.map((h, i) => {
       const sitting = rotate ? sittersFor(field, pool, i) : [];
@@ -189,7 +193,7 @@ export function lowdownCards(game: LowdownGame, players: LowdownPlayer[]): Lowdo
     });
     const done = cards.filter((c) => c.complete);
     const net = done.reduce((s, c) => s + c.net!, 0), gross = done.reduce((s, c) => s + c.gross!, 0), par = done.reduce((s, c) => s + c.par, 0);
-    return { ...t, holes: cards, thru: done.length, net, gross, par, toPar: net - par, counting: n };
+    return { ...t, holes: cards, thru: done.length, net, gross, par, toPar: net - par, counting: n, start };
   });
 }
 
@@ -217,8 +221,11 @@ function matchOf(a: LowdownTeamCard, b: LowdownTeamCard, holeCount: number, name
   let lead = 0;
   // the end-of-game rule only on holes the match has played through (a team row: any member's net on a hole)
   const row = (c: LowdownTeamCard) => c.holes.map((h) => (Object.values(h.nets).some((v) => v != null) ? 1 : null));
-  const closed = closedMask(holesMeta as { closed?: boolean }[], [row(a)], [row(b)]);
-  const progress = a.holes.map((x, i) => {
+  // 212.149: two teams that started on the same hole play the match in that order
+  const hm = withPlayStart(holesMeta as { n: number; closed?: boolean }[], a.start != null && a.start === b.start ? a.start : null);
+  const closed = closedMask(hm, [row(a)], [row(b)]);
+  const progress = mapInPlayOrder(hm.length ? hm : a.holes.map(() => ({})), (_h, i) => {
+    const x = a.holes[i];
     const y = b.holes[i];
     // net TO PAR of the scores counted: equal to the raw totals when both teams count the same number, and fair when
     // they don't (a player Out mid-round, or "count everyone" with uneven teams) — 212.141 cold review.
@@ -229,7 +236,7 @@ function matchOf(a: LowdownTeamCard, b: LowdownTeamCard, holeCount: number, name
     lead += r;
     return lead;
   });
-  return { a: a.key, b: b.key, aName: a.name, bName: b.name, name, progress, status: matchCloseoutStatus(progress, holeCount) };
+  return { a: a.key, b: b.key, aName: a.name, bName: b.name, name, progress, status: matchCloseoutStatus(progress, holeCount, hm.length ? playOrder(hm) : undefined) };
 }
 /** Every match: a Ryder Cup session's one per group; otherwise every pair of teams (two teams = one match). */
 export function lowdownMatches(game: LowdownGame, cards: LowdownTeamCard[]): LowdownMatch[] {

@@ -6,6 +6,7 @@
  * the head-to-head card: their card beside yours, hole by hole. Today a Colosseum's; the net/gross columns are any
  * own-ball format's, the "v you" column appears only where there is a match to show.
  */
+import { matchHoles } from "@/lib/game-results";   // 212.149
 import React, { useState } from "react";
 import { C, resultHoles } from "@/lib/golf";
 import { Eyebrow, btn } from "@/components/ui";
@@ -53,7 +54,7 @@ export function IndividualLeaderboard({ game, players, user, embedded = false }:
 
   if (open && myKey && colosseum) {
     const sides = colosseumSides(game, players, myKey, open);
-    if (sides) return <HeadToHeadCard holes={resultHoles(game)} a={sides.a} b={sides.b} basis="course" stakes={colosseumStakes(game, players, myKey, open, true)} onBack={() => setOpen(null)} backLabel="‹ Leaderboard" />;
+    if (sides) return <HeadToHeadCard holes={matchHoles(game, players, [myKey, open])} a={sides.a} b={sides.b} basis="course" stakes={colosseumStakes(game, players, myKey, open, true)} onBack={() => setOpen(null)} backLabel="‹ Leaderboard" />;
   }
   if (rows.length < 2) return null;
   return (
