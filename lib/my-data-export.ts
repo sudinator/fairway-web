@@ -5,7 +5,8 @@
  * open correctly, dates as YYYY-MM-DD, figures unformatted. Only the member's own data: nothing about other members
  * beyond opponents' and partners' names in match results, nothing from Money.
  */
-import { type Round, type Hole, strokesOf, parOf, puttsOf, pensOf, ptsOf, roundDifferential, adjustedGross, played, dedupeHoles, strokesReceived, isGIR } from "@/lib/golf";
+import { type Round, type Hole, strokesOf, parOf, puttsOf, pensOf, ptsOf, roundDifferential, adjustedGross, played, dedupeHoles, strokesReceived, isGIR, holePenalties, roundHoleCount } from "@/lib/golf";
+import { completePenaltyRound } from "@/lib/round-penalties";
 import { chBasis, courseHandicapOf } from "@/lib/game-shape";
 import type { TeamRound } from "@/lib/team-rounds";
 import { gameResultFor } from "@/lib/game-list-summary";
@@ -44,7 +45,7 @@ export function roundsCsv(rounds: Round[], gamesById: Map<string, Game>): Export
     const gir = hs.filter((h) => h.putts != null && isGIR(h)).length;
     const fw = hs.filter((h) => h.fairway === "hit").length;
     const game = r.game_id ? gamesById.get(r.game_id) : undefined;
-    return [r.id, day(r.played_at), r.course, r.tee_name, r.rating, r.slope, r.course_par, hs.length, gross, gross - par, ch, ch == null ? "" : gross - ch, hs.length ? ptsOf(r) : "", roundDifferential(r), adjustedGross(r), hs.length ? puttsOf(r) : "", hs.length ? pensOf(r) : "", hs.some((h) => h.putts != null) ? gir : "", hs.some((h) => h.fairway) ? fw : "", game ? "club game" : "personal round", game?.code ?? "", r.group_name ?? ""];
+    return [r.id, day(r.played_at), r.course, r.tee_name, r.rating, r.slope, r.course_par, hs.length, gross, gross - par, ch, ch == null ? "" : gross - ch, hs.length ? ptsOf(r) : "", roundDifferential(r), adjustedGross(r), hs.length ? puttsOf(r) : "", completePenaltyRound(r, roundHoleCount(r) === 9 ? 9 : 18) ? pensOf(r) : "", hs.some((h) => h.putts != null) ? gir : "", hs.some((h) => h.fairway) ? fw : "", game ? "club game" : "personal round", game?.code ?? "", r.group_name ?? ""];
   });
   return { filename: "rounds.csv", content: toCsv(header, rows) };
 }
@@ -56,7 +57,7 @@ export function holesCsv(rounds: Round[]): ExportFile {
     const r = withRecv(raw);
     for (const h of r.holes as Hole[]) {
       if (h.strokes == null || h.strokes <= 0) continue;
-      rows.push([r.id, day(r.played_at), r.course, h.hole_number, h.par, h.stroke_index, h.yardage ?? "", h.strokes, h.strokes - h.par, h.recv ?? 0, h.strokes - (h.recv ?? 0) - h.par, h.putts, h.fairway ?? "", h.penalties ?? 0, h.sand ? "yes" : ""]);
+      rows.push([r.id, day(r.played_at), r.course, h.hole_number, h.par, h.stroke_index, h.yardage ?? "", h.strokes, h.strokes - h.par, h.recv ?? 0, h.strokes - (h.recv ?? 0) - h.par, h.putts, h.fairway ?? "", holePenalties(h) ?? "", h.sand ? "yes" : ""]);
     }
   }
   return { filename: "holes.csv", content: toCsv(header, rows) };

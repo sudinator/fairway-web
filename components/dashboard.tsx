@@ -1,6 +1,6 @@
 "use client";
 import { noSplit } from "@/lib/no-split";
-import { completePenaltyRound } from "@/lib/round-penalties";
+import { penaltyHoles, penaltyRate } from "@/lib/round-penalties";
 import { AnalyticsFilterSheet } from "@/components/analytics-filters";
 
 import { analyticsScope, analyticsNameKey, analyticsCoverage, completeScoringRound, completePuttingRound, establishedIndexChange } from "@/lib/analytics-quality";
@@ -16,7 +16,7 @@ import { ChartAxisTick } from "@/components/charts/axis-tick";
 import { chartXAxis } from "@/lib/chart-axis";
 import {
   C, Round, Hole, courseHandicap, strokesReceived, allocateStrokes, stablefordPts, validateStrokeIndexes,
-  roundHoleCount, played, strokesOf, diffOf, puttsOf, pensOf, ptsOf, toParStr, fmtDate, hasHoleDetail,
+  roundHoleCount, played, strokesOf, diffOf, puttsOf, ptsOf, toParStr, fmtDate, hasHoleDetail,
   girStats, firStats, scrambleStats, sandSaveStats, pct, fracPct, holeBuckets, avgByPar, roundDifferential, runningHandicap, handicapRounds, estimatedStablefordPts, hasEstimatedStableford, stablefordDisplay, stablefordEstimable,
 } from "@/lib/golf";
 import { btn, inputStyle, Eyebrow, StatCard, NumPicker, ScoreEntryCard, ScoreViewCard, Wordmark, Segmented } from "@/components/ui";
@@ -149,8 +149,8 @@ export function Dashboard({ rounds, name, onOpen, currentIndex, saveIndex, userE
     ? completePuttRounds.reduce((s, r) => s + puttsOf(r), 0) / completePuttRounds.length
     : null;
   const gir = girStats(done), fir = firStats(done), scramble = scrambleStats(done), sand = sandSaveStats(done);
-  const penaltyRounds = rawRounds.filter(r=>completePenaltyRound(r,rawLength));
-  const pens = penaltyRounds.reduce((s, r) => s + pensOf(r), 0);
+  // 212.148: penalties per hole across every hole with stats (par-3 rule in lib/round-penalties), shown per 18 holes.
+  const pen = penaltyRate(done);
   const fulls = rawRounds;
   const estimablePts = fulls.filter(stablefordEstimable);
   const avgPts = estimablePts.length ? estimablePts.reduce((s, r) => s + estimatedStablefordPts(r), 0) / estimablePts.length : null;
@@ -193,8 +193,8 @@ export function Dashboard({ rounds, name, onOpen, currentIndex, saveIndex, userE
     sandSavePct: sand.total ? Math.round((100 * sand.hit) / sand.total) : null,
     avgByPar: byPar,
     scoringMix: buckets, // eagles/birdies/pars/bogeys/doubles totals
-    penaltiesTotal: penaltyRounds.length ? pens : null,
-    penaltyRounds: penaltyRounds.length,
+    penaltiesPer18: pen.per18 == null ? null : Math.round(pen.per18 * 10) / 10, // 212.148: a rate, not a total
+    penaltyHolesCounted: pen.holes,
   };
 
   // Dynamic axis domains: fit the data range with a little padding, instead of anchoring at 0.
@@ -260,7 +260,7 @@ export function Dashboard({ rounds, name, onOpen, currentIndex, saveIndex, userE
       case "fir": { const f = firStats([r]); return f.total ? 100 * f.hit / f.total : null; }
       case "putts": return completePuttingRound(r, rawLength) ? puttsOf(r) : null;
       case "threeputt": return completePuttingRound(r, rawLength) ? hs.filter(h => h.putts! >= 3).length : null;
-      case "pen": return completePenaltyRound(r, rawLength) ? pensOf(r) : null;
+      case "pen": { const p = penaltyHoles(r); return p.length ? (p.reduce((s, n) => s + n, 0) / p.length) * 18 : null; }
     }
     return null;
   };
@@ -418,7 +418,7 @@ export function Dashboard({ rounds, name, onOpen, currentIndex, saveIndex, userE
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 10 }}>
               <Clk k="sandsave" d={detail} set={setDetail}><StatCard label="Sand saves" value={fracPct(sand)} sub={sand.total ? "par+ from greenside bunker" : "tap S in Sand/Pen"} /></Clk>
               <Clk k="threeputt" d={detail} set={setDetail}><StatCard label="3+ putts / round" value={threePutts == null ? "—" : threePutts.toFixed(1)} sub="three-putt holes" /></Clk>
-              <Clk k="pen" d={detail} set={setDetail}><StatCard label="Recorded penalties" value={penaltyRounds.length ? (pens / penaltyRounds.length).toFixed(1) : "—"} sub={`${penaltyRounds.length} confirmed complete ${rawLength}-hole cards`} /></Clk>
+              <Clk k="pen" d={detail} set={setDetail}><StatCard label="Penalties / round" value={pen.per18 == null ? "—" : pen.per18.toFixed(1)} sub={pen.holes ? `per 18 holes · from ${pen.holes} holes counted` : "add putts or fairways to a hole"} /></Clk>
             </div>
           )}
         </>
@@ -468,7 +468,7 @@ export function Dashboard({ rounds, name, onOpen, currentIndex, saveIndex, userE
       )}
 
       <div data-analytics-coverage style={{ color: C.sage, fontSize: 12, lineHeight: 1.5, marginTop: 12 }}>
-        Recorded evidence: putts on {coverage.puttHoles}/{coverage.holes} scored holes; fairways on {coverage.fairwayHoles}/{coverage.fairwayEligible} eligible holes. Round putting averages use {completePuttRounds.length} complete {rawLength}-hole cards. Missing putting and fairway entries are excluded, not scored as zero. Penalty averages use {penaltyRounds.length} explicitly confirmed complete cards.
+        Recorded evidence: putts on {coverage.puttHoles}/{coverage.holes} scored holes; fairways on {coverage.fairwayHoles}/{coverage.fairwayEligible} eligible holes. Round putting averages use {completePuttRounds.length} complete {rawLength}-hole cards. Missing putting and fairway entries are excluded, not scored as zero. Penalties per round are per 18 holes across {pen.holes} counted holes: holes with stats (an untouched penalty there counts as none), plus par 3s on cards where every other hole has stats. Other score-only holes are left out.
       </div>
       <ShotSynthesis coverage={coverage} puttingRounds={rawLength === 18 ? completePuttRounds.length : 0} fir={fir} gir={gir} puttsPerRound={rawLength === 18 ? puttsPerRound : null} scramble={scramble} index={hcp.index ?? currentIndex} goalHcp={effGoal} setGoalHcp={setGoalHcp} detailRounds={detailRounds} />
 

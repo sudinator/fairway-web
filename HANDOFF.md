@@ -1,3 +1,7 @@
+## 212.148 — sand/penalties from the card (0246)
+
+- **Hole-stats rule, two implementations held together:** normalize_hole_stats (SQL trigger, 0246) and lib/golf holeStatsRecorded/holePenalties; ci/test-hole-stats-parity.cjs runs ci/assert-penalty-tracking.sql's matrix through the TypeScript. The 212.108 confirmation (penalties_tracked) is gone; penalty stats live in lib/round-penalties.ts (per-18 rate, par-3 rule, penaltyLabel for every single-round surface). The 212.108 entry below is history.
+
 ## 212.130–212.132 — standing rules added (Nov 25–26, 2026)
 
 - **Independent review before every hand-off.** docs/REVIEW_BRIEF.md is the brief: a cold reviewer (no author context) checks data loss, security and integrity, correctness, display consistency, workflow, compliance with APP_RULES / DISPLAY_RULES / AUTO_BEHAVIORS / SECURITY_CHECKLIST / these standing rules, and tests that do not test; ranked findings with EXECUTED / SOURCE-INSPECTED / MODELLED labels; the author assesses, the owner decides scope. 212.130 and 212.131 were reviewed this way and 212.132 carries the corrections.

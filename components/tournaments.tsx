@@ -2806,7 +2806,7 @@ function GameRoom({
     if ("strokes" in patch) scores[holeIdx] = patch.strokes ?? null;
     if ("putts" in patch) putts[holeIdx] = patch.putts ?? null;
     if ("fairway" in patch) fairways[holeIdx] = patch.fairway ?? null;
-    if ("penalties" in patch) penalties[holeIdx] = patch.penalties ?? 0;
+    if ("penalties" in patch) penalties[holeIdx] = patch.penalties ?? null;
     if ("sand" in patch) sand[holeIdx] = patch.sand ?? false;
     const clockPatch: { clock_start?: string; clock_end?: string } = {};
     const nowIso = new Date().toISOString();
@@ -2847,7 +2847,7 @@ function GameRoom({
     if ("strokes" in patch) scores[holeIdx] = patch.strokes ?? null;
     if ("putts" in patch) putts[holeIdx] = patch.putts ?? null;
     if ("fairway" in patch) fairways[holeIdx] = patch.fairway ?? null;
-    if ("penalties" in patch) penalties[holeIdx] = patch.penalties ?? 0;
+    if ("penalties" in patch) penalties[holeIdx] = patch.penalties ?? null;
     if ("sand" in patch) sand[holeIdx] = patch.sand ?? false;
     const clockPatch: { clock_start?: string; clock_end?: string } = {};
     const nowIso = new Date().toISOString();

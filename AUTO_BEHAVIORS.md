@@ -120,6 +120,11 @@ activity_log. Every row written during a request (by the app or by a server func
 home-screen app"), the scoring-device token. Rows written by scheduled jobs carry none. Admin → Activity shows
 the name on each row. It names a device, never a person; only system admins can read the log.
 
+**D1 · Sand and penalties follow the hole-stats rule (212.148, owner)** — `normalize_hole_stats` BEFORE INSERT/UPDATE
+on holes. On every save of a hole: if it has putts, a fairway, a penalty or a bunker, an empty penalty becomes 0 and
+an empty bunker becomes "no"; otherwise both are set to empty (unknown) — including a bare 0 penalty with nothing else
+on the hole. Migration 0246 applied the same rule once to every existing hole. Strokes are never touched.
+
 These run inside Postgres when rows change. They're infrastructure/notification plumbing, not gameplay:
 - Notifications auto-created on: being added to a game, money owed, a tee time posted, a bet posted, a
   game finishing, a club-member joining (each de-duped; all default to in-app).

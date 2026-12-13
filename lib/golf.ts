@@ -80,8 +80,9 @@ export type Hole = {
   strokes: number | null;
   putts: number | null;
   fairway: "hit" | "miss" | "left" | "right" | null;
-  penalties: number;
-  sand?: boolean | null; // greenside bunker on this hole (for sand-save %)
+  /** null = not recorded (see holeStatsRecorded); 0 = recorded, none. */
+  penalties: number | null;
+  sand?: boolean | null; // greenside bunker on this hole (for sand-save %); null = not recorded
   yardage?: number | null; // hole distance for the played tee
   recv?: number; // strokes received (computed, not stored)
 };
@@ -90,8 +91,6 @@ export type Round = {
   id: string;
   /** Stable local identity before an in-progress round reaches the server. */
   draft_session_id?: string;
-  /** Explicit whole-card penalty confirmation; legacy/default zeros are unknown. */
-  penalties_tracked?: boolean;
   group_id?: string | null;
   group_name?: string | null;
   course: string;
@@ -233,6 +232,16 @@ export const strokesOf = (r: Round) => isGrossOnly(r) ? (r.gross_score || 0) : p
 export const parOf = (r: Round) => isGrossOnly(r) ? (r.course_par || 0) : played(r).reduce((s, h) => s + h.par, 0);
 export const diffOf = (r: Round) => strokesOf(r) - parOf(r);
 export const puttsOf = (r: Round) => played(r).reduce((s, h) => s + (h.putts || 0), 0);
+/**
+ * 212.148 (owner, Dec 12) — THE hole-stats rule, mirrored by the holes trigger normalize_hole_stats (0246):
+ * a hole has stats recorded once it has putts, a fairway result, a penalty or a greenside bunker. On such a hole an
+ * untouched Sand/Pen means none (0 / no bunker); on a hole with no stats they are unknown (null), never zero.
+ */
+export const holeStatsRecorded = (h: Pick<Hole, "putts" | "fairway" | "penalties" | "sand">) =>
+  h.putts != null || h.fairway != null || (h.penalties ?? 0) > 0 || !!h.sand;
+/** Penalties on a hole under the rule: the number, 0 when stats are recorded and none was entered, else null. */
+export const holePenalties = (h: Pick<Hole, "putts" | "fairway" | "penalties" | "sand">): number | null =>
+  holeStatsRecorded(h) ? (h.penalties ?? 0) : null;
 export const pensOf = (r: Round) => played(r).reduce((s, h) => s + (h.penalties || 0), 0);
 export const ptsOf = (r: Round) =>
   played(r).reduce((s, h) => s + (stablefordPts(h.strokes, h.par, h.recv || 0) || 0), 0);

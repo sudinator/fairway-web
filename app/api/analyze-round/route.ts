@@ -144,7 +144,7 @@ strengths - 2-3 specific strengths grounded in the stats and benchmarked appropr
 biggestOpportunities - 2-3 weaknesses costing the most strokes, with why.
 whatToWorkOn - a short prioritized practice plan.
 
-Use realistic amateur-golf benchmarks for the stated handicap (e.g. a ~10 handicap hits ~6-8 GIR and ~32-34 putts; a ~20 handicap hits ~3-5 GIR, more doubles, 34-36 putts; scratch hits 10+ GIR). Base everything ONLY on the numbers given plus these benchmarks; do not invent stats. Do not infer a strength or weakness from missing or sparse stat coverage. Putts per round use complete cards; raw scoring and penalties use rawRoundHoles. Benchmark comparisons are approximate proxies, not measured strokes gained; do not invent peer values outside the supported handicap-index range of 0–20. Keep it under 200 words. Warm, honest, motivating.`;
+Use realistic amateur-golf benchmarks for the stated handicap (e.g. a ~10 handicap hits ~6-8 GIR and ~32-34 putts; a ~20 handicap hits ~3-5 GIR, more doubles, 34-36 putts; scratch hits 10+ GIR). Base everything ONLY on the numbers given plus these benchmarks; do not invent stats. Do not infer a strength or weakness from missing or sparse stat coverage. Putts per round use complete cards; raw scoring uses rawRoundHoles; penaltiesPer18 is a rate — penalties per 18 holes across the penaltyHolesCounted holes that had stats recorded, not a total. Benchmark comparisons are approximate proxies, not measured strokes gained; do not invent peer values outside the supported handicap-index range of 0–20. Keep it under 200 words. Warm, honest, motivating.`;
 
   const prompt = mode === "dashboard" ? dashboardPrompt : roundPrompt;
 

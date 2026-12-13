@@ -1,99 +1,69 @@
--- Real own-round RPC/RLS/device checks; disposable fixtures roll back.
+-- 0246: the hole-stats rule. Sand and penalties are unknown (null) on a hole with no stats, and default to none
+-- (0 / false) on a hole where any stat — putts, fairway, a penalty, a bunker — was recorded. The 212.108 per-round
+-- confirmation is gone. Disposable fixtures roll back.
 begin;
-insert into auth.users(id) values('23600000-0000-0000-0000-000000000001'),('23600000-0000-0000-0000-000000000002');
-insert into profiles(id,display_name,account_status) values('23600000-0000-0000-0000-000000000001','Penalty owner','active'),('23600000-0000-0000-0000-000000000002','Other owner','active');
+insert into auth.users(id) values('24600000-0000-0000-0000-000000000001');
+insert into profiles(id,display_name,account_status) values('24600000-0000-0000-0000-000000000001','Stats owner','active');
 insert into rounds(id,user_id,course,status,played_at) values
- ('23600000-0000-0000-0000-000000000010','23600000-0000-0000-0000-000000000001','Full card','final',current_date),
- ('23600000-0000-0000-0000-000000000011','23600000-0000-0000-0000-000000000001','Partial card','final',current_date),
- ('23600000-0000-0000-0000-000000000012','23600000-0000-0000-0000-000000000001','Nine card','final',current_date);
-insert into holes(round_id,hole_number,par,stroke_index,strokes,putts,penalties)
- select '23600000-0000-0000-0000-000000000010',n,4,n,5,2,0 from generate_series(1,18)n;
-insert into holes(round_id,hole_number,par,stroke_index,strokes,putts,penalties)
- select '23600000-0000-0000-0000-000000000011',n,4,n,case when n=18 then null else 5 end,2,0 from generate_series(1,18)n;
-insert into holes(round_id,hole_number,par,stroke_index,strokes,putts,penalties)
- select '23600000-0000-0000-0000-000000000012',n,4,n,5,2,0 from generate_series(1,9)n;
--- A posted round is immutable in score fields, but its owner can confirm observational metadata.
-insert into games(id,code,name,course,created_by,status,game_type,course_par,holes_meta)
- select '23600000-0000-0000-0000-000000000020','236020','Posted fixture','Course','23600000-0000-0000-0000-000000000001','ended','stroke',72,jsonb_agg(jsonb_build_object('n',n,'par',4,'si',n)) from generate_series(1,18)n;
-insert into rounds(id,user_id,course,status,played_at,game_id) values('23600000-0000-0000-0000-000000000013','23600000-0000-0000-0000-000000000001','Posted card','final',current_date,'23600000-0000-0000-0000-000000000020');
-insert into holes(round_id,hole_number,par,stroke_index,strokes,putts,penalties) select '23600000-0000-0000-0000-000000000013',n,4,n,5,2,0 from generate_series(1,18)n;
-create function pg_temp.pen_snapshot(r uuid) returns jsonb language sql as $$select jsonb_agg(jsonb_build_array(hole_number,strokes,penalties) order by hole_number) from public.holes where round_id=r$$;
-select set_config('request.jwt.claim.sub','23600000-0000-0000-0000-000000000001',true);
+ ('24600000-0000-0000-0000-000000000010','24600000-0000-0000-0000-000000000001','Rule card','final',current_date);
+-- Written as the server's own paths write them (game posting and the personal save coalesce to 0/false).
+-- BEGIN HOLE MATRIX (ci/test-hole-stats-parity.cjs runs these rows through lib/golf too)
+insert into holes(round_id,hole_number,par,stroke_index,strokes,putts,fairway,penalties,sand) values
+ ('24600000-0000-0000-0000-000000000010',1,4,1,5,null,null,0,false),     -- score only: unknown
+ ('24600000-0000-0000-0000-000000000010',2,4,2,5,2,null,0,false),        -- putts: recorded, none
+ ('24600000-0000-0000-0000-000000000010',3,4,3,5,null,'hit',null,null),  -- fairway: recorded, none
+ ('24600000-0000-0000-0000-000000000010',4,4,4,6,null,null,1,false),     -- a penalty alone is a record
+ ('24600000-0000-0000-0000-000000000010',5,4,5,5,null,null,0,true),      -- a bunker alone is a record
+ ('24600000-0000-0000-0000-000000000010',6,3,6,3,null,null,null,null);   -- nothing: unknown
+-- END HOLE MATRIX
+do $$declare bad text; begin
+ select string_agg(h.hole_number::text, ',') into bad from holes h
+-- BEGIN EXPECTED
+   join (values (1,null::int,null::boolean),(2,0,false),(3,0,false),(4,1,false),(5,0,true),(6,null,null)) v(n,p,s) on v.n=h.hole_number
+-- END EXPECTED
+  where h.round_id='24600000-0000-0000-0000-000000000010' and (h.penalties,h.sand) is distinct from (v.p,v.s);
+ if bad is not null then raise exception 'FAIL: hole-stats rule on insert, holes %', bad; end if;
+ if exists(select 1 from information_schema.columns where table_schema='public' and table_name='holes' and column_name in ('penalties','sand') and (column_default is not null or is_nullable<>'YES')) then
+  raise exception 'FAIL: holes.penalties/sand still carry a default or NOT NULL'; end if;
+ if exists(select 1 from information_schema.columns where table_schema='public' and table_name='rounds' and column_name='penalties_tracked') then
+  raise exception 'FAIL: rounds.penalties_tracked still exists'; end if;
+ if exists(select 1 from pg_proc where pronamespace='public'::regnamespace and proname in ('set_round_penalties_tracked','invalidate_penalty_confirmation','guard_penalty_confirmation')) then
+  raise exception 'FAIL: a retired penalty-confirmation function still exists'; end if;
+ if has_function_privilege('authenticated','public.normalize_hole_stats()','execute') or has_function_privilege('anon','public.normalize_hole_stats()','execute') then
+  raise exception 'FAIL: normalize_hole_stats is executable by members or visitors'; end if;
+end $$;
+-- The member's own edits go through the same rule.
+select set_config('request.jwt.claim.sub','24600000-0000-0000-0000-000000000001',true);
 set local role authenticated;
-select public.claim_scoring_device('23600000-0000-0000-0000-000000000099',null,false);
-select set_config('request.headers','{"x-bnn-scoring-device":"23600000-0000-0000-0000-000000000099"}',true);
-do $$declare r uuid:='23600000-0000-0000-0000-000000000010'; s jsonb; denied boolean:=false; begin
- if (select penalties_tracked from rounds where id=r) then raise exception 'FAIL: legacy zeros automatically confirmed'; end if;
- perform public.set_round_penalties_tracked('23600000-0000-0000-0000-000000000013',true,pg_temp.pen_snapshot('23600000-0000-0000-0000-000000000013'));
- if not(select penalties_tracked from rounds where id='23600000-0000-0000-0000-000000000013') then raise exception 'FAIL: posted-round owner cannot confirm'; end if;
- begin update holes set strokes=2 where round_id='23600000-0000-0000-0000-000000000013' and hole_number=1; exception when insufficient_privilege then denied:=true; end;
- if not denied then raise exception 'FAIL: penalty confirmation weakened posted-score protection'; end if;
- denied:=false;
-
- s:=pg_temp.pen_snapshot(r);
- perform public.set_round_penalties_tracked(r,true,s);
- if not(select penalties_tracked from rounds where id=r) then raise exception 'FAIL: explicit zero confirmation not stored'; end if;
- perform public.set_round_penalties_tracked(r,true,s); -- repeat/re-entry idempotent
- update holes set putts=3 where round_id=r and hole_number=1;
- if not(select penalties_tracked from rounds where id=r) then raise exception 'FAIL: unrelated putting edit removed confirmation'; end if;
- update holes set penalties=1 where round_id=r and hole_number=1;
- if (select penalties_tracked from rounds where id=r) then raise exception 'FAIL: changed penalties retained stale confirmation'; end if;
- begin perform public.set_round_penalties_tracked(r,true,s); exception when invalid_parameter_value then denied:=true; end;
- if not denied or (select penalties_tracked from rounds where id=r) then raise exception 'FAIL: outdated displayed card was confirmed'; end if;
- perform public.set_round_penalties_tracked(r,true,pg_temp.pen_snapshot(r));
- update holes set strokes=6 where round_id=r and hole_number=1;
- if (select penalties_tracked from rounds where id=r) then raise exception 'FAIL: changed score retained confirmation'; end if;
- denied:=false;
- begin perform public.set_round_penalties_tracked('23600000-0000-0000-0000-000000000011',true,pg_temp.pen_snapshot('23600000-0000-0000-0000-000000000011')); exception when invalid_parameter_value then denied:=true; end;
- if not denied then raise exception 'FAIL: partial card was confirmed'; end if;
- perform public.set_round_penalties_tracked('23600000-0000-0000-0000-000000000012',true,pg_temp.pen_snapshot('23600000-0000-0000-0000-000000000012'));
- if not(select penalties_tracked from rounds where id='23600000-0000-0000-0000-000000000012') then raise exception 'FAIL: complete nine cannot confirm'; end if;
- perform public.set_round_penalties_tracked(r,true,pg_temp.pen_snapshot(r));
- perform public.set_round_penalties_tracked(r,false,null);
- if (select penalties_tracked from rounds where id=r) then raise exception 'FAIL: remove confirmation failed'; end if;
- -- 0240 (212.131): the flag changes only inside the RPC — a direct write by the owner is refused, whichever way it goes
- denied:=false;
- begin update rounds set penalties_tracked=true where id=r; exception when insufficient_privilege then denied:=true; end;
- if not denied or (select penalties_tracked from rounds where id=r) then raise exception 'FAIL: a direct write confirmed penalties without the review'; end if;
- perform public.set_round_penalties_tracked(r,true,pg_temp.pen_snapshot(r));
- denied:=false;
- begin update rounds set penalties_tracked=false where id=r; exception when insufficient_privilege then denied:=true; end;
- if not denied or not(select penalties_tracked from rounds where id=r) then raise exception 'FAIL: a direct write removed the confirmation'; end if;
- update rounds set ai_analysis='fine' where id=r;   -- an unrelated own-round write with the flag unchanged still works
- if not(select penalties_tracked from rounds where id=r) then raise exception 'FAIL: an unrelated write disturbed the confirmation'; end if;
- denied:=false;
- begin insert into rounds(user_id,course,status,played_at,penalties_tracked) values(auth.uid(),'Pre-confirmed','final',current_date,true); exception when insufficient_privilege then denied:=true; end;
- if not denied then raise exception 'FAIL: a round was inserted already confirmed'; end if;
- perform public.set_round_penalties_tracked(r,false,null);
- perform set_config('request.headers','{}',true);denied:=false;
- begin perform public.set_round_penalties_tracked(r,true,pg_temp.pen_snapshot(r)); exception when others then denied:=sqlerrm like 'Scoring is active on another device%'; end;
- if not denied or (select penalties_tracked from rounds where id=r) then raise exception 'FAIL: device refusal failed or changed metadata'; end if;
- perform set_config('request.jwt.claim.sub','23600000-0000-0000-0000-000000000002',true);denied:=false;
- begin perform public.set_round_penalties_tracked(r,false,null); exception when insufficient_privilege then denied:=true; end;
- if not denied then raise exception 'FAIL: another member changed penalty confirmation'; end if;
- if has_function_privilege('anon','public.set_round_penalties_tracked(uuid,boolean,jsonb)','execute') or has_function_privilege('authenticated','public.invalidate_penalty_confirmation()','execute') then raise exception 'FAIL: penalty confirmation ACL widened'; end if;
- raise notice 'PENALTY_TRACKING_PASS explicit zero, legacy unknown, snapshot concurrency, normal/retry/remove, incomplete/9H/18H, change invalidation, unrelated stats preserved, owner/device isolation and failure rollback, direct writes of the flag refused (0240)';
+select public.claim_scoring_device('24600000-0000-0000-0000-000000000099',null,false);
+select set_config('request.headers','{"x-bnn-scoring-device":"24600000-0000-0000-0000-000000000099"}',true);
+update holes set putts=2 where round_id='24600000-0000-0000-0000-000000000010' and hole_number=1;
+update holes set putts=null where round_id='24600000-0000-0000-0000-000000000010' and hole_number=2;
+update holes set penalties=0 where round_id='24600000-0000-0000-0000-000000000010' and hole_number=4;
+do $$begin
+ if (select (penalties,sand) from holes where round_id='24600000-0000-0000-0000-000000000010' and hole_number=1) is distinct from (0,false) then
+  raise exception 'FAIL: adding putts did not make sand/penalties none'; end if;
+ if (select (penalties,sand) from holes where round_id='24600000-0000-0000-0000-000000000010' and hole_number=2) is distinct from (null::int,null::boolean) then
+  raise exception 'FAIL: clearing the only stat left a default zero behind'; end if;
+ if (select (penalties,sand) from holes where round_id='24600000-0000-0000-0000-000000000010' and hole_number=4) is distinct from (null::int,null::boolean) then
+  raise exception 'FAIL: a bare zero penalty with no other stat was kept as a record'; end if;
 end $$;
 reset role;
 select set_config('request.jwt.claim.sub','',true);
-update holes set penalties=1 where round_id='23600000-0000-0000-0000-000000000013' and hole_number=1;
-do $$begin if (select penalties_tracked from rounds where id='23600000-0000-0000-0000-000000000013') then raise exception 'FAIL: server correction retained stale posted confirmation'; end if; end $$;
-update profiles set account_status='pending' where id='23600000-0000-0000-0000-000000000001';
-select set_config('request.jwt.claim.sub','23600000-0000-0000-0000-000000000001',true);
-set local role authenticated;
-do $$declare denied boolean:=false; begin
- begin perform public.set_round_penalties_tracked('23600000-0000-0000-0000-000000000010',false,null); exception when insufficient_privilege then denied:=true; end;
- if not denied then raise exception 'FAIL: pending account changed confirmation'; end if;
+-- The backfill statement 0246 ran over history: legacy default zeros become unknown, recorded holes keep their zero.
+alter table holes disable trigger normalize_hole_stats;
+update holes set penalties=0, sand=false where round_id='24600000-0000-0000-0000-000000000010' and hole_number in (2,6);
+update holes set penalties=null, sand=null where round_id='24600000-0000-0000-0000-000000000010' and hole_number=3;
+alter table holes enable trigger normalize_hole_stats;
+update public.holes set penalties = penalties
+ where round_id='24600000-0000-0000-0000-000000000010' and case when putts is not null or fairway is not null or coalesce(penalties, 0) > 0 or coalesce(sand, false)
+            then penalties is null or sand is null
+            else penalties is not null or sand is not null end;
+do $$begin
+ if exists(select 1 from holes where round_id='24600000-0000-0000-0000-000000000010' and hole_number in (2,6) and (penalties is not null or sand is not null)) then
+  raise exception 'FAIL: backfill kept a legacy default zero as a record'; end if;
+ if (select (penalties,sand) from holes where round_id='24600000-0000-0000-0000-000000000010' and hole_number=3) is distinct from (0,false) then
+  raise exception 'FAIL: backfill left a recorded hole unknown'; end if;
+ raise notice 'HOLE_STATS_RULE_PASS insert rule (score-only, putts, fairway, penalty, bunker, nothing), member edits, backfill, defaults dropped, confirmation retired, trigger not callable';
 end $$;
-reset role;
-select set_config('request.jwt.claim.sub','',true);
-update profiles set account_status='active',banned=true where id='23600000-0000-0000-0000-000000000001';
-select set_config('request.jwt.claim.sub','23600000-0000-0000-0000-000000000001',true);
-set local role authenticated;
-do $$declare denied boolean:=false; begin
- begin perform public.set_round_penalties_tracked('23600000-0000-0000-0000-000000000010',false,null); exception when insufficient_privilege then denied:=true; end;
- if not denied then raise exception 'FAIL: banned account changed confirmation'; end if;
- raise notice 'PENALTY_ADJACENT_PASS posted metadata allowed, score mutations denied, server corrections invalidate, pending and banned accounts denied';
-end $$;
-reset role;
 rollback;

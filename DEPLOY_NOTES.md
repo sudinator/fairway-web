@@ -1,3 +1,31 @@
+## 212.148.261212 — Sand and penalties are known from the card; the "I recorded penalties" confirmation is gone
+
+**Migration 0246_hole_stats_recorded_rule.sql required** (apply before the code). (Owner, Dec 12: "the default state is null for both sand and penalties — and if a hole gets stats recorded, then the state for sand and penalties gets changed to 0 … apply this same logic all the way to the beginning and then count holes that have stats and rounds where penalties were recorded or not.")
+
+Why: penalties were stored as 0 by default, so "no penalties" and "didn't record penalties" looked the same. 212.108 answered that by asking the member to confirm each round in round detail — which almost nobody would do, so every round (all history included) sat outside penalty stats until confirmed by hand.
+
+1. **The rule (one definition):** a hole has stats recorded once it has putts, a fairway result, a penalty or a greenside bunker. On such a hole an untouched Sand/Pen means none (0 / no bunker). On a hole with no stats both are unknown (null) — never zero. A bare 0 with nothing else on the hole is the old default, not evidence. `lib/golf.ts` `holeStatsRecorded` / `holePenalties`; on the server the holes trigger `normalize_hole_stats`.
+2. **Migration 0246:** holes.penalties and holes.sand lose their 0/false defaults (sand becomes nullable); a BEFORE INSERT/UPDATE trigger on holes applies the rule to every write path — personal saves, game posting (whose bodies still coalesce to 0/false), admin edits — so none of them needed changing; every existing hole back to the first round is rewritten by the same rule (only penalties/sand change; strokes untouched, so stale-round tracking does not fire); the confirmation is dropped: rounds.penalties_tracked, set_round_penalties_tracked, invalidate_penalty_confirmation, guard_penalty_confirmation.
+3. **Penalty stats (owner's choices, Dec 12):**
+   - **Summary → "Penalties / round"** is now a per-hole rate across every hole with stats — partial and 9-hole cards included, score-only holes left out — shown per 18 holes ("per 18 holes · from N holes with stats"). Its trend plots each round's own rate on the same scale. The AI summary and Season Wrapped's season comparison use the same rate.
+   - **Par-3 rule:** a par 3 has no fairway, so a stat-less par 3 counts as 0 penalties when every other hole of that round has stats (stats code only, lib/round-penalties.ts; the database keeps the per-hole rule, so nothing stored is guessed).
+   - **Penalty-free badge:** needs a complete 18-hole card whose every hole counts (par-3 rule included) and zero penalties. Old rounds that qualify now earn it.
+   - **One wording for a single round** (lib/round-penalties penaltyLabel — round detail, Rounds list, round email): the count when every hole counts ("· 0 pen"; the Rounds list shows only non-zero), "N+ pen" when only some holes have stats, nothing for a partial zero or a score-only card.
+   - The AI summary receives `penaltiesPer18` and `penaltyHolesCounted` (renamed from penaltiesTotal / penaltyRounds, so a rate is never read as a total); the prompt says so.
+4. **Hole editor:** Sand/Pen start unpicked, with the hint "none is assumed once putts or a fairway are in"; once putts or a fairway are entered, the 0 penalty chip shows as picked (none). Clear empties all stats including Sand/Pen. New personal and game holes start null.
+5. **Round detail:** the Penalty tracking panel is removed (was "penalties not confirmed" in the header).
+6. **Your data export:** holes.csv penalties are blank (not 0) on holes without stats; rounds.csv shows a round's penalties only when every hole counts.
+
+Tests: ci/assert-penalty-tracking.sql rewritten for the rule (insert rule for score-only / putts / fairway / penalty / bunker / nothing; member edits add and remove stats; the backfill statement on legacy defaults; defaults dropped; confirmation objects gone; trigger not callable). lib/analytics-tightening.test.tsx rewritten (33 assertions): eligibility, par-3 rule (fairway-only card counts; one stat-less par 4 leaves par 3s unknown), per-hole rate across partial cards, badge and email. ci/test-penalty-tracking.cjs and components/penalty-tracking.tsx removed (gallery 76 retired); analytics browser test now checks the round reads "0 pen" and earns the penalty-free badge with no panel. Security contract: one authenticated EXECUTE removed (set_round_penalties_tracked); no grants or policies added.
+
+Independent cold review — found and fixed:
+- **P1:** the round email's change fingerprint read raw penalties/sand, so 0246 nulling score-only holes would have sent an "Updated:" email for every round finished in the last 7 days. The fingerprint now reads 0/false for empty — identical before and after the rule (unit test).
+- **P2:** the penalty 0 chip did nothing visible on a hole with no stats — hint added. The AI summary got a rate under a "total" name — renamed, prompt updated.
+- **P3:** partial-card wording differed between round detail, Rounds list, email and rounds.csv — one helper now. Summary wording now covers the par-3 rule ("holes counted"). 0246's header, APP_RULES, AUTO_BEHAVIORS (new D1) and HANDOFF updated. New guard ci/test-hole-stats-parity.cjs (in `npm run guards`, negative-tested: dropping the bunker from the TypeScript rule fails it) holds the SQL and TypeScript rules together.
+- Noted, not changed: 0246 locks holes and rounds for the length of its backfill (seconds at BNN's size) — run it at a quiet time. If it is interrupted it can simply be run again.
+
+Deploy: run 0246 in the Supabase SQL editor first (it is safe to run before the code: the old app tolerates null penalties/sand, and its confirmation button will simply fail to save), then push. Staging check: open an old round that has putts on every hole — no Penalty tracking panel, header shows "· 0 pen" (or its count); Summary → Penalties / round shows a number with "per 18 holes · from N holes with stats"; enter a new round, record putts on a hole and open the hole again — penalty "0" is picked.
+
 ## 212.147.261203 — New game icons; the chosen game gets its gold border; the smallest phones fit
 
 **No migration.** Code only. (Owner, Dec 3: todo/next-release.md items 2–4. The Cup scramble split, item 1, follows as its own release.)

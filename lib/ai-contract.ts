@@ -36,8 +36,9 @@ export type DashboardAiSummary = {
   sandSavePct?: number | null;
   avgByPar?: Record<string, unknown> | null;
   scoringMix?: Record<string, unknown> | null;
-  penaltiesTotal?: number | null;
-  penaltyRounds?: number;
+  /** 212.148: penalties per 18 holes across every hole with stats (lib/round-penalties penaltyRate). */
+  penaltiesPer18?: number | null;
+  penaltyHolesCounted?: number;
 };
 
 export type AiRequest =
@@ -53,7 +54,7 @@ const DASHBOARD_KEYS = new Set([
   "analysisScope", "coverage", "rawRoundHoles", "avgPuttsPerRound",
   "handicapIndex", "roundsLogged", "avgScoreVsPar", "bestVsPar", "avgDifferential",
   "avgPuttsPerHole", "threePuttsPerRound", "girPct", "fairwayPct", "scramblingPct",
-  "sandSavePct", "avgByPar", "scoringMix", "penaltiesTotal", "penaltyRounds",
+  "sandSavePct", "avgByPar", "scoringMix", "penaltiesPer18", "penaltyHolesCounted",
 ]);
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {

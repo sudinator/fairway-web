@@ -1,3 +1,7 @@
+## 212.148 — the hole-stats rule (0246); 212.108's penalty confirmation retired
+
+holes.penalties int NULL (no default) and holes.sand boolean NULL (no default). null = not recorded. BEFORE INSERT/UPDATE trigger normalize_hole_stats (INVOKER, no grants): a hole with putts, a fairway, a penalty (>0) or a bunker gets penalties coalesce→0 and sand coalesce→false; any other hole gets both null. Mirrored client-side by lib/golf.ts holeStatsRecorded/holePenalties. Dropped: rounds.penalties_tracked, set_round_penalties_tracked(uuid,boolean,jsonb), invalidate_penalty_confirmation() and its holes trigger, guard_penalty_confirmation() and its rounds trigger. game_players.penalties/sand arrays unchanged (normalized when posted to holes). Penalty stats (per-hole rate per 18, par-3 rule, complete-card badge) live in lib/round-penalties.ts.
+
 ## 212.108 — explicit penalty confirmation (0236)
 
 rounds.penalties_tracked boolean NOT NULL DEFAULT false. set_round_penalties_tracked(uuid,boolean,jsonb) is an authenticated security-invoker own-round write: complete scored 9/18 card, current displayed snapshot, existing RLS/active-account/primary-device rules. Private invalidate_penalty_confirmation trigger clears confirmation after actual hole score/penalty/membership changes. No new table, grant to anon, or scheduled job. Existing metadata-only/putt/fairway corrections preserve confirmation. See ANALYTICS_212.108.md.
@@ -325,7 +329,7 @@ longer silently no-op.
 
 **rounds**: `id`, `user_id`, `course`, `tee_name`, `rating`, `slope`, `course_par`, `handicap_index`, `course_handicap`, `group_id`, `played_at` (**date**, not null, default current_date), `created_at`, `gross_score` (int), `status` (text, default 'final'), `ai_analysis` (text), `game_id` (uuid — set when recorded from a finished game), `finished_by` (text — member uuid or 'system:auto'; 0083), `finished_at` (timestamptz; 0083).
 
-**holes**: `id`, `round_id`, `hole_number`, `par`, `stroke_index`, `strokes`, `putts`, `fairway`, `penalties`.
+**holes**: `id`, `round_id`, `hole_number`, `par`, `stroke_index`, `strokes`, `putts`, `fairway`, `penalties`, `sand` (penalties/sand null until the hole has a stat — 0246).
 
 **member_badges** (0079): one row per (`user_id`, `badge_key`) — PK is the pair. `count` (int, times earned; 1 for once/milestone), `best_value` (numeric — current record for "best" badges), `best_round_id` (uuid → rounds, on delete set null), `first_earned_at`, `last_earned_at`. Badge catalog + the pure per-round evaluator live in `lib/badges.ts` (`BADGES`, `evaluateRound`).
 
