@@ -5,7 +5,7 @@ import { holeSkip } from "@/lib/hole-skip";
 import type { StrokeBasisKey } from "@/lib/game-shape";
 import React, { useState } from "react";
 import {
-  C, Hole, Round, stablefordPts, ptsColor, adjustedGross, roundDifferential, isGrossOnly, played, fmtDate, roundHoleCount, expectedNineDifferential, maxHoleScore } from "@/lib/golf";
+  C, Hole, Round, stablefordPts, ptsColor, adjustedGross, roundDifferential, isGrossOnly, played, fmtDate, roundHoleCount, expectedNineDifferential, maxHoleScore, holePenalties } from "@/lib/golf";
 
 // Player avatar: circular photo when one exists, otherwise a colored circle with
 // the player's initials so the layout is always consistent (never a broken image).
@@ -521,7 +521,7 @@ export function HoleScoreModal({ title, par, si, yardage, strokes, putts, fairwa
   strokes: number | null;
   putts: number | null;
   fairway: "hit" | "miss" | "left" | "right" | null;
-  penalties: number;
+  penalties: number | null;
   sand: boolean;
   recv: number;
   showFairway?: boolean;
@@ -540,6 +540,8 @@ export function HoleScoreModal({ title, par, si, yardage, strokes, putts, fairwa
   const sfPts = stablefordPts(strokes, par, recv);
   const picks = Array.from(new Set([par - 1, par, par + 1, par + 2].filter((v) => v >= 1 && v <= netDouble)));
   const fwBtns: [("hit" | "left" | "right"), string][] = [["hit", "✓ Hit"], ["left", "◀ Left"], ["right", "Right ▶"]];
+  // 212.148: once any stat is on the hole, an untouched penalty count reads as 0 (none); before that, nothing is picked.
+  const penSel = holePenalties({ putts, fairway, penalties, sand });
   return (
     <div data-hole-editor {...backdropDismiss(onClose)} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.45)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000, padding: 16 }}>
       <div onClick={(e) => e.stopPropagation()} style={{ width: 300, maxWidth: "100%", maxHeight: "calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 32px)", overflowY: "auto", background: C.card, borderRadius: 14, padding: 16 }}>
@@ -602,12 +604,12 @@ export function HoleScoreModal({ title, par, si, yardage, strokes, putts, fairwa
         </>)}
 
         {showPenalties && (<>
-          <div style={{ color: C.ink, fontSize: 13, marginTop: 14, marginBottom: 5 }}>Sand / Penalty</div>
+          <div style={{ color: C.ink, fontSize: 13, marginTop: 14, marginBottom: 5 }}>Sand / Penalty {penSel == null ? <span style={{ color: C.faint, fontWeight: 500 }}>· none is assumed once putts or a fairway are in</span> : ""}</div>
           <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
             <button onClick={() => onPatch({ sand: !sand })} style={{ border: `1px solid ${sand ? "#C9A227" : C.borderCard}`, background: sand ? "#EFE2C0" : C.card, color: sand ? "#7A5A12" : C.faint, borderRadius: 8, padding: "8px 12px", fontWeight: 800, fontSize: 13, cursor: "pointer" }}>{sand ? "S · bunker" : "S"}</button>
             <span style={{ color: C.line }}>|</span>
             {[0, 1, 2, 3].map((nn) => (
-              <button key={nn} onClick={() => onPatch({ penalties: nn })} style={{ width: 34, padding: "8px 0", textAlign: "center", border: `1px solid ${penalties === nn ? C.birdie : C.borderCard}`, background: penalties === nn ? "#F6DEDB" : C.card, color: penalties === nn ? C.birdie : C.faint, borderRadius: 8, fontWeight: 800, fontSize: 13, cursor: "pointer" }}>{nn}</button>
+              <button key={nn} onClick={() => onPatch({ penalties: nn })} style={{ width: 34, padding: "8px 0", textAlign: "center", border: `1px solid ${penSel === nn ? C.birdie : C.borderCard}`, background: penSel === nn ? "#F6DEDB" : C.card, color: penSel === nn ? C.birdie : C.faint, borderRadius: 8, fontWeight: 800, fontSize: 13, cursor: "pointer" }}>{nn}</button>
             ))}
           </div>
         </>)}
@@ -615,7 +617,7 @@ export function HoleScoreModal({ title, par, si, yardage, strokes, putts, fairwa
         {belowPicker}
 
         <div style={{ display: "flex", gap: 6, marginTop: 16 }}>
-          <button onClick={() => onPatch({ strokes: null, putts: null, fairway: null, penalties: 0, sand: false })} style={{ flex: 1, background: C.greenLight, color: C.cream, border: "none", borderRadius: 8, padding: "11px 4px", fontWeight: 800, fontSize: 13, cursor: "pointer" }}>Clear</button>
+          <button onClick={() => onPatch({ strokes: null, putts: null, fairway: null, penalties: null, sand: null })} style={{ flex: 1, background: C.greenLight, color: C.cream, border: "none", borderRadius: 8, padding: "11px 4px", fontWeight: 800, fontSize: 13, cursor: "pointer" }}>Clear</button>
           {onNext && <button onClick={onNext} style={{ flex: 1.3, background: C.gold, color: C.ink, border: "none", borderRadius: 8, padding: "11px 4px", fontWeight: 800, fontSize: 13, cursor: "pointer" }}>Save &amp; next ▸</button>}
           <button onClick={onClose} style={{ flex: 1, background: C.green, color: C.cream, border: "none", borderRadius: 8, padding: "11px 4px", fontWeight: 800, fontSize: 13, cursor: "pointer" }}>Done</button>
         </div>
@@ -1098,7 +1100,7 @@ export function ScoreEntryCard({ readOnly = false, holes, hasHandicap, onSet, sa
             strokes={h.strokes}
             putts={h.putts ?? null}
             fairway={h.fairway ?? null}
-            penalties={h.penalties || 0}
+            penalties={h.penalties ?? null}
             sand={!!h.sand}
             recv={h.recv || 0}
             showFairway={showFairway}

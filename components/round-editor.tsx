@@ -124,7 +124,7 @@ export function RoundEditor({ round: suppliedRound, onSaved, onCancel }: { round
       setHoles(base.map((h, i) => ({
         hole_number: h.n, par: h.par, stroke_index: h.si,
         yardage: myTee?.yardages?.[i] ?? null,
-        strokes: null, putts: null, fairway: null, penalties: 0,
+        strokes: null, putts: null, fairway: null, penalties: null,
         recv: alloc[h.n] || 0,
       })));
     })();
@@ -569,7 +569,7 @@ export function RoundEditor({ round: suppliedRound, onSaved, onCancel }: { round
           if (patch.strokes !== undefined) p.strokes = patch.strokes;
           if (patch.putts !== undefined) p.putts = patch.putts;
           if (patch.fairway !== undefined) p.fairway = patch.fairway;
-          if (patch.penalties !== undefined) p.penalties = patch.penalties ?? 0;
+          if (patch.penalties !== undefined) p.penalties = patch.penalties ?? null;
           if (patch.sand !== undefined) p.sand = patch.sand;
           setHole(i, p);
         }}

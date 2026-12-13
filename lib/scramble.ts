@@ -11,7 +11,7 @@
 //
 // A scramble score belongs to the team: it is never an individual round (no handicap posting, no personal stats —
 // lib/round-rules countsForIndividualStats).
-import { allocateStrokes, holeOutcome, closedMask } from "./golf";
+import { allocateStrokes, holeOutcome, closedMask, mapInPlayOrder, playOrder } from "./golf";
 import { holeScore } from "./round-rules";
 
 export type ScrambleTeamSize = 2 | 3 | 4;
@@ -91,7 +91,7 @@ export function scrambleMatch(holesMeta: Hole[], a: { scores: unknown[]; handica
   const ca = scrambleCard(holesMeta, a.scores, a.handicap), cb = scrambleCard(holesMeta, b.scores, b.handicap);
   let lead = 0, thru = 0;
   const closed = closedMask(holesMeta as { closed?: boolean }[], [a.scores as (number | null)[]], [b.scores as (number | null)[]]);
-  for (let i = 0; i < holesMeta.length; i++) {
+  for (const i of playOrder(holesMeta as { pos?: number }[])) {   // 212.149: holes in play order
     const x = ca.holes[i].net, y = cb.holes[i].net;
     // 212.143: once the game has ended a missing team score loses the hole (lib/golf holeOutcome)
     const r = holeOutcome(x, y, closed[i]);
@@ -138,7 +138,7 @@ export function scrambleMatchProgress(holesMeta: Hole[], a: { scores: unknown[];
   const ca = scrambleCard(holesMeta, a.scores, a.handicap), cb = scrambleCard(holesMeta, b.scores, b.handicap);
   let lead = 0;
   const closed = closedMask(holesMeta as { closed?: boolean }[], [a.scores as (number | null)[]], [b.scores as (number | null)[]]);
-  return holesMeta.map((h, i) => {
+  return mapInPlayOrder(holesMeta as (Hole & { pos?: number })[], (_h, i) => {   // 212.149: play order
     const r = holeOutcome(ca.holes[i].net, cb.holes[i].net, closed[i]);   // 212.143
     if (r == null) return null;
     lead += r;

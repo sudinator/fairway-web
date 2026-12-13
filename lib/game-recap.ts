@@ -114,7 +114,7 @@ function buildRecapCore(game: Game, players: Player[], altShotScores: AltShotSco
     let unfinished = 0; const sig: string[] = [];
     (game.pairings || []).forEach((pr) => {
       const pa = playerOf(pr.a), pb = playerOf(pr.b); if (!pa || !pb) return;
-      const s = matchStatus(resultHoles(game), pa.scores || [], pb.scores || [], chBasis(pa, game.course_par, holes), chBasis(pb, game.course_par, holes), game.allowance_pct ?? 100);
+      const s = matchStatus(resultHoles(game, [pa, pb]), pa.scores || [], pb.scores || [], chBasis(pa, game.course_par, holes), chBasis(pb, game.course_par, holes), game.allowance_pct ?? 100);
       if (!s.result) { unfinished++; personal[pkey(pa)] = `your match with ${pb.display_name} was unfinished`; personal[pkey(pb)] = `your match with ${pa.display_name} was unfinished`; sig.push(`${pr.a}-${pr.b}:open`); return; }
       sig.push(`${pr.a}-${pr.b}:${s.lead}:${s.result}`);
       if (s.lead === 0) { personal[pkey(pa)] = `you halved with ${pb.display_name}`; personal[pkey(pb)] = `you halved with ${pa.display_name}`; return; }

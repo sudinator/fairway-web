@@ -18,7 +18,7 @@ const root=path.resolve(__dirname,'..');let checks=0;function ok(value,message){
  await render({kind,n,mode,long:true});if(kind==='dashboard'&&n){await page.getByText('GIR',{exact:true}).first().click();await page.waitForTimeout(80);}const g=await geometry();ok(!g.issues.length,JSON.stringify({width,kind,n,mode,...g}));cases++;}
  // Every detail view is opened from the real Dashboard, including hidden More sections.
  await render({kind:'dashboard',n:29,long:true});while(await page.getByRole('button',{name:'＋ More',exact:true}).count())await page.getByRole('button',{name:'＋ More',exact:true}).first().click({force:true});
- for(const label of ['Rounds','Avg vs par · 18H','Best round · 18H','Avg differential','Stableford avg','Avg on par 3s','Avg on par 4s','Avg on par 5s','Fairways hit','GIR','Scrambling','Putts / round','Sand saves','3+ putts / round','Recorded penalties']){await page.getByText(label,{exact:true}).first().click({force:true});await page.waitForTimeout(50);const title=page.getByText('· TREND',{exact:false}).last();ok(await title.count(),label+' trend opens');const g=await geometry();ok(!g.issues.length,JSON.stringify({width,label,...g}));await page.getByRole('button',{name:'Close',exact:true}).last().click({force:true});}
+ for(const label of ['Rounds','Avg vs par · 18H','Best round · 18H','Avg differential','Stableford avg','Avg on par 3s','Avg on par 4s','Avg on par 5s','Fairways hit','GIR','Scrambling','Putts / round','Sand saves','3+ putts / round','Penalties / round']){await page.getByText(label,{exact:true}).first().click({force:true});await page.waitForTimeout(50);const title=page.getByText('· TREND',{exact:false}).last();ok(await title.count(),label+' trend opens');const g=await geometry();ok(!g.issues.length,JSON.stringify({width,label,...g}));await page.getByRole('button',{name:'Close',exact:true}).last().click({force:true});}
  }
  // Approved recent-form UI: real selectors, baseline colours, eligibility and reversible range changes.
  await page.setViewportSize({width:390,height:1100});
@@ -36,7 +36,7 @@ const root=path.resolve(__dirname,'..');let checks=0;function ok(value,message){
  ok(JSON.stringify(await form.locator('circle[data-round-value]').evaluateAll(es=>es.map(e=>[e.getAttribute('data-round-value'),e.getAttribute('fill')])))===JSON.stringify(firstDots),'range round trip restores values and colours');
  ok((await form.textContent()).includes('Previous 5:'),'preceding-five comparison available');
  while(await page.getByRole('button',{name:'＋ More',exact:true}).count())await page.getByRole('button',{name:'＋ More',exact:true}).first().click({force:true});
- for(const label of ['Avg differential','Stableford avg','Fairways hit','GIR','Scrambling','Putts / round','Sand saves','Recorded penalties']){
+ for(const label of ['Avg differential','Stableford avg','Fairways hit','GIR','Scrambling','Putts / round','Sand saves','Penalties / round']){
    await page.getByText(label,{exact:true}).first().click({force:true});await page.waitForTimeout(120);
    const detail=page.getByText('· TREND',{exact:false}).last().locator('../..');
    const points=detail.locator('circle[data-round-value]');

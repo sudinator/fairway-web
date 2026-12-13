@@ -2,7 +2,7 @@ import type { Game, Player } from "./game-types";
 import { scrambleMatchProgress } from "./scramble";
 import { colosseumMatches } from "./colosseum";
 import { lowdownCards, lowdownMatches } from "./lowdown";
-import { altShotProgress, computeTrifecta, fourballProgress, matchCloseoutStatus, matchProgress, type FourballMember, resultHoles } from "./golf";
+import { altShotProgress, computeTrifecta, fourballProgress, matchCloseoutStatus, matchProgress, type FourballMember, resultHoles, playOrder, mapInPlayOrder } from "./golf";
 import { pkey, chBasis, altShotSides, scrambleTeamHandicapFor } from "./game-shape";
 import { readAltShotSideScores } from "./alt-shot-scores";
 import { canonicalAltShotGross, type AltShotScoreRow } from "./alt-shot-side-scores";
@@ -189,7 +189,8 @@ export function scoreCompetitionGame(game: Game, players: Player[], altShotScore
       const pa = playerOf(pr.a), pb = playerOf(pr.b);
       const ta = teamOf(pr.a), tb = teamOf(pr.b);
       if (!pa || !pb || !ta || !tb || ta === tb) continue;
-      const st = matchCloseoutStatus(matchProgress(resultHoles(game), pa.scores || [], pb.scores || [], chBasis(pa, game.course_par, holesCount), chBasis(pb, game.course_par, holesCount), game.allowance_pct ?? 100), holesCount);
+      const rh = resultHoles(game, [pa, pb]);   // 212.149: the pair's start hole sets play order
+      const st = matchCloseoutStatus(matchProgress(rh, pa.scores || [], pb.scores || [], chBasis(pa, game.course_par, holesCount), chBasis(pb, game.course_par, holesCount), game.allowance_pct ?? 100), holesCount, playOrder(rh));
       const started = st.thru > 0;
       const decided = st.decided;
       const reversed = ta === "B" && tb === "A";
@@ -245,14 +246,17 @@ export function scoreCompetitionGame(game: Game, players: Player[], altShotScore
     const ta = teamOf(f.a[0]), tb = teamOf(f.b[0]);
     if (!ta || !tb || ta === tb) continue;
     let st: { thru: number; lead: number; result: string; decided: boolean } | null = null;
+    // 212.149: the foursome's shared start hole (every player row in it) sets play order
+    const rh = resultHoles(game, [...f.a, ...f.b].map(playerOf).filter(Boolean));
+    const ord = playOrder(rh);
     if (game.game_type === "scramble") {
       // 212.3: team v team — each team's handicap by the game's method (the one rule, lib/game-shape), its canonical
       // team scores, and the scramble engine's running lead through the shared closeout, as every other session.
       const aH = scrambleTeamHandicapFor(game as never, players as never, f.a[0]) ?? 0;
       const bH = scrambleTeamHandicapFor(game as never, players as never, f.b[0]) ?? 0;
-      st = matchCloseoutStatus(scrambleMatchProgress(resultHoles(game) as never,   // 212.143: closed once ended
+      st = matchCloseoutStatus(scrambleMatchProgress(rh as never,   // 212.143: closed once ended
         { scores: canonicalAltShotGross(altShotScores, f.id, "a", holesCount, null), handicap: aH },
-        { scores: canonicalAltShotGross(altShotScores, f.id, "b", holesCount, null), handicap: bH }), holesCount);
+        { scores: canonicalAltShotGross(altShotScores, f.id, "b", holesCount, null), handicap: bH }), holesCount, ord);
     } else if (game.game_type === "alt_shot") {
       if (f.a.length !== 2 || f.b.length !== 2) continue;
       const aRows = f.a.map(playerOf), bRows = f.b.map(playerOf);
@@ -262,7 +266,7 @@ export function scoreCompetitionGame(game: Game, players: Player[], altShotScore
       const bLegacy = readAltShotSideScores(bRows[0]!.scores, bRows[1]!.scores, holesCount);
       const aGross = canonicalAltShotGross(altShotScores, f.id, "a", holesCount, aLegacy.gross);
       const bGross = canonicalAltShotGross(altShotScores, f.id, "b", holesCount, bLegacy.gross);
-      st = matchCloseoutStatus(altShotProgress(resultHoles(game), { ids: f.a, chs: [sides.aCh, 0], gross: aGross } as never, { ids: f.b, chs: [sides.bCh, 0], gross: bGross } as never), holesCount);
+      st = matchCloseoutStatus(altShotProgress(rh, { ids: f.a, chs: [sides.aCh, 0], gross: aGross } as never, { ids: f.b, chs: [sides.bCh, 0], gross: bGross } as never), holesCount, ord);
     } else {
       const members: FourballMember[] = [...f.a, ...f.b].map((id) => {
         const p = playerOf(id);
@@ -270,17 +274,18 @@ export function scoreCompetitionGame(game: Game, players: Player[], altShotScore
       });
       if (game.game_type === "trifecta") {
         if (f.a.length !== 2 || f.b.length !== 2) continue;
-        const tri = computeTrifecta(resultHoles(game), members, f.a, f.b, game.allowance_pct ?? 100, "best_ball", !!f.swap);
+        const tri = computeTrifecta(rh, members, f.a, f.b, game.allowance_pct ?? 100, "best_ball", !!f.swap);
         for (let contestIndex = 0; contestIndex < tri.contests.length; contestIndex++) {
           const contest = tri.contests[contestIndex];
           let runningLead = 0;
-          const progress = contest.perHole.map((hole) => {
+          const progress = mapInPlayOrder(rh, (_h, hi) => {   // 212.149
+            const hole = contest.perHole[hi];
             if (hole.r == null) return null;
             if (hole.r > 0) runningLead++;
             else if (hole.r < 0) runningLead--;
             return runningLead;
           });
-          const contestStatus = matchCloseoutStatus(progress, holesCount);
+          const contestStatus = matchCloseoutStatus(progress, holesCount, ord);
           const started = contestStatus.thru > 0;
           const decided = contestStatus.decided;
           const reversed = ta === "B" && tb === "A";
@@ -300,7 +305,7 @@ export function scoreCompetitionGame(game: Game, players: Player[], altShotScore
         }
         continue;
       }
-      st = matchCloseoutStatus(fourballProgress(resultHoles(game), members, f.a, f.b, game.allowance_pct ?? 100, game.team_score_mode === "aggregate" ? "aggregate" : "best_ball"), holesCount);
+      st = matchCloseoutStatus(fourballProgress(rh, members, f.a, f.b, game.allowance_pct ?? 100, game.team_score_mode === "aggregate" ? "aggregate" : "best_ball"), holesCount, ord);
     }
     const started = st.thru > 0;
     const decided = st.decided;

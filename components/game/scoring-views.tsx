@@ -1,4 +1,6 @@
 "use client";
+import { matchHoles } from "@/lib/game-results";   // 212.149
+import { withPlayStart, sharedStartHole, playOrder, rowsInPlayOrder } from "@/lib/golf";   // 212.149: play order
 import { noSplit } from "@/lib/no-split";
 import { HeadToHeadCard } from "@/components/game/head-to-head-card";
 import { askConfirm } from "@/components/confirm";
@@ -184,7 +186,7 @@ export function SkinsView({ game, players, user, isCreator, mode, onChanged }: {
         const p = playerOf(uid);
         return { id: uid, gross: p?.scores || [], ch: p ? chBasis(p, game.course_par, game.holes_meta?.length) : null, noShow: !!p?.no_show };
       });
-      const result = computeTeamBestBallSkins(resultHoles(game), members, f.a, f.b, game.allowance_pct ?? 100, game.team_score_mode === "aggregate" ? "aggregate" : "best_ball", skinsTieOf(game));
+      const result = computeTeamBestBallSkins(matchHoles(game, players, [...f.a, ...f.b]), members, f.a, f.b, game.allowance_pct ?? 100, game.team_score_mode === "aggregate" ? "aggregate" : "best_ball", skinsTieOf(game));
       return { f, result };
     });
     const carrying = cards.reduce((s, c) => s + c.result.carryAtEnd, 0);
@@ -261,7 +263,7 @@ export function SkinsView({ game, players, user, isCreator, mode, onChanged }: {
     const matchCards = game.pairings.map((pr, idx) => {
       const pa = skinPlayerOf(pr.a), pb = skinPlayerOf(pr.b);
       if (!pa || !pb) return null;
-      return { idx, pr, pa, pb, result: computeHeadToHeadSkins(resultHoles(game), pa, pb, game.allowance_pct ?? 100, skinsTieOf(game)) };
+      return { idx, pr, pa, pb, result: computeHeadToHeadSkins(matchHoles(game, players, [pr.a, pr.b]), pa, pb, game.allowance_pct ?? 100, skinsTieOf(game)) };
     }).filter(Boolean) as { idx: number; pr: { a: string; b: string }; pa: SkinPlayer; pb: SkinPlayer; result: ReturnType<typeof computeHeadToHeadSkins> }[];
     const totals: Record<string, number> = {};
     matchCards.forEach(({ result }) => Object.entries(result.skinsBySide).forEach(([id, n]) => { totals[id] = (totals[id] || 0) + n; }));
@@ -346,8 +348,9 @@ export function SkinsView({ game, players, user, isCreator, mode, onChanged }: {
   players.forEach((p) => (nameById[p.id] = p.display_name));
   const skinPlayers: SkinPlayer[] = players.map((p) => ({ id: p.id, name: p.display_name, gross: p.scores || [], ch: chBasis(p, game.course_par, game.holes_meta?.length) }));
   const isSplit = game.skins_mode === "split";
-  const result = computeSkins(game.holes_meta, skinPlayers, game.allowance_pct ?? 100, isSplit ? "split" : "carryover");
-  const firstUndecided = result.holes.find((h) => !h.decided);
+  const sh = withPlayStart(game.holes_meta || [], sharedStartHole(players));   // 212.149: carry-overs in play order
+  const result = computeSkins(sh, skinPlayers, game.allowance_pct ?? 100, isSplit ? "split" : "carryover");
+  const firstUndecided = playOrder(sh).map((i) => result.holes[i]).find((h) => !h.decided);
   const carrying = firstUndecided ? firstUndecided.carriedIn : result.carryAtEnd;
   const intoHole = firstUndecided ? firstUndecided.hole : null;
   const totals = [...players].sort((a, b) => (result.skinsByPlayer[b.id] || 0) - (result.skinsByPlayer[a.id] || 0));
@@ -708,7 +711,7 @@ export function MatchView({
         const pa = reverseTeamDisplay ? rawB : rawA;
         const pb = reverseTeamDisplay ? rawA : rawB;
 
-        const st = matchStatus(resultHoles(game),
+        const st = matchStatus(resultHoles(game, [pa, pb]),
           pa.scores || [],
           pb.scores || [],
           chBasis(pa, game.course_par, game.holes_meta?.length),
@@ -801,7 +804,7 @@ export function MatchView({
                     const sideOf = (p: typeof pa) => ({ name: p.display_name, gross: game.holes_meta.map((_, h) => p.scores?.[h] ?? null), strokes: game.holes_meta.map((x) => strokeSets(game, p, x.si, players).find((set) => set.key === "opponent")?.strokes ?? 0) });
                     const give = Math.round(aL) - Math.round(aR);
                     const stakes = `${give > 0 ? `${iAmIn ? "You get" : `${L.display_name} gets`} ${give}` : give < 0 ? `${R.display_name} gets ${-give}` : "Level"} · strokes off the difference`;
-                    return <HeadToHeadCard holes={resultHoles(game)} a={sideOf(L)} b={sideOf(R)} basis="opponent" aIsViewer={iAmIn} stakes={stakes} host="greenLight" />;
+                    return <HeadToHeadCard holes={resultHoles(game, [L, R])} a={sideOf(L)} b={sideOf(R)} basis="opponent" aIsViewer={iAmIn} stakes={stakes} host="greenLight" />;
                   })()}
                 </div>
               )}
@@ -1164,7 +1167,7 @@ export function FourballView({
       if (!f.a.length || !f.b.length) return;
       const ta = playerOf(f.a[0])?.team, tb = playerOf(f.b[0])?.team;
       if (!ta || !tb || ta === tb) return;
-      const r = computeTrifecta(resultHoles(game), members4(f), f.a, f.b, game.allowance_pct ?? 100, teamScoreMode, !!f.swap);
+      const r = computeTrifecta(matchHoles(game, players, [...f.a, ...f.b]), members4(f), f.a, f.b, game.allowance_pct ?? 100, teamScoreMode, !!f.swap);
       r.contests.forEach((c) => {
         const aLive = c.aIds.some((id) => !playerOf(id)?.no_show);
         const bLive = c.bIds.some((id) => !playerOf(id)?.no_show);
@@ -1334,13 +1337,13 @@ export function FourballView({
         const alt = full ? altShotInputs(f) : null;
         const st = full
           ? (isAltShot
-            ? (alt ? altShotStatus(resultHoles(game), alt.a as never, alt.b as never) : null)
-            : fourballStatus(resultHoles(game), ms, f.a, f.b, game.allowance_pct ?? 100, game.team_score_mode === "aggregate" ? "aggregate" : "best_ball"))
+            ? (alt ? altShotStatus(matchHoles(game, players, [...f.a, ...f.b]), alt.a as never, alt.b as never) : null)
+            : fourballStatus(matchHoles(game, players, [...f.a, ...f.b]), ms, f.a, f.b, game.allowance_pct ?? 100, game.team_score_mode === "aggregate" ? "aggregate" : "best_ball"))
           : null;
         const myKey = players.find((p) => p.user_id === user.id)?.user_id ?? user.id;
         const mine = f.a.includes(myKey) || f.b.includes(myKey);
         const matchDecided = !!st && st.thru > 0 && (st.thru === game.holes_meta.length || Math.abs(st.lead) > game.holes_meta.length - st.thru);
-        const tri = isTrifecta && full ? computeTrifecta(resultHoles(game), ms, f.a, f.b, game.allowance_pct ?? 100, teamScoreMode, !!f.swap) : null;
+        const tri = isTrifecta && full ? computeTrifecta(matchHoles(game, players, [...f.a, ...f.b]), ms, f.a, f.b, game.allowance_pct ?? 100, teamScoreMode, !!f.swap) : null;
         // Show the LIVE provisional match tally (who currently leads each contest) rather than
         // 0–0 until matches settle.
         const triTally = tri
@@ -1382,7 +1385,7 @@ export function FourballView({
                   return (
                     <React.Fragment key={ci}>
                       <TrifectaContestRow c={c} aNames={aNames} bNames={bNames} prefix={c.kind === "team" ? "Team · " : undefined} open={isOpen} onToggle={() => setOpenKey(isOpen ? null : key)} />
-                      {isOpen && <HoleDetail rows={c.settled ? c.perHole.slice(0, c.thru) : c.perHole} aLabel={aLabel} bLabel={bLabel} aColor={aColor} bColor={bColor} />}
+                      {isOpen && <HoleDetail rows={rowsInPlayOrder(c.perHole, matchHoles(game, players, [...f.a, ...f.b]), c.settled ? c.thru : undefined)} aLabel={aLabel} bLabel={bLabel} aColor={aColor} bColor={bColor} />}
                     </React.Fragment>
                   );
                 })}
@@ -1398,8 +1401,9 @@ export function FourballView({
               const key = `${f.id}-${isAltShot ? "as" : "fb"}`;
               const isOpen = openKey === key;
               const detail = isAltShot && alt
-                ? altShotHoleDetail(resultHoles(game), alt.a as never, alt.b as never)
-                : fourballHoleDetail(resultHoles(game), ms, f.a, f.b, game.allowance_pct ?? 100);
+                ? altShotHoleDetail(matchHoles(game, players, [...f.a, ...f.b]), alt.a as never, alt.b as never)
+                : fourballHoleDetail(matchHoles(game, players, [...f.a, ...f.b]), ms, f.a, f.b, game.allowance_pct ?? 100);
+              const detailRows = rowsInPlayOrder(detail as { r: number | null }[], matchHoles(game, players, [...f.a, ...f.b])) as typeof detail;   // 212.149
               return (
                 <div style={{ marginTop: 6 }}>
                   <TrifectaContestRow
@@ -1409,7 +1413,7 @@ export function FourballView({
                     open={isOpen}
                     onToggle={() => setOpenKey(isOpen ? null : key)}
                   />
-                  {isOpen && <HoleDetail rows={detail} aLabel={isAltShot ? (isTeam ? teamName(playerOf(f.a[0])?.team) : "Pair 1") : firstName(f.a[0]) + "'s"} bLabel={isAltShot ? (isTeam ? teamName(playerOf(f.b[0])?.team) : "Pair 2") : firstName(f.b[0]) + "'s"} aColor={C.birdie} bColor={C.bogey} />}
+                  {isOpen && <HoleDetail rows={detailRows} aLabel={isAltShot ? (isTeam ? teamName(playerOf(f.a[0])?.team) : "Pair 1") : firstName(f.a[0]) + "'s"} bLabel={isAltShot ? (isTeam ? teamName(playerOf(f.b[0])?.team) : "Pair 2") : firstName(f.b[0]) + "'s"} aColor={C.birdie} bColor={C.bogey} />}
                 </div>
               );
             })()}

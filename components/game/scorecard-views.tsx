@@ -50,7 +50,7 @@ import {
   type BetPlayer,
   type BetSplit,
   markerOwnsMyRow,
-  mergeBackupRow, playedThrough } from "@/lib/golf";
+  mergeBackupRow, playedThrough, sharedStartHole } from "@/lib/golf";
 import { lowdownSitOuts, lowdownCards, lowdownTeamsOf } from "@/lib/lowdown";
 import { pkey, chBasis, shapeOf, dotStrokes, fullStrokes, strokeSets, altShotSides, scrambleTeamHandicapFor } from "@/lib/game-shape";
 import { randomTeeGroups, teamGroupSlotChoices, type GPlayer, groupShapeOk, allowsOneShortGroup } from "@/lib/grouping";
@@ -318,7 +318,10 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
   // alternate shot). A no-show isn't expected to score; a Lowdown sit-out needn't.
   // in PLAY order (a shotgun start on 10 runs 10..18, 1..9 — cold review): the holes the card has played through, the
   // furthest one still coming in. A team column (scramble / alternate shot) is never "a no-show" — its first member may be.
-  const cardThrough = playedThrough(cols.filter((c): c is Extract<typeof c, { type: "player" }> => c.type === "player").map((c) => (c.p.scores || []) as (number | null)[]), meta.length);
+  const cardPlayers = cols.filter((c): c is Extract<typeof c, { type: "player" }> => c.type === "player");
+  // 212.149: the server's start hole for the card's group, when it knows one, wins over the guess from the gaps
+  const cardStart = sharedStartHole(cardPlayers.map((c) => c.p)), cardStartIdx = cardStart == null ? -1 : meta.findIndex((m) => m.n === cardStart);
+  const cardThrough = playedThrough(cardPlayers.map((c) => (c.p.scores || []) as (number | null)[]), meta.length, false, cardStartIdx >= 0 ? cardStartIdx : null);
   const isMissing = (p: Player, i: number, team = false) => cardThrough.through[i] && i !== cardThrough.last && (team || !p.no_show) && !((p.scores?.[i] ?? 0) > 0) && !sitOuts?.get(pkey(p))?.has(i);
   const missingList = (() => {
     const byHole: { hole: number; names: string[] }[] = [];

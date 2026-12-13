@@ -11,7 +11,6 @@ import { roundStats, isGIR } from "@/lib/round-stats";
 import { chBasis } from "@/lib/game-shape";
 
 export type EmailRound = {
-  penalties_tracked?: boolean;
   id: string; course: string; tee_name?: string | null; played_at: string; course_handicap: number | null;
   handicap_index?: number | null; rating?: number | null; slope?: number | null;
   course_handicap_source?: "derived" | "manual" | null;
@@ -174,6 +173,8 @@ ${highlights.length ? `<tr><td style="padding:12px 22px 0"><div style="font-size
   const text = [subject, "", sub.replace(/<[^>]+>/g, ""), `Gross ${gross} · Net ${net}${pos}`, ...highlights.map((h) => "• " + h.replace(/<[^>]+>/g, "")), "",
     o.recapUrl, "", `Turn off round summaries: ${o.unsubscribeUrl}`].join("\n");
   const fingerprint = JSON.stringify({ gross, net, pos: g?.position ?? null, headline: g?.headline ?? null, standout: g?.standoutBetter ?? null,
-    holes: holes.map((h) => [h.hole_number, h.strokes, h.putts, h.fairway, h.penalties, h.sand ?? null]) });
+    // 212.148: penalties/sand read as 0/false so 0246 turning a default 0/false into null never looks like a correction
+    // (no historical "Updated:" resend — the same fingerprint before and after the rule).
+    holes: holes.map((h) => [h.hole_number, h.strokes, h.putts, h.fairway, h.penalties ?? 0, h.sand ?? false]) });
   return { subject, html, text, fingerprint };
 }

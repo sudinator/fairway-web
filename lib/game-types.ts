@@ -91,6 +91,8 @@ export type Player = {
   group_locked?: boolean | null; // this player's tee group has been finished/locked
   clock_start?: string | null; // when this player first entered a score (round clock)
   clock_end?: string | null; // when this player finished the last hole (round clock)
+  /** 212.149 (0247): the hole this player's tee group started on — server-set from the score audit; null = hole order */
+  start_hole?: number | null;
 };
 
 // A tee-time handoff seeding a new game (players + guests to prefill in CreateGame).

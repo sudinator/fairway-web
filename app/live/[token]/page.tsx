@@ -1,5 +1,6 @@
 "use client";
 
+import { withPlayStart, sharedStartHole } from "@/lib/golf";   // 212.149: play order
 import { noSplit } from "@/lib/no-split";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { fmtSkins } from "@/lib/skins-format";
@@ -36,6 +37,8 @@ type LivePlayer = {
   team: string | null; tee_group: number | null; no_show: boolean;
   scores: (number | null)[]; putts: (number | null)[]; fairways: ("hit" | "miss" | "left" | "right" | null)[];
   penalties: (number | null)[]; sand: (boolean | null)[];
+  /** 212.149 (0247): the group's start hole — matches run in play order */
+  start_hole?: number | null;
 };
 type LiveGame = {
   name: string; course: string; course_par: number | null;
@@ -121,7 +124,7 @@ function teamScores(game: LiveGame, players: LivePlayer[], pairings: LiveData["p
     const legs = liveLegs(
       { game_type: game.game_type, status: game.status, allowance_pct: game.allowance_pct, team_score_mode: game.team_score_mode, course_par: game.course_par, teams,
         lowdown_count: game.lowdown_count, lowdown_mode: game.lowdown_mode, lowdown_rotation: game.lowdown_rotation },
-      Object.fromEntries(Object.entries(byId).map(([k, v]) => [k, { id: v.id, ch: v.ch, course_handicap_source: v.course_handicap_source, team: v.team, no_show: v.no_show, scores: v.scores || [] }])),
+      Object.fromEntries(Object.entries(byId).map(([k, v]) => [k, { id: v.id, ch: v.ch, course_handicap_source: v.course_handicap_source, team: v.team, no_show: v.no_show, scores: v.scores || [], start_hole: v.start_hole ?? null }])),
       pairings, foursomes, meta, allowance, altShotScores,
     );
     legs.forEach((leg) => {
@@ -134,7 +137,7 @@ function teamScores(game: LiveGame, players: LivePlayer[], pairings: LiveData["p
   } else if (game.game_type === "trifecta") {
     foursomes.forEach((f) => {
       const aIds = (f.a || []).filter(Boolean) as string[]; const bIds = (f.b || []).filter(Boolean) as string[];
-      const tri = computeTrifecta(resultHoles({ status: game.status, holes_meta: meta } as never), mkMembers([...aIds, ...bIds]), aIds, bIds, allowance, game.team_score_mode || "best_ball", !!f.swap);
+      const tri = computeTrifecta(resultHoles({ status: game.status, holes_meta: meta } as never, [...aIds, ...bIds].map((id) => byId[id])), mkMembers([...aIds, ...bIds]), aIds, bIds, allowance, game.team_score_mode || "best_ball", !!f.swap);
       addPts(pts, teamOf(aIds[0]), tri.aPts); addPts(pts, teamOf(bIds[0]), tri.bPts);
       tri.contests.forEach((c) => {
         const aLive = c.aIds.some((id) => !players.find((p) => p.id === id)?.no_show);
@@ -188,7 +191,7 @@ function statusFor(p: LivePlayer, game: LiveGame, pairings: LiveData["pairings"]
   if (game.game_type === "match") {
     const pr = pairings.find((x) => x.a === p.id || x.b === p.id); if (!pr) return "";
     const a = pr.a ? byId[pr.a] : null, b = pr.b ? byId[pr.b] : null; if (!a || !b) return "";
-    const st = matchStatus(resultHoles({ status: game.status, holes_meta: meta } as never), a.scores || [], b.scores || [], a.ch, b.ch, allowance);
+    const st = matchStatus(resultHoles({ status: game.status, holes_meta: meta } as never, [a, b]), a.scores || [], b.scores || [], a.ch, b.ch, allowance);
     if (st.thru === 0) return "not started";
     const lead = pr.a === p.id ? st.lead : -st.lead;
     if (st.result !== "") { if (st.lead === 0) return "halved"; return lead > 0 ? `won ${st.result}` : `lost ${st.result}`; }
@@ -198,7 +201,7 @@ function statusFor(p: LivePlayer, game: LiveGame, pairings: LiveData["pairings"]
     const f = foursomes.find((x) => (x.a || []).includes(p.id) || (x.b || []).includes(p.id)); if (!f) return "";
     const aIds = (f.a || []).filter(Boolean) as string[]; const bIds = (f.b || []).filter(Boolean) as string[];
     const members = [...aIds, ...bIds].map((id) => { const q = byId[id]; return { id, gross: q?.scores || [], ch: liveCh(q?.ch ?? null, meta.length, q?.course_handicap_source), noShow: !!q?.no_show }; });
-    const st = fourballStatus(resultHoles({ status: game.status, holes_meta: meta } as never), members, aIds, bIds, allowance);
+    const st = fourballStatus(resultHoles({ status: game.status, holes_meta: meta } as never, [...aIds, ...bIds].map((id) => byId[id])), members, aIds, bIds, allowance);
     if (st.thru === 0) return "not started";
     const lead = aIds.includes(p.id) ? st.lead : -st.lead;
     if (lead === 0) return "all square";
@@ -657,7 +660,7 @@ function MatchupsBlock({ game, byId, pairings, foursomes, meta, allowance, altSh
   // own answers (lib/live-parity.diff.test.ts). Display stays local to this route; arithmetic does not.
   const legs: LiveLeg[] = liveLegs(
     { game_type: gt, status: game.status, allowance_pct: game.allowance_pct, team_score_mode: game.team_score_mode },
-    Object.fromEntries(Object.entries(byId).map(([k, v]) => [k, { id: v.id, ch: v.ch, course_handicap_source: v.course_handicap_source, team: v.team, no_show: v.no_show, scores: v.scores || [] }])),
+    Object.fromEntries(Object.entries(byId).map(([k, v]) => [k, { id: v.id, ch: v.ch, course_handicap_source: v.course_handicap_source, team: v.team, no_show: v.no_show, scores: v.scores || [], start_hole: v.start_hole ?? null }])),
     pairings,
     foursomes,
     meta,
@@ -753,7 +756,7 @@ function SkinsCarry({ game, players, meta, allowance }: { game: LiveGame; player
   // nothing; team skins (1:1, 2 v 2) are scored match by match (lib/live-skins), so a field-wide pot is not their game.
   if (game.skins_mode === "split" || (game.teams || []).length === 2) return null;
   const sp: SkinPlayer[] = players.map((p) => ({ id: p.id, name: p.display_name, gross: p.scores || [], ch: liveCh(p.ch, meta.length, p.course_handicap_source) }));
-  const res = computeSkins(meta, sp, allowance);
+  const res = computeSkins(withPlayStart(meta, sharedStartHole(players)), sp, allowance);   // 212.149: play order
   const carried = res.holes.filter((h) => h.decided && h.winnerId === null).map((h) => h.hole);
   const bigWins = res.holes.filter((h) => h.decided && h.winnerId && h.value > 1).map((h) => ({ hole: h.hole, value: h.value, who: players.find((p) => p.id === h.winnerId)?.display_name || "" }));
   if (!carried.length && !bigWins.length && res.carryAtEnd <= 0) return null;

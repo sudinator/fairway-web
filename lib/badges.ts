@@ -177,7 +177,7 @@ export function evaluateRound(r: Round, prior: PriorBadges): Award[] {
 
     // Penalties
     if (holes.length >= 18 && holes.every((h) => h.strokes != null)) {
-      if (completePenaltyRound(r,18) && holes.reduce((s, h) => s + h.penalties, 0) === 0) add("no_penalties", "count");
+      if (completePenaltyRound(r,18) && holes.reduce((s, h) => s + (h.penalties || 0), 0) === 0) add("no_penalties", "count");
     }
 
     // Fairways / greens (best in a round)

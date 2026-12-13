@@ -19,7 +19,7 @@ begin
       ('group_members','is_support'),
       ('group_guests','archived'),
       ('rounds','status'),
-      ('holes','sand'),
+      -- holes.sand: nullable with no default since 0246 (unknown until a stat is recorded; normalize_hole_stats fills it)
       ('group_invites','multi'), ('group_invites','use_count')
     );
   if missing is not null then
