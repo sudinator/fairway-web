@@ -32,7 +32,10 @@ export function scrambleResults(game: Game, players: Player[], rows: AltShotScor
   const matches = mode !== "match" ? [] : groups.flatMap((g) => {
     const a = teams.find((t) => t.groupId === g.id && t.side === "a"), b = teams.find((t) => t.groupId === g.id && t.side === "b");
     if (!a || !b) return [];
-    const status = scrambleMatch(holes as never, { scores: a.scores, handicap: a.handicap }, { scores: b.scores, handicap: b.handicap });
+    // 212.152: the match walks its holes in the group's play order (the start hole the server worked out from when the
+    // team scores came in, 0250) — a shotgun group on 15 closes out by holes PLAYED, not by hole number
+    const groupPlayers = [...(g.a || []), ...(g.b || [])].map((k) => byKey.get(k)).filter((p): p is Player => !!p);
+    const status = scrambleMatch(resultHoles(game, groupPlayers) as never, { scores: a.scores, handicap: a.handicap }, { scores: b.scores, handicap: b.handicap });
     const leader = status.lead > 0 ? a.name : b.name;
     const line = status.thru === 0 ? "Not started"
       : status.decided ? (status.lead === 0 ? "Halved" : `${leader} won ${status.result}`)

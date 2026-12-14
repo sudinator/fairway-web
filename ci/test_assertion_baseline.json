@@ -1,5 +1,5 @@
 {
-  "total": 448062,
+  "total": 448064,
   "suites": {
     "(unnamed suites)": 522,
     "add player blocked": 4,
@@ -108,7 +108,7 @@
     "scoring matrix": 3698,
     "scramble groups": 30,
     "scramble no-shows": 16,
-    "scramble screens": 57,
+    "scramble screens": 59,
     "scramble simulation": 1,
     "screen render": 67,
     "season entry": 6,

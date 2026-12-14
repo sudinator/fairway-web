@@ -217,7 +217,7 @@ export function liveLegs(
         const aIds = f.a.filter(Boolean) as string[], bIds = f.b.filter(Boolean) as string[];
         const chs = (ids: string[]) => ids.map((id) => byId[id]?.ch ?? 0);
         const aH = liveScrambleTeamHandicap(game as never, chs(aIds), f.a_hcp), bH = liveScrambleTeamHandicap(game as never, chs(bIds), f.b_hcp);
-        const progress = scrambleMatchProgress(m as never,
+        const progress = scrambleMatchProgress(legHoles([...aIds, ...bIds]) as never,   // 212.152: the group's play order (0250)
           { scores: canonicalAltShotGross(altShotScores as never, f.id, "a", holes, null), handicap: aH },
           { scores: canonicalAltShotGross(altShotScores as never, f.id, "b", holes, null), handicap: bH });
         return fromProgress(progress, aIds, bIds, "team");

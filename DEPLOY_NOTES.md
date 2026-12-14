@@ -1,3 +1,40 @@
+## 212.152.261213 — Scramble and alternate shot follow the hole each group teed off on (shotgun starts included)
+
+**Migration 0250_side_score_start_hole.sql required** (after 0249; apply before the code). (Owner, Dec 13: "scrambles are typically shot gun style specially for large groups. If not a shotgun, and every group starts at the same hole then the scoring by group will give it away for the game"; "if so build it".)
+
+212.149 put own-ball matches in play order, from when each group's scores reached the server. Scramble and alternate-shot team scores are stored per hole with only a last-updated time, so they stayed in hole order. Now:
+
+1. **When each team hole was first scored (0250).** `game_alt_shot_scores.first_scored_at` is set by the server only: a client value is ignored, and a correction keeps the original time. Rows from before 0250 have none. Their last-updated time stands in, and that IS the first entry for every hole never corrected, so **past games are covered too.**
+2. **Each group's start hole (0250 recompute_side_start_holes).** Per group (foursome), each hole's time is the earlier of its two teams' first entries. The start comes from the same rule as own-ball groups (`compute_start_hole`, 0247). A shotgun is handled with no setting: every group gets its own start.
+   **Owner's fallback:** a group with fewer than 3 timed holes is unclear and takes the start most clear groups in the game share. With no clear group, it keeps what it had.
+   The start goes on the group's players (`game_players.start_hole`, server-only since 0247), which every match engine already reads. Kept in step by triggers on every team-score save; resets are honoured.
+3. **The app:** scramble matches now walk each group's play order in the results, the recap, the Cup tally, the live share page and the live summary. Alternate shot already read the players' start hole. Stroke-play scramble leaderboards don't depend on order and are unchanged.
+4. **Backfill:** every alternate-shot and scramble game with team scores gets its groups' start holes. No team-score row is modified. An ended scramble MATCH whose group teed off after hole 1 can change its margin (the point of the change). Stroke-play scramble results can't change. Before applying 0250 on production, the read-only check in the reply shows which games are involved.
+
+Independent cold review — no P1/P2. Found and fixed (P3):
+- **0247 and 0250 could overwrite each other.** A player's own score write in a scramble made 0247 recompute that tee group, and the next team-score save flipped it back. 0247's rule now leaves alternate-shot and scramble games with team scores alone: one rule per game.
+- **A hole corrected after the end could move the start.** On rows from before 0250 (whose last-updated time stands in), a corrected hole 1 gave start 2. Such a hole now has no time, and a scored-but-untimed hole just before the computed start is taken as the start.
+- **Early in a shotgun, the first group to score 3 holes set everyone's start.** The shared-start fallback now applies only once at least half the groups are clear, or once the game has ended.
+- **SKIP LOCKED could leave one player on an old start for good** (no later save repairs it here). It's a plain update now; the lock order allows it.
+- **Tests added:**
+  - an alternate-shot game with members (keyed by account), 9 holes, scored through updates;
+  - early in a shotgun;
+  - a player's own score write no longer moving the group;
+  - a correction after the end.
+
+Tests: ci/assert-side-start-hole.sql covers:
+- a group playing 10 → 18;
+- a shotgun group on 15 (both teams);
+- a one-hole group taking the shared start;
+- a correction or a client-supplied time can't move the start;
+- rows from before 0250 found from their last-updated times alone;
+- a reset with nothing scored since keeps the starts;
+- internal only.
+
+lib/scramble-render.test.tsx: the same scores give 10&8 from hole 1 and "2 up" after all 18 for a group that teed off on 10.
+
+Deploy: 0250 in the Supabase SQL editor (staging first, after 0248 and 0249), then push.
+
 ## 212.151.261213 — Held groups locked to the take-over; "I'll keep score" can't race a take-over; test clubs out of team rounds; recap says "the last hole"
 
 **Migration 0249_scoring_groups_guard_and_test_club_team_rounds.sql required** (after 0248; apply before the code). Follow-ups from the 212.150 review and the Season Wrapped dry run on production data (owner, Dec 13: "lets do a dry run for season ended recap from production … then lets 3 and 4").

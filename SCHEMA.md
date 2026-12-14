@@ -1,3 +1,7 @@
+## 212.152 — team scores' first entry; scramble / alternate-shot start holes (0250)
+
+game_alt_shot_scores.first_scored_at timestamptz NULL — when the server first received a score for that team on that hole (BEFORE trigger stamp_side_score_first: server clock on first score, kept on correction, a client value ignored; NULL on rows from before 0250, whose updated_at stands in). recompute_side_start_holes(game) — per foursome, the start hole from the lower median of its teams' first-entry times (compute_start_hole, 0247); fewer than 3 timed holes → the start most clear groups share; written to the group's players' game_players.start_hole. Statement triggers track_side_start_holes_ins / _upd. Internal (revoked from every role).
+
 ## 212.151 — held groups guarded (0249)
 
 games.organizer_scoring_groups is now guarded like organizer_scoring_holders: guard_scoring_holders keeps it unchanged unless set_config('bnn.scoring_holder', <game id>) — only organizer_take_group_scoring / organizer_release_group_scoring set it; an insert starts with '{}'. claim_group_marker locks the game row before reading it. team_rounds_in_year skips games in test clubs (groups.is_test).
