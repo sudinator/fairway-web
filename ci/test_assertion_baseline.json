@@ -1,5 +1,5 @@
 {
-  "total": 448059,
+  "total": 448062,
   "suites": {
     "(unnamed suites)": 522,
     "add player blocked": 4,
@@ -115,7 +115,7 @@
     "season rounds": 10,
     "season standings": 15,
     "season standings screen": 18,
-    "season wrapped": 12,
+    "season wrapped": 15,
     "segment schemes": 8,
     "segments": 20,
     "setup draft lifecycle": 10,

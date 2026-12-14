@@ -27,7 +27,7 @@ export type EmailGameContext = {
   /** 210.2: what it was measured against — "field" (8+ players) or "own" (the player's handicap). */
   standoutBasis?: "field" | "own" | null;
   fieldNote?: string | null;      // "on a course that played 2 shots hard"
-  sub?: string | null;            // the recap's second line ("6 of 10 singles went to the 18th")
+  sub?: string | null;            // the recap's second line ("6 of 10 singles went to the last hole")
   groupHtml?: string | null;      // the group's recap (lib/recap-email) — shown BEFORE the member's own round
   /** 212.150: the game's handicap allowance — under 100 the email is at the playing handicap and adds the full-handicap net */
   allowancePct?: number | null;

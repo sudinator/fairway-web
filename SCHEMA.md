@@ -1,3 +1,7 @@
+## 212.151 — held groups guarded (0249)
+
+games.organizer_scoring_groups is now guarded like organizer_scoring_holders: guard_scoring_holders keeps it unchanged unless set_config('bnn.scoring_holder', <game id>) — only organizer_take_group_scoring / organizer_release_group_scoring set it; an insert starts with '{}'. claim_group_marker locks the game row before reading it. team_rounds_in_year skips games in test clubs (groups.is_test).
+
 ## 212.150 — scoring take-over by organizer or admin (0248)
 
 games.organizer_scoring_holders jsonb NOT NULL default '{}' — who holds each tee group's scoring after a take-over, `{"<tee_group>": "<user id>"}`. Written only by organizer_take_group_scoring / organizer_release_group_scoring (BEFORE trigger guard_scoring_holders keeps the stored value unless set_config('bnn.scoring_holder', <game id>)). Take-over: the organizer or is_admin(); hand-back: the organizer, the holder or an admin. While a group is held only the holder writes its rows: guard_score_owner reads the holder (fallback the creator), RLS policy scoring_holder_can_update (game_players, UPDATE, authenticated) admits the holder for that tee group only, claim_group_marker refuses a held group. Assertion: ci/assert-scoring-takeover.sql.

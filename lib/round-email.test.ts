@@ -33,7 +33,7 @@ const corrected = holes(18); corrected[1] = { ...corrected[1], strokes: 5 };
 ok(buildRoundEmail({ ...base, holes: corrected, game }).fingerprint !== e.fingerprint, "a score correction changes the fingerprint");
 eq(buildRoundEmail({ ...base, holes: holes(18), game }).fingerprint, e.fingerprint, "the same round gives the same fingerprint");
 // Owner (Oct 2026): a game round shows the GROUP's recap first, then the member's own round.
-const withGroup = buildRoundEmail({ ...base, holes: holes(18), game: { ...game, groupHtml: "<div>HOW THE FIELD PLAYED · group block</div>", sub: "6 of 10 singles went to the 18th" } });
+const withGroup = buildRoundEmail({ ...base, holes: holes(18), game: { ...game, groupHtml: "<div>HOW THE FIELD PLAYED · group block</div>", sub: "6 of 10 singles went to the last hole" } });
 ok(withGroup.html.includes("RED BEAT BLUE") || withGroup.html.includes("Red beat Blue 4½–3½"), "the banner carries the group's result");
 ok(withGroup.html.indexOf("group block") > 0 && withGroup.html.indexOf("group block") < withGroup.html.indexOf("YOUR ROUND"), "the group comes first, then YOUR ROUND");
 ok(withGroup.html.indexOf("YOUR ROUND") < withGroup.html.indexOf("ROUND STATS") && withGroup.html.indexOf("ROUND STATS") < withGroup.html.indexOf("YOUR SCORECARD"), "then the member's stats and scorecard");

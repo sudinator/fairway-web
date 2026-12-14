@@ -78,6 +78,9 @@ begin
   -- the organizer can't name a holder directly (kept silently)
   perform pg_temp.as_user(org); update public.games set organizer_scoring_holders = jsonb_build_object('2', pl) where id = g; perform pg_temp.as_maintenance();
   if (select organizer_scoring_holders ->> '2' from public.games where id = g) is distinct from adm::text then bad := bad || E'\n  a direct write changed the holder'; end if;
+  -- 0249: the held groups can't be changed directly either (the organizer dropping group 2 by API write is ignored)
+  perform pg_temp.as_user(org); update public.games set organizer_scoring_groups = '{}' where id = g; perform pg_temp.as_maintenance();
+  if not (select 2 = any(organizer_scoring_groups) from public.games where id = g) then bad := bad || E'\n  a direct write released a held group'; end if;
 
   -- the organizer takes it over from the admin; the admin can no longer save; a player can't hand it back; the admin can
   perform pg_temp.as_user(org); perform public.organizer_take_group_scoring(g, 2::smallint); perform pg_temp.as_maintenance();
@@ -91,6 +94,15 @@ begin
   if (select (2 = any(organizer_scoring_groups)) or organizer_scoring_holders ? '2' from public.games where id = g) then bad := bad || E'\n  hand-back left the group held'; end if;
   perform pg_temp.as_user(mem); got := pg_temp.allowed(format('select public.claim_group_marker(%L)', g)); perform pg_temp.as_maintenance();
   if not got then bad := bad || E'\n  after hand-back the group could not choose a scorer'; end if;
+
+  -- "I'll keep score" after a take-over is refused and leaves no marker. (The simultaneous case is serialised by 0249's
+  -- KEY SHARE lock on the game row against the take-over's FOR UPDATE — a lock-order property this one-session test can't
+  -- exercise; this checks the outcome the lock guarantees.)
+  perform pg_temp.as_user(adm); perform public.organizer_take_group_scoring(g, 2::smallint); perform pg_temp.as_maintenance();
+  perform pg_temp.as_user(mem); got := pg_temp.allowed(format('select public.claim_group_marker(%L)', g)); perform pg_temp.as_maintenance();
+  if got then bad := bad || E'\n  a claim after a take-over was allowed'; end if;
+  if exists (select 1 from public.game_players where game_id = g and tee_group = 2 and is_marker) then bad := bad || E'\n  a held group has a marker'; end if;
+  perform pg_temp.as_user(adm); perform public.organizer_release_group_scoring(g, 2::smallint); perform pg_temp.as_maintenance();
 
   -- a hold ends with the game: an admin who never handed back can't write the group's rows once it has ended
   update public.game_players set is_marker = false where game_id = g;

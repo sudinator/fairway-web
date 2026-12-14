@@ -55,8 +55,14 @@ async function loadSeason(year: number, rounds: Round[], userId: string, name: s
   const playedWithMost = playedWith[0] ? { name: playedWith[0].name, rounds: playedWith[0].games } : null;
   // 212.7: scramble / alternate-shot rounds count as played (lib/team-rounds)
   let teamRounds: { date: string; course: string; holes: number }[] = [];
-  try { teamRounds = await loadTeamRounds(supabase, userId); } catch { /* optional — the season still builds */ }
-  return buildSeasonSummary({ year, name: names[userId] ?? name, rounds, matches, clubs, playedWithMost, teamRounds });
+  try { teamRounds = await loadTeamRounds(supabase, userId, { excludeTestClubs: true }); } catch { /* optional — the season still builds */ }
+  // 212.151 (owner): the GHIN index the golfer entered in their profile, shown beside BNN's calculated one
+  let ghinIndex: number | null = null;
+  try {
+    const { data } = await supabase.from("profiles").select("handicap_index").eq("id", userId).maybeSingle();
+    ghinIndex = data?.handicap_index != null && Number.isFinite(Number(data.handicap_index)) ? Number(data.handicap_index) : null;
+  } catch { /* optional — the card shows BNN's index alone */ }
+  return buildSeasonSummary({ year, name: names[userId] ?? name, rounds, matches, clubs, playedWithMost, teamRounds, ghinIndex });
 }
 
 export function SeasonWrappedModal({ year, rounds, userId, name, onClose }: { year: number; rounds: Round[]; userId: string; name: string; onClose: () => void }) {

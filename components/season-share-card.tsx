@@ -20,7 +20,8 @@ export function SeasonShareCard({ summary }: { summary: SeasonSummary }) {
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 12 }}>
         {stat("ROUNDS", s.rounds)}
         {stat("COURSES", s.courses)}
-        {stat("INDEX", s.indexStart != null && s.indexEnd != null ? `${s.indexStart} → ${s.indexEnd}` : s.indexEnd ?? "—")}
+        {stat("BNN INDEX", s.indexStart != null && s.indexEnd != null ? `${s.indexStart} → ${s.indexEnd}` : s.indexEnd ?? "—")}
+        {s.ghin != null ? stat("GHIN", s.ghin) : null}   {/* 212.151 (owner): BNN's calculated index beside GHIN's */}
         {stat("BEST DIFF", s.bestDifferential ?? "—")}
         {stat("BIRDIES", s.birdies)}
         {stat("BADGES", s.badges)}
