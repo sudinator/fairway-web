@@ -79,3 +79,9 @@ export function beatLine(b: Best): string {
   const d = Math.abs(b.value - b.prev.value), word = b.key === "points" ? "point" : b.key === "birdies" ? "birdie" : b.key === "streak" ? "hole" : b.key === "putts" ? "putt" : "shot";
   return `beat your ${b.prev.display} by ${d === 1 ? "one" : d === 2 ? "two" : d === 3 ? "three" : d} ${d === 1 ? word : word + "s"}`;
 }
+
+/** 212.150 (owner, Dec 13): where a personal best sits beside a GAME's net (the game recap screen and the round email, both
+ *  at the game's allowance), the net best says its basis — personal bests are always at the full course handicap. The
+ *  dashboard keeps the plain label (it is at full handicap throughout). */
+export const bestLabelBesideGame = (b: Pick<Best, "key" | "label">, allowancePct?: number | null) =>
+  (b.key === "net" && (allowancePct ?? 100) !== 100 ? `${b.label} (full handicap)` : b.label);   // only where the game's net differs

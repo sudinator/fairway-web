@@ -4,7 +4,7 @@ import { completeFairways, completePutts } from "./recorded-stats";
 // allocateStrokes) — a golfer's own net score, independent of the game's match allowance.
 // Rules agreed with the owner (Oct 2026): golf-style ties everywhere ("T3"); field average only for
 // 8+ players; front v back only on 18 holes; winners named, losers never singled out.
-import { allocateStrokes } from "@/lib/golf";
+import { allocateStrokes, applyAllowance } from "@/lib/golf";
 import { pkey, chBasis, gameComparisonIndex, comparisonNumber } from "@/lib/game-shape";
 import type { Game, Player } from "@/lib/game-types";
 import { holeScore, isFullCard, isValidRound, scoredHoles } from "@/lib/round-rules";
@@ -13,6 +13,8 @@ export type Ranked<T> = { pos: string; item: T }[];
 export type NetBirdieRow = { key: string; name: string; birdies: number; eagles: number };
 export type HoleStat = { n: number; par: number; si: number | null; avg: number; vsPar: number; birdies: number; pars: number; parsOrBetter: number };
 export type Highlights = {
+  /** 212.150: the allowance every net figure in the recap is at (the game's own; 100 = full course handicap) */
+  allowancePct: number;
   finishers: number;
   /** 210.6 (owner): valid rounds that stopped early (9+ holes, not every hole). They don't count toward top scores
    *  or standout rounds — "only completed rounds count toward exceptional play" — and the recap says so, by name. */
@@ -107,10 +109,16 @@ export function buildHighlights(game: Game, players: Player[]): Highlights {
     .map((p) => ({ name: p.display_name, holes: scoredHoles(p.scores, holes.length) }));
   const gross = (p: Player) => holes.reduce((s, _, i) => s + (played(p, i) || 0), 0);
   // Through chBasis: honours manual course-handicap overrides (0153) exactly as the match engines do.
-  const ch = (p: Player) => Math.round(Number(chBasis(p, game.course_par, nh) ?? 0));
+  // 212.150 (owner, Dec 13): the recap's nets are at the GAME's allowance — "if we are all using 85% allowance then that
+  // is the net score" — the playing handicap (unrounded course handicap × allowance, rounded once: lib/golf applyAllowance).
+  // Standout rounds stay at the FULL course handicap: a differential is measured against the handicap index (WHS).
+  const allowancePct = game.allowance_pct ?? 100;
+  const chFull = (p: Player) => Math.round(Number(chBasis(p, game.course_par, nh) ?? 0));
+  const ch = (p: Player) => applyAllowance(Number(chBasis(p, game.course_par, nh) ?? 0), allowancePct);
   const net = (p: Player) => gross(p) - ch(p);
   const names = new Map(live.map((p) => [pkey(p), p.display_name]));
   const alloc = new Map(live.map((p) => [pkey(p), allocateStrokes(holes.map((h) => ({ hole_number: h.n, par: h.par, stroke_index: h.si })) as never, ch(p))]));
+  const allocFull = new Map(live.map((p) => [pkey(p), allocateStrokes(holes.map((h) => ({ hole_number: h.n, par: h.par, stroke_index: h.si })) as never, chFull(p))]));   // standouts (WHS)
 
   // Top 3 gross / net (finishers only).
   const byGross = [...finishers].sort((a, b) => gross(a) - gross(b));
@@ -187,7 +195,7 @@ export function buildHighlights(game: Game, players: Player[]): Highlights {
     const hi = gameComparisonIndex(p, game.course_par, nh);
     const rating = comparisonNumber(p.rating), slope = comparisonNumber(p.slope);
     if (hi == null || rating == null || rating <= 0 || slope == null || slope <= 0) return null;
-    const a = (alloc.get(pkey(p)) || {}) as Record<number, number>;
+    const a = (allocFull.get(pkey(p)) || {}) as Record<number, number>;   // 212.150: WHS — the full course handicap
     const ags = holes.reduce((sum, h, i) => sum + Math.min(played(p, i) || 0, h.par + 2 + (a[h.n] || 0)), 0);   // net double bogey cap
     const differential = Math.round(((113 / slope) * (ags - rating)) * 10) / 10;
     return { name: p.display_name, userId: (p as any).user_id ?? null, index: hi, differential, gap: differential - hi };
@@ -212,6 +220,7 @@ export function buildHighlights(game: Game, players: Player[]): Highlights {
   const fieldRows = fieldComparison(scored);
 
   return {
+    allowancePct,
     standouts, fieldRows,
     finishers: finishers.length, shortened, topGross, topNet,
     netBirdies: { top, all, birdies: all.reduce((s, r) => s + r.birdies, 0), eagles: totalEagles, players: all.length },

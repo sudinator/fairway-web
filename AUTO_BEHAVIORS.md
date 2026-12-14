@@ -132,6 +132,16 @@ it. Moving a player to another tee group works both groups out again. Migration 
 game with audited scores, and moved every complete card's
 clock_end to the time its last hole was first scored (it had been stamped when hole 18 was scored).
 
+**D4 · A scramble or alternate-shot group's start hole is worked out as it scores (212.152, owner)** — on every team-score
+save the server re-reads when each of the group's holes was first scored and stores the hole the group teed off on
+(game_players.start_hole) — a shotgun gives each group its own; a group with too little to go on takes the start most
+groups share. Migration 0250 applied it once to every past scramble and alternate-shot game.
+
+**D3 · Who may save a held group's scores (212.150, owner)** — after the organizer or a system admin taps "Take over
+scoring" for a tee group, the server records them as that group's holder (games.organizer_scoring_holders) and from then
+on refuses score saves from anyone else in that group — the old marker, other players, even the organizer when an admin
+holds it — until the holder hands back. Nothing changes data on its own: take-over and hand-back are always a tap.
+
 These run inside Postgres when rows change. They're infrastructure/notification plumbing, not gameplay:
 - Notifications auto-created on: being added to a game, money owed, a tee time posted, a bet posted, a
   game finishing, a club-member joining (each de-duped; all default to in-app).

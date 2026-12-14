@@ -46,6 +46,7 @@ const summary = buildSeasonSummary({
     { name: "The 19th Hole", totalRounds: 41, members: 11, myRounds: 6, myRank: 9 },
   ],
   playedWithMost: { name: "Ashutosh Rathore", rounds: 6 },
+  ghinIndex: 14.6,   // 212.151
 });
 
 const kinds = summary.cards.map((c) => c.kind);
@@ -64,6 +65,10 @@ ok(s.el.querySelectorAll("[data-season-card]").length === summary.cards.length, 
 ok(s.text.includes("26 rounds") && s.text.includes("Francis Byrne"), "headline and best day on screen");
 ok(s.text.includes("The 19th Hole") && s.text.includes("YOUR CLUBS"), "both clubs listed");
 ok(!(s.el.querySelector("[data-season-share]")?.textContent || "").includes("$"), "share card shows no money");
+// 212.151 (owner, Dec 13): "BNN calculated handicap: x and GHIN: y" on the index card; both on the share card
+ok((s.el.querySelector("[data-season-ghin]")?.textContent || "").includes("GHIN: 14.6") && (s.el.querySelector("[data-season-ghin]")?.textContent || "").includes("BNN calculated handicap"), "index card: BNN and GHIN side by side");
+ok((s.el.querySelector("[data-season-share]")?.textContent || "").includes("BNN INDEX") && (s.el.querySelector("[data-season-share]")?.textContent || "").includes("GHIN"), "share card: BNN index and GHIN");
+ok(!s.el.querySelector("[data-season-scored-in-bnn]"), "every round scored hole by hole: no 'of them scored' line");
 mkdirSync(".testout-screens", { recursive: true });
 writeFileSync(".testout-screens/season-wrapped.html", `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Season Wrapped 2026 — real components (205.0 mock)</title><style>:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;background:#0A2A20;font-family:-apple-system,Segoe UI,Roboto,sans-serif;display:flex;flex-direction:column;align-items:center;padding:24px;gap:12px}.note{color:#CFC9B4;font-size:13px;max-width:402px;line-height:1.5}</style><body><div class="note"><b style="color:#C9A227">Season Wrapped 2026 — the real story and share components</b>, built by lib/season-summary over the engine's own functions. Data: a season shaped like your dashboard (26 rounds, index 8.8 → ${summary.share.indexEnd}, Francis Byrne on Aug 2), not your live rows — I can't reach staging from here. In the app each card fills the screen for six seconds with a progress bar; here they are stacked. The share card is at the bottom; the money card is for you only and is never on it.</div><div style="width:402px;max-width:100%">${s.el.innerHTML}</div></body>`);
 report("season wrapped");

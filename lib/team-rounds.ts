@@ -58,12 +58,15 @@ export function teamRoundsFrom(games: { game: Game; players: Player[]; rows: Alt
 type Db = { from: (t: string) => any };
 
 /** Load the member's team rounds (paged reads — lib/fetch-all — as every list read). */
-export async function loadTeamRounds(db: Db, userId: string): Promise<TeamRound[]> {
+export async function loadTeamRounds(db: Db, userId: string, opts: { excludeTestClubs?: boolean } = {}): Promise<TeamRound[]> {
   const { fetchAll, fetchAllIn } = await import("./fetch-all");
   const mine = await fetchAll<any>((from, to) => db.from("game_players").select("game_id").eq("user_id", userId).order("game_id").range(from, to));
   const ids = Array.from(new Set(mine.map((r: any) => r.game_id as string)));
   if (!ids.length) return [];
-  const games = (await fetchAllIn<any>(db, "games", "id", ids)).filter((g: any) => ONE_BALL.has(g.game_type) && g.status === "ended");
+  // 212.151: for STATS (Season Wrapped) a test club's games don't exist (owner, Oct 29; lib/test-clubs), as team_rounds_in_year
+  // (0249); the Rounds tab and the games list still show them — they're the testers' own games
+  let games = (await fetchAllIn<any>(db, "games", "id", ids)).filter((g: any) => ONE_BALL.has(g.game_type) && g.status === "ended");
+  if (opts.excludeTestClubs) { const { fetchTestClubIds, withoutTestClubs } = await import("./test-clubs"); games = withoutTestClubs(games, await fetchTestClubIds(db as never)); }
   if (!games.length) return [];
   const gIds = games.map((g: any) => g.id as string);
   const [players, rows] = await Promise.all([fetchAllIn<any>(db, "game_players", "game_id", gIds), fetchAllIn<any>(db, "game_alt_shot_scores", "game_id", gIds)]);

@@ -1,3 +1,15 @@
+## 212.152 — team scores' first entry; scramble / alternate-shot start holes (0250)
+
+game_alt_shot_scores.first_scored_at timestamptz NULL — when the server first received a score for that team on that hole (BEFORE trigger stamp_side_score_first: server clock on first score, kept on correction, a client value ignored; NULL on rows from before 0250, whose updated_at stands in). recompute_side_start_holes(game) — per foursome, the start hole from the lower median of its teams' first-entry times (compute_start_hole, 0247); fewer than 3 timed holes → the start most clear groups share; written to the group's players' game_players.start_hole. Statement triggers track_side_start_holes_ins / _upd. Internal (revoked from every role).
+
+## 212.151 — held groups guarded (0249)
+
+games.organizer_scoring_groups is now guarded like organizer_scoring_holders: guard_scoring_holders keeps it unchanged unless set_config('bnn.scoring_holder', <game id>) — only organizer_take_group_scoring / organizer_release_group_scoring set it; an insert starts with '{}'. claim_group_marker locks the game row before reading it. team_rounds_in_year skips games in test clubs (groups.is_test).
+
+## 212.150 — scoring take-over by organizer or admin (0248)
+
+games.organizer_scoring_holders jsonb NOT NULL default '{}' — who holds each tee group's scoring after a take-over, `{"<tee_group>": "<user id>"}`. Written only by organizer_take_group_scoring / organizer_release_group_scoring (BEFORE trigger guard_scoring_holders keeps the stored value unless set_config('bnn.scoring_holder', <game id>)). Take-over: the organizer or is_admin(); hand-back: the organizer, the holder or an admin. While a group is held only the holder writes its rows: guard_score_owner reads the holder (fallback the creator), RLS policy scoring_holder_can_update (game_players, UPDATE, authenticated) admits the holder for that tee group only, claim_group_marker refuses a held group. Assertion: ci/assert-scoring-takeover.sql.
+
 ## 212.149 — start hole / play order (0247)
 
 game_players.start_hole int NULL — the tee group's start hole, server-written only (BEFORE trigger keep_start_hole keeps the stored value unless set_config('bnn.start_hole','on') — only recompute_start_holes sets it). compute_start_hole(int[], double precision[]) IMMUTABLE (internal, revoked) = lib/start-hole.ts. recompute_start_holes(uuid, int), track_start_holes() and track_start_hole_group_move() SECURITY DEFINER, revoked from every role; triggers track_start_holes AFTER INSERT ON score_audit FOR EACH STATEMENT and track_start_hole_group_move AFTER UPDATE OF tee_group ON game_players. The group update uses FOR UPDATE SKIP LOCKED. get_live_scorecard / get_live_competition send start_hole per player.

@@ -6,7 +6,7 @@
 // round stats only when recorded on most holes; scorecard on cream with the app's circles and squares.
 import { completePenaltyRound } from "@/lib/round-penalties";
 import type { Round, Hole } from "@/lib/golf";
-import { allocateStrokes } from "@/lib/golf";
+import { allocateStrokes , applyAllowance } from "@/lib/golf";
 import { roundStats, isGIR } from "@/lib/round-stats";
 import { chBasis } from "@/lib/game-shape";
 
@@ -27,8 +27,14 @@ export type EmailGameContext = {
   /** 210.2: what it was measured against — "field" (8+ players) or "own" (the player's handicap). */
   standoutBasis?: "field" | "own" | null;
   fieldNote?: string | null;      // "on a course that played 2 shots hard"
-  sub?: string | null;            // the recap's second line ("6 of 10 singles went to the 18th")
+  sub?: string | null;            // the recap's second line ("6 of 10 singles went to the last hole")
   groupHtml?: string | null;      // the group's recap (lib/recap-email) — shown BEFORE the member's own round
+  /** 212.150: the game's handicap allowance — under 100 the email is at the playing handicap and adds the full-handicap net */
+  allowancePct?: number | null;
+  /** 212.150: the position at the FULL course handicap — only for the fingerprint (unchanged from before), never shown */
+  positionFull?: { rank: number; of: number } | null;
+  /** 212.150: the member's unrounded course handicap from the game (the recap's figure) — shown; never in the fingerprint */
+  courseHandicapExact?: number | null;
 };
 export type RoundEmail = { subject: string; html: string; text: string; fingerprint: string };
 
@@ -62,10 +68,28 @@ export function buildRoundEmail(o: {
   const gross = played.reduce((s, h) => s + (h.strokes || 0), 0);
   // Course handicap through chBasis (standing rule): a manual figure is used as given, else the exact one.
   const coursePar = holes.reduce((s, h) => s + (h.par || 0), 0);
-  const ch = Math.round(Number(chBasis(o.round, coursePar, holes.length >= 18 ? undefined : holes.length) ?? 0));   // whole number, as the recap
-  const alloc = allocateStrokes(holes, ch);
+  // The fingerprint's net is computed exactly as before 212.150, from the posted round — it must never change (no resends).
+  const chRound = Math.round(Number(chBasis(o.round, coursePar, holes.length >= 18 ? undefined : holes.length) ?? 0));
+  const allocRound = allocateStrokes(holes, chRound);
+  const netFingerprint = played.reduce((s, h) => s + ((h.strokes as number) - (allocRound[h.hole_number] || 0)), 0);
+  // What the email SHOWS: a game round uses the game's own course handicap (the recap's figure; for a 9-hole game the posted
+  // round is a nine-hole snapshot, and deriving from it again halved the handicap twice — review, 212.150); a solo round its own.
+  const chExact = o.game?.courseHandicapExact != null ? Number(o.game.courseHandicapExact) : Number(chBasis(o.round, coursePar, holes.length >= 18 ? undefined : holes.length) ?? 0);
+  const ch = Math.round(chExact);   // the full course handicap, whole, as the recap
+  const allocFull = o.game?.courseHandicapExact != null ? allocateStrokes(holes, ch) : allocRound;
+  const netFull = played.reduce((s, h) => s + ((h.strokes as number) - (allocFull[h.hole_number] || 0)), 0);
+  // 212.150 (owner, Dec 13: "keep it simple - if the game allowance is 85% then the net score is based on that playing
+  // handicap for everyone. And we can instead have the email add at full handicap allowance your score was x net"):
+  // a GAME round at an allowance is at its playing handicap throughout — net, position, net birdies and eagles, the
+  // scorecard's net row — as the group's recap above it; one line adds the net at the full course handicap. A solo round
+  // or a 100% game is at the full course handicap, and says so.
+  const allowPct = o.game?.allowancePct ?? 100;
+  const ph = allowPct !== 100 ? applyAllowance(chExact, allowPct) : null;
+  const alloc = ph == null ? allocFull : allocateStrokes(holes, ph);
   const netOf = (h: Hole) => (h.strokes == null ? null : h.strokes - (alloc[h.hole_number] || 0));
   const net = played.reduce((s, h) => s + (netOf(h) || 0), 0);
+  const basisLine = ph == null ? `Net at your full course handicap (${ch}).`
+    : `Net at the game's ${allowPct}% allowance (playing handicap ${ph}). At your full course handicap (${ch}), your net was ${netFull}.`;
   const netBirdies = played.filter((h) => (netOf(h) as number) <= h.par - 1);
 
   // ---- round stats (only when recorded on most holes) ----
@@ -154,11 +178,13 @@ ${g?.groupHtml ? `<tr><td style="background:#0E3B2E;color:#F7F3E8;padding:20px 2
 <tr><td style="padding:2px 22px 4px" data-email-group>${g.groupHtml}</td></tr>
 <tr><td style="padding:16px 22px 0;border-top:6px solid #e9ede9"><div style="font-size:11px;font-weight:800;letter-spacing:1.5px;color:#C9A227">YOUR ROUND</div>
  <div style="font-family:Georgia,serif;font-size:21px;font-weight:800;margin:4px 0 2px">${gross} gross · net ${net}${g.position ? ` · ${ordinal(g.position.rank)} of ${g.position.of}` : ""}</div>
+ <div style="color:#5d6f66;font-size:12.5px" data-email-net-basis>${esc(basisLine)}</div>
  ${g.matchLine ? `<div style="color:#5d6f66;font-size:13.5px">${esc(g.matchLine)}</div>` : ""}</td></tr>`
  : `<tr><td style="background:#0E3B2E;color:#F7F3E8;padding:20px 22px">
  <div style="color:#C9A227;font-weight:800;font-size:11px;letter-spacing:2px">${o.isUpdate ? "UPDATED · " : ""}YOUR ROUND · ${day(o.round.played_at)}</div>
  <div style="font-family:Georgia,serif;font-size:23px;font-weight:800;margin:6px 0 4px">${gross} gross · net ${net} at ${esc(o.round.course)}</div>
- <div style="color:#B2CBBD;font-size:13.5px">${sub}</div></td></tr>`}
+ <div style="color:#B2CBBD;font-size:13.5px">${sub}</div>
+ <div style="color:#B2CBBD;font-size:12px;margin-top:4px" data-email-net-basis>${esc(basisLine)}</div></td></tr>`}
 ${o.groupHtml ? `<tr><td style="padding:6px 22px 4px"><div style="font-family:Georgia,serif;font-size:17px;font-weight:800;margin-top:10px">The group</div>${o.groupHtml}</td></tr>
 <tr><td style="padding:16px 22px 0"><div style="border-top:2px solid #0E3B2E;padding-top:12px;font-family:Georgia,serif;font-size:17px;font-weight:800">Your round</div>${g?.matchLine ? `<div style="font-size:13px;color:#5d6f66;margin-top:2px">${esc(g.matchLine)}</div>` : ""}</td></tr>` : ""}
 <tr><td style="padding:12px 16px 6px">${row(nums)}</td></tr>
@@ -170,9 +196,11 @@ ${highlights.length ? `<tr><td style="padding:12px 22px 0"><div style="font-size
 <tr><td style="border-top:1px solid #e3e8e4;padding:14px 22px;font-size:11.5px;color:#5d6f66;line-height:1.5">You're getting this because round summaries are on. <a href="${esc(o.unsubscribeUrl)}" style="color:#5d6f66">Turn off round summaries</a> · <a href="${esc(o.appUrl)}" style="color:#5d6f66">Birdie Num Num</a></td></tr>
 </table></td></tr></table></body></html>`;
 
-  const text = [subject, "", sub.replace(/<[^>]+>/g, ""), `Gross ${gross} · Net ${net}${pos}`, ...highlights.map((h) => "• " + h.replace(/<[^>]+>/g, "")), "",
+  const text = [subject, "", sub.replace(/<[^>]+>/g, ""), `Gross ${gross} · Net ${net}${pos}`, basisLine, ...highlights.map((h) => "• " + h.replace(/<[^>]+>/g, "")), "",
     o.recapUrl, "", `Turn off round summaries: ${o.unsubscribeUrl}`].join("\n");
-  const fingerprint = JSON.stringify({ gross, net, pos: g?.position ?? null, headline: g?.headline ?? null, standout: g?.standoutBetter ?? null,
+  // 212.150: the fingerprint keeps the FULL-handicap net and position it always had — the allowance can't change once a game
+  // has ended, so showing the game's basis must never look like a correction (no "Updated:" resend of a sent email).
+  const fingerprint = JSON.stringify({ gross, net: netFingerprint, pos: g?.positionFull !== undefined ? g.positionFull : (g?.position ?? null), headline: g?.headline ?? null, standout: g?.standoutBetter ?? null,
     // 212.148: penalties/sand read as 0/false so 0246 turning a default 0/false into null never looks like a correction
     // (no historical "Updated:" resend — the same fingerprint before and after the rule).
     holes: holes.map((h) => [h.hole_number, h.strokes, h.putts, h.fairway, h.penalties ?? 0, h.sand ?? false]) });

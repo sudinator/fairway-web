@@ -22,13 +22,20 @@ export type SeasonInput = {
   playedWithMost?: { name: string; rounds: number } | null;
   /** 212.7: scramble / alternate-shot rounds (lib/team-rounds) — counted as PLAYED, never in a personal statistic. */
   teamRounds?: { date: string; course: string; holes: number }[];
+  /** 212.151 (owner, Dec 13): the GHIN index the golfer entered in their profile — shown beside BNN's own ("BNN calculated
+   *  handicap: x and GHIN: y"); GHIN is the source of truth, BNN's index converges with it over time. */
+  ghinIndex?: number | null;
 };
 
 export type SeasonCard =
-  | { kind: "headline"; rounds: number; holes: number; hours: number | null; courses: number; teamRounds?: number }
+  | { kind: "headline"; rounds: number; holes: number; hours: number | null; courses: number; teamRounds?: number;
+      /** 212.151 (owner): rounds scored hole by hole in BNN — a round entered as a gross score only wasn't "played" using BNN */
+      scoredInBnn?: number }
   | { kind: "index"; start: number | null; end: number | null; low: number | null; lowDate: string | null; series: { date: string; index: number }[];
       /** Build-up year: the index became "established" (20 differentials) on this date; start is null and the trend runs from here. */
       establishedOn: string | null; establishedAt: number | null;
+      /** 212.151: the GHIN index from the golfer's profile, shown beside BNN's calculated one; null when not entered. */
+      ghin?: number | null;
       /** Every season round with a differential, in date order — the Dashboard's Scoring Form, for the season. */
       diffs: { date: string; course: string; value: number }[] }
   | { kind: "best"; course: string; tee: string | null; par: number | null; date: string; gross: number | null; differential: number; indexAfter: number | null;
@@ -49,7 +56,7 @@ export type SeasonCard =
 export type SeasonSummary = {
   year: number; name: string; rounds: number; cards: SeasonCard[];
   /** The share card's facts — never money, never rank. */
-  share: { rounds: number; courses: number; indexStart: number | null; indexEnd: number | null; bestDifferential: number | null; birdies: number; favouriteCourse: string | null; badges: number };
+  share: { rounds: number; courses: number; indexStart: number | null; indexEnd: number | null; ghin?: number | null; bestDifferential: number | null; birdies: number; favouriteCourse: string | null; badges: number };
 };
 
 const inYear = (iso: string, year: number) => (iso || "").slice(0, 4) === String(year);
@@ -76,7 +83,9 @@ export function buildSeasonSummary(input: SeasonInput): SeasonSummary {
 
   // Headline
   const holes = season.reduce((n, r) => n + r.holes.filter((h) => h.strokes != null && h.strokes > 0).length, 0) + team.reduce((n, t) => n + t.holes, 0);
-  cards.push({ kind: "headline", rounds: season.length + team.length, holes, hours: null, courses: courses.length, ...(team.length ? { teamRounds: team.length } : {}) });
+  // 212.151: hole-by-hole rounds (9+ holes scored) are the ones "scored using BNN"; team rounds are scored in BNN too
+  const scoredInBnn = season.filter((r) => r.holes.filter((h) => h.strokes != null && h.strokes > 0).length >= 9).length + team.length;
+  cards.push({ kind: "headline", rounds: season.length + team.length, holes, hours: null, courses: courses.length, scoredInBnn, ...(team.length ? { teamRounds: team.length } : {}) });
 
   // Index journey: the running index after each round of the season, using every round to date
   // (the best-8-of-20 window can reach back into the prior year — that is the rule, not a leak).
@@ -98,13 +107,17 @@ export function buildSeasonSummary(input: SeasonInput): SeasonSummary {
   const end = full.length ? full[full.length - 1].index : null;
   const lowPt = series.length ? series.reduce((a, b) => (b.index < a.index ? b : a)) : null;
   const diffs = season.map((r) => ({ date: r.played_at, course: r.course, d: roundDifferential(r) })).filter((x): x is { date: string; course: string; d: number } => x.d != null).map((x) => ({ date: x.date, course: x.course, value: r1(x.d) }));
-  cards.push({ kind: "index", start, end, low: lowPt?.index ?? null, lowDate: lowPt?.date ?? null, series, establishedOn, establishedAt, diffs });
+  const ghin = input.ghinIndex ?? null;
+  cards.push({ kind: "index", start, end, low: lowPt?.index ?? null, lowDate: lowPt?.date ?? null, series, establishedOn, establishedAt, diffs, ghin });
 
   // Best day: lowest differential
   const withDiff = season.map((r) => ({ r, d: roundDifferential(r) })).filter((x): x is { r: Round; d: number } => x.d != null);
   if (withDiff.length) {
     const best = withDiff.reduce((a, b) => (b.d < a.d ? b : a));
-    const after = full.find((s) => s.date === best.r.played_at)?.index ?? null;
+    // 212.151: BNN's index after the best day only once it was established (20 differentials) — before that it is the WHS
+    // build-up table, which starts low (a 3-round 5.5 for a golfer whose GHIN index was 9), and reads as a real index
+    const establishedBy = establishedBefore ? "" : establishedOn;
+    const after = establishedBy != null && best.r.played_at >= establishedBy ? full.find((s) => s.date === best.r.played_at)?.index ?? null : null;
     // The engine's own stat functions, on the best round and on the whole season, so the card shows
     // the gap. A stat is shown only when the best round recorded it.
     const frac = (x: { hit: number; total: number }) => (x.total ? x.hit / x.total : null);
@@ -193,6 +206,6 @@ export function buildSeasonSummary(input: SeasonInput): SeasonSummary {
 
   return {
     year, name, rounds: season.length + team.length, cards,
-    share: { rounds: season.length + team.length, courses: courses.length, indexStart: start, indexEnd: end, bestDifferential: withDiff.length ? r1(withDiff.reduce((a, b) => (b.d < a.d ? b : a)).d) : null, birdies, favouriteCourse, badges: earned.length },
+    share: { rounds: season.length + team.length, courses: courses.length, indexStart: start, indexEnd: end, ghin: input.ghinIndex ?? null, bestDifferential: withDiff.length ? r1(withDiff.reduce((a, b) => (b.d < a.d ? b : a)).d) : null, birdies, favouriteCourse, badges: earned.length },
   };
 }

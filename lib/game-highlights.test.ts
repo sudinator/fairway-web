@@ -74,3 +74,17 @@ eq(rankTies([{ s: 70 }, { s: 71 }, { s: 72 }, { s: 72 }], (x) => x.s, 3).map((r)
   eq(h.standouts?.rows.length, 0, "a blow-up hole is capped (12 → net double bogey 6): differential 2.0, not 8.0 — no standout");
 }
 console.log("game-highlights tests passed");
+// 212.150 (owner, Dec 13): recap nets at the GAME's allowance — the playing handicap (CH × %, rounded once).
+{
+  const g85 = { ...game(), allowance_pct: 85 };
+  const a = pl("a", "Ann", fill(18, 5), 18);   // gross 90; 18 × 85% = 15.3 → 15; net 75
+  const b = pl("b", "Bob", fill(18, 5), 13);   // 13 × 85% = 11.05 → 11; net 79
+  const h = buildHighlights(g85, [a, b] as any);
+  eq(h.allowancePct, 85, "the recap carries its allowance");
+  eq(h.topNet.map((r) => [r.item.name, r.item.score]), [["Ann", 75], ["Bob", 79]], "nets at the playing handicap");
+  // net birdies at 15 strokes: holes SI 1-15 get one stroke, so a 5 on a par 4 is a net par — no net birdies
+  eq(h.netBirdies.all.length, 0, "net birdies from the playing handicap's strokes");
+  const full = buildHighlights(game(), [a, b] as any);
+  eq(full.allowancePct, 100, "a game with no allowance is at 100%");
+  eq(full.topNet.map((r) => r.item.score), [72, 77], "and its nets at the full course handicap");
+}

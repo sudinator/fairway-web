@@ -32,6 +32,21 @@ const mg = game({ scramble_mode: "match", foursomes: [{ id: "match-1", name: "Ma
 const m = scrambleResults(mg, players, [...rows.filter((x) => x.foursome_id === "team-1").map((x) => ({ ...x, foursome_id: "match-1" })), ...rows.filter((x) => x.foursome_id === "team-2").map((x) => ({ ...x, foursome_id: "match-1", side: "b" as const }))]);
 ok(m.matches.length === 1 && /^(Raj\/Nihar\/Karan\/Sam|Amit\/Vikram\/Probir\/Hp) (won|\\d+ UP)|All square|Halved/.test(m.matches[0].line), `the match has a status line (got ${m.matches[0]?.line})`);
 
+// 212.152 (owner, Dec 13 — scrambles are often shotgun): a match walks its holes in the group's play order — the start hole
+// the server worked out (0250). Team A wins holes 1–10 by number, Team B the rest (gross, so no strokes):
+// from hole 1, A is 10 up with 8 to play (10&8); teeing off on 10, A wins 10, loses 11–18, then wins 1–9: A by 2.
+{
+  const ga = game({ scramble_mode: "match", scramble_handicap: "gross", foursomes: [{ id: "m", name: "M", a: groups[0].a, b: groups[1].a }] });
+  const rowsAB = Array.from({ length: 18 }, (_, i) => [
+    { game_id: "g", foursome_id: "m", side: "a" as const, hole_index: i, strokes: i < 10 ? 3 : 5 },
+    { game_id: "g", foursome_id: "m", side: "b" as const, hole_index: i, strokes: 4 }]).flat();
+  const from1 = scrambleResults(ga, players, rowsAB).matches[0];
+  ok(from1.status.result === "10&8", `from hole 1: 10&8 (got ${from1.status.result})`);
+  const on10 = players.map((p) => ({ ...p, start_hole: 10 } as Player));
+  const from10 = scrambleResults(ga, on10, rowsAB).matches[0];
+  ok(from10.status.result === "2 up" && from10.status.thru === 18, `teeing off on 10: A by 2 after all 18 (got ${from10.status.result}, thru ${from10.status.thru})`);
+}
+
 // the results view
 {
   const t = renderScreen(<ScrambleView game={game()} players={players} altShotScores={rows as never} />);

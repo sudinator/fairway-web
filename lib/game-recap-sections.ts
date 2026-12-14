@@ -83,8 +83,9 @@ function comeback(game: Game, statusAt: (k: number) => number, final: number, aN
 const rankOf = (hs: { pos?: number }[]) => { const r: number[] = hs.map((_, i) => i); playOrder(hs).forEach((i, k) => { r[i] = k; }); return r; };
 const truncate = (players: Player[], k: number, rank: number[] = []) => players.map((p) => ({ ...p, scores: (p.scores || []).map((x, i) => ((rank[i] ?? i) < k ? x : null)) })) as Player[];
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : w.endsWith("h") ? "es" : "s"}`;
-/** "6 of 10 singles went to the 18th" — or "none of the 4 singles…" when none did. */
-const toLast = (k: number, of: number, what: string, holes: number) => k === 0 ? `none of the ${of} ${what} went to the ${holes}th` : `${k} of ${of} ${what} went to the ${holes}th`;
+/** "6 of 10 singles went to the last hole" — or "none of the 4 singles…" when none did. 212.151: "the last hole", not "the
+ *  18th" — a group that teed off on 10 finishes on 9 (212.149 play order). */
+const toLast = (k: number, of: number, what: string, _holes: number) => k === 0 ? `none of the ${of} ${what} went to the last hole` : `${k} of ${of} ${what} went to the last hole`;
 /** "A", "A and B", "A, B and C". */
 export const andList = (xs: string[]) => xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
 

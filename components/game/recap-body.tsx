@@ -398,7 +398,7 @@ export function RecapBody({ game, recap, mode, contests = [], myLine, myScore, c
         {!share && h.roundMinutes ? <div style={S.line}>Scoring window: <b style={{ color: C.cream }}>{Math.floor(h.roundMinutes / 60)} h {h.roundMinutes % 60} m</b>, first score entry to last recorded finish</div> : null}
         </div>
       ) : null}
-      <div style={{ color: C.sage, fontSize: 11, textAlign: "right", marginTop: share ? "auto" : 0 }}>{s.individualStats ? <>Net uses each player&apos;s full Course Handicap — you against the course. Match results use the game&apos;s allowance.<br /></> : null}⛳ Birdie Num Num</div>
+      <div style={{ color: C.sage, fontSize: 11, textAlign: "right", marginTop: share ? "auto" : 0 }}>{s.individualStats ? <>{(h.allowancePct ?? 100) !== 100 ? <>Net uses each player&apos;s playing handicap — their Course Handicap at the game&apos;s {h.allowancePct}% allowance, as the matches do.</> : <>Net uses each player&apos;s full Course Handicap — you against the course.</>}<br /></> : null}⛳ Birdie Num Num</div>
     </div>
   );
 }

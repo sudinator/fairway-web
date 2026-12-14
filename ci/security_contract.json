@@ -162,6 +162,7 @@
   "prune_push_subscriptions()": "",
   "purge_old_notifications()": "",
   "queue_club_reports(text,text,date,date)": "",
+  "recompute_side_start_holes(uuid)": "",
   "recompute_start_holes(uuid,integer)": "",
   "record_club_report_email(uuid,uuid,text,text)": "",
   "record_course_api_check(text,text,text,text,text,text,integer)": "authenticated",
@@ -599,6 +600,12 @@
    "cmd": "d",
    "roles": "public",
    "using": "((auth.uid() = user_id) OR (EXISTS ( SELECT 1\n   FROM games g\n  WHERE ((g.id = game_players.game_id) AND (g.created_by = auth.uid())))))"
+  },
+  "game_players.scoring_holder_can_update": {
+   "check": "(EXISTS ( SELECT 1\n   FROM games g\n  WHERE ((g.id = game_players.game_id) AND (game_players.tee_group IS NOT NULL) AND (g.status IS DISTINCT FROM 'ended'::text) AND (game_players.tee_group = ANY (g.organizer_scoring_groups)) AND (COALESCE(((g.organizer_scoring_holders ->> (game_players.tee_group)::text))::uuid, g.created_by) = auth.uid()))))",
+   "cmd": "w",
+   "roles": "authenticated",
+   "using": "(EXISTS ( SELECT 1\n   FROM games g\n  WHERE ((g.id = game_players.game_id) AND (game_players.tee_group IS NOT NULL) AND (g.status IS DISTINCT FROM 'ended'::text) AND (game_players.tee_group = ANY (g.organizer_scoring_groups)) AND (COALESCE(((g.organizer_scoring_holders ->> (game_players.tee_group)::text))::uuid, g.created_by) = auth.uid()))))"
   },
   "game_players.see co-players": {
    "check": null,

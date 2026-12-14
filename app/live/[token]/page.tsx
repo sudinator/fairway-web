@@ -909,7 +909,9 @@ function LiveScramble({ data }: { data: LiveData }) {
           {foursomes.map((f) => {
             const a = teams.find((t) => t.groupId === f.id && t.side === "a"), b = teams.find((t) => t.groupId === f.id && t.side === "b");
             if (!a || !b) return null;
-            const st = scrambleMatch(resultHoles({ status: game.status, holes_meta: meta } as never) as never, a, b);   // 212.143
+            // 212.152: the group's play order — its players' start hole (0250), as the app's scramble results
+            const groupPlayers = [...(f.a || []), ...(f.b || [])].filter(Boolean).map((id) => data.players.find((p) => p.id === id)).filter(Boolean);
+            const st = scrambleMatch(resultHoles({ status: game.status, holes_meta: meta } as never, groupPlayers) as never, a, b);   // 212.143
             const leader = st.lead > 0 ? a.name : b.name;
             const line = st.thru === 0 ? "Not started" : st.decided ? (st.lead === 0 ? "Halved" : `${leader} won ${st.result}`) : st.lead === 0 ? `All square thru ${st.thru}` : `${leader} ${Math.abs(st.lead)} UP thru ${st.thru}`;
             return <div key={f.id} style={{ marginBottom: 10 }}><div style={{ fontWeight: 800, fontSize: 15 }}>{noSplit(line)}</div>

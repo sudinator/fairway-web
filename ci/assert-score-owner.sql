@@ -74,11 +74,13 @@ begin
   ) as t(phase, what, actor, prow_id, stats_only, patch, want) order by phase loop
     if c.phase is distinct from phase then
       phase := c.phase; perform pg_temp.as_maintenance();
+      perform set_config('bnn.scoring_holder', g::text, true);   -- 0249: held groups are written only through the take-over functions' flag
       update public.game_players set is_marker = false where game_id = g; update public.games set marker_user_id = null, organizer_scoring_groups = '{}' where id = g;
       if phase = 'A' then update public.game_players set is_marker = true where id = mrow;
       elsif phase = 'B' then update public.games set organizer_scoring_groups = '{2}' where id = g;
       elsif phase = 'C' then update public.games set marker_user_id = pl where id = g;
       end if;
+      perform set_config('bnn.scoring_holder', '', true);
     end if;
     perform pg_temp.as_user(c.actor);
     got := pg_temp.allowed(format('select public.save_game_score_bundle(%L::uuid, %s, %L::jsonb, %L)', c.prow_id, v, c.patch, c.stats_only));

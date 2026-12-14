@@ -18,7 +18,7 @@ eq(orderByMargin([row(null, 1, 18), row(null, 2, 18), row(null, 0, 18, true), ro
   const s = buildRecapSections(g, P as any, [], buildHighlights(g, P as any), { winner: "A" });
   eq(s.matches?.rows.map((r) => r.winners[0]), ["Al", "Ari", "Bea"], "Red's wins (biggest first), then Blue's");
   ok(s.tiles.some((t) => t.label === "Blue's only win" && t.who === "Bea"), "Blue's only win named");
-  ok(s.sub === "1 of 3 singles went to the 18th", `sub-line (${s.sub})`);
+  ok(s.sub === "1 of 3 singles went to the last hole", `sub-line (${s.sub})`);
 }
 // Comeback: a halve from 2 down says "halved", a win says "won"; under 2 down nothing.
 {
@@ -47,7 +47,7 @@ eq(orderByMargin([row(null, 1, 18), row(null, 2, 18), row(null, 0, 18, true), ro
 {
   const P = [pl("a", "Al", [...fill(16, 4), 4, 4]), pl("b", "Bo", [3, 3, 3, ...fill(15, 4)])];          // Bo wins 3 & 2 — nobody reaches 18
   const g: any = { id: "g", game_type: "match", teams: null, holes_meta: H18, course_par: 72, allowance_pct: 100, pairings: [{ a: "a", b: "b" }], foursomes: [] };
-  eq(buildRecapSections(g, P as any, [], buildHighlights(g, P as any), null).sub, "None of the 1 singles went to the 18th", "none, not \"0 of\"");
+  eq(buildRecapSections(g, P as any, [], buildHighlights(g, P as any), null).sub, "None of the 1 singles went to the last hole", "none, not \"0 of\"");
 }
 {
   const P = ["a1", "a2", "b1", "b2", "c1", "c2", "d1", "d2"].map((k, i) => pl(k, k.toUpperCase(), fill(18, i < 2 ? 4 : i < 4 ? 5 : i < 6 ? 5 : 4), { team: i % 4 < 2 ? "A" : "B" }));
