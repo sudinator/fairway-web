@@ -6,15 +6,21 @@ name: backup-production
 # club's data outside Supabase. Every run:
 #   1. pg_dump of the public schema through Supabase's session pooler (GitHub runners have no IPv6, and
 #      the direct database address is IPv6-only; the pooler is Supabase's free IPv4 route).
-#   2. Stores the dump as a workflow artifact for 90 days (a few MB; download from the Actions tab).
+#   2. Encrypts the dump (AES-256, 212.159) and stores it as a workflow artifact for 90 days (under a MB; Actions tab).
 #   3. Restores it into a throwaway Postgres 17 on the runner — a backup that has never been restored is
 #      a hope, not a backup — and runs ci/backup_invariants.sql against the restored copy.
 #   4. Reads the last 24 hours of cron.job_run_details on production and lists any failed scheduled job
 #      (Season Wrapped, club reports, reminders, purges) in the run summary.
 # Production is only ever READ. Nothing here writes to it.
 #
-# Secret: BNN_PRODUCTION_DB_URL (environment: production) — the session-pooler connection string with the
-# database password filled in. Where the password contains @ # / % : or spaces it must be percent-encoded.
+# Secrets (environment: production):
+#   BNN_PRODUCTION_DB_URL  — the session-pooler connection string with the database password filled in. Where the
+#                            password contains @ # / % : or spaces it must be percent-encoded.
+#   BNN_BACKUP_PASSPHRASE  — 212.159: the dump is encrypted with AES-256 (gpg --symmetric) before it is uploaded; the
+#                            artifact is unreadable without it. The owner keeps it in the password manager; losing it
+#                            makes every backup unreadable, so the workflow refuses to run without it rather than
+#                            uploading plain. The restore check below runs on a file DECRYPTED from the artifact, so
+#                            every night also proves the passphrase on file can open the backup.
 #
 # A failed run (dump, restore or a FAIL-level invariant) turns the run red; GitHub emails the owner of
 # the workflow file. WARN-level findings and cron failures are listed in the summary without failing
@@ -68,13 +74,20 @@ jobs:
           /usr/lib/postgresql/17/bin/pg_dump --version
           echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
 
-      - name: Check the secret is present and reaches the database
+      - name: Check the secrets are present and the database is reachable
         env:
           DB_URL: ${{ secrets.BNN_PRODUCTION_DB_URL }}
+          PASSPHRASE: ${{ secrets.BNN_BACKUP_PASSPHRASE }}
         run: |
           set -euo pipefail
           if [ -z "${DB_URL:-}" ]; then
             echo "::error::BNN_PRODUCTION_DB_URL is not set on the production environment (DEPLOY_NOTES 212.156 says where)."; exit 1
+          fi
+          if [ -z "${PASSPHRASE:-}" ]; then
+            echo "::error::BNN_BACKUP_PASSPHRASE is not set on the production environment — the backup is never uploaded unencrypted (DEPLOY_NOTES 212.159)."; exit 1
+          fi
+          if [ "${#PASSPHRASE}" -lt 20 ]; then
+            echo "::error::BNN_BACKUP_PASSPHRASE is shorter than 20 characters; use a long random passphrase from the password manager."; exit 1
           fi
           case "$DB_URL" in
             *pooler.supabase.com:5432/*) ;;
@@ -109,13 +122,38 @@ jobs:
           ls -l backup
           pg_restore --list "backup/bnn-production-$d.dump" | grep -c 'TABLE DATA' | sed 's/^/tables with data: /'
 
-      - name: Keep the dump for 90 days
+      - name: Encrypt the dump (AES-256, symmetric) — only the encrypted file is uploaded
+        env:
+          PASSPHRASE: ${{ secrets.BNN_BACKUP_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          f="backup/bnn-production-$BACKUP_DATE.dump"
+          # --batch/--pinentry-mode loopback: no terminal; the passphrase comes from the secret via a file descriptor
+          # (a pipe for a string this size), so it is never in gpg's argv or the step log. It is in this step's
+          # environment, like every secret a step uses — the same exposure as BNN_PRODUCTION_DB_URL.
+          gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 --symmetric --cipher-algo AES256 \
+              --s2k-mode 3 --s2k-digest-algo SHA512 --s2k-count 65011712 --output "$f.gpg" "$f" 3<<<"$PASSPHRASE"
+          mkdir -p upload && mv "$f.gpg" upload/
+          rm -f "$f"                       # the plain dump leaves the disk here; the restore check decrypts the artifact copy
+          ls -l upload
+
+      - name: Keep the encrypted dump for 90 days
         uses: actions/upload-artifact@v4
         with:
           name: bnn-production-backup-${{ env.BACKUP_DATE }}
-          path: backup/*.dump
+          path: upload/*.dump.gpg
           retention-days: 90
           if-no-files-found: error
+
+      - name: Decrypt the artifact copy (proves the passphrase on file opens the backup)
+        env:
+          PASSPHRASE: ${{ secrets.BNN_BACKUP_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 --decrypt \
+              --output "backup/bnn-production-$BACKUP_DATE.dump" "upload/bnn-production-$BACKUP_DATE.dump.gpg" 3<<<"$PASSPHRASE"
+          pg_restore --list "backup/bnn-production-$BACKUP_DATE.dump" | grep -c 'TABLE DATA' | sed 's/^/decrypted OK, tables with data: /'
+          echo "DECRYPTED_OK=1" >> "$GITHUB_ENV"
 
       - name: Restore into the scratch Postgres (proves the dump is restorable)
         run: |
@@ -184,10 +222,16 @@ jobs:
         env:
           REASON: ${{ github.event.inputs.reason || 'nightly' }}   # via env, never interpolated into the script (shell injection)
         run: |
+          set -o pipefail
           {
             echo "## Backup $BACKUP_DATE ($REASON)"
-            if [ -f "backup/bnn-production-$BACKUP_DATE.dump" ]; then
-              echo "- Dump: $(du -h backup/bnn-production-$BACKUP_DATE.dump | cut -f1), artifact \`bnn-production-backup-$BACKUP_DATE\` (90 days)"
+            enc="upload/bnn-production-$BACKUP_DATE.dump.gpg"; plain="backup/bnn-production-$BACKUP_DATE.dump"
+            if [ -f "$enc" ] && [ "${DECRYPTED_OK:-}" = "1" ]; then
+              echo "- Dump: $(du -h "$plain" | cut -f1) plain, $(du -h "$enc" | cut -f1) encrypted (AES-256); artifact \`bnn-production-backup-$BACKUP_DATE\` (90 days), decrypted and restored on this run"
+            elif [ -f "$enc" ]; then
+              echo "- Dump: $(du -h "$enc" | cut -f1) encrypted — **uploaded, but the decrypt check did not pass**; see the Decrypt step."
+            elif [ -f "$plain" ]; then
+              echo "- Dump written ($(du -h "$plain" | cut -f1)) but **not encrypted/uploaded** — the run failed at the Encrypt step. Nothing was uploaded."
             else
               echo "- **Dump missing** — the run failed before the dump was written."
             fi

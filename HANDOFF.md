@@ -484,6 +484,10 @@ docs/BACKUPS.md). It is the only secret that embeds the database password, so th
 applies verbatim — save it to the password manager before pasting it into GitHub, which never shows it
 again. The `backup-production` workflow is its only user, and it only reads.
 
+212.159 adds `BNN_BACKUP_PASSPHRASE` (production environment): the AES-256 passphrase for the backup
+artifacts. Generated in and kept by the owner's password manager; losing it makes every backup
+unreadable. Only the backup workflow uses it.
+
 When debugging, use `/api/courses?raw=1` (admin only) — ONE request, the provider's response
 untouched. Do not re-run the contract workflow repeatedly: each run spends ten of the day's budget.
 
