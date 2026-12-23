@@ -1,3 +1,19 @@
+## 212.155.261223 — the minors: Next 16.5.3, recharts 3.11.3, supabase-js 2.121, and five npm advisories cleared
+
+**No migration. No code change.** Stacks on 212.154. Owner (Dec 22): "we should fix 1" — the five open `npm audit` advisories found on the 212.154 tree.
+
+**Deploy order.** Push to staging (PR checks are the test; open the app once and check `/app-version.json` says 212.155). Merge. Nothing to test on production beyond a normal game: no sender, runtime or library major changed. Not Dec 29–31.
+
+**What moved.** Direct dependencies, all same-major: next ^16.4.6 → ^16.5.3; recharts ^3.10.1 → ^3.11.3; @supabase/supabase-js ^2.119 → ^2.121; @types/react → 19.3.4. Then `npm audit fix` moved the advisory chain: `source-map-js` 1.3.0 (under postcss), `es-toolkit` 1.54.0 (under recharts), `semver` 7.8.6 and the nested 6.3.2 under @babel/core, `cross-spawn` 7.1.2 (Windows-only, dev tooling under ESLint), `zod` 4.6.7 (under eslint-plugin-react-hooks). The two Next/recharts bumps did not themselves clear the advisories; `audit fix` did. None of the five was reachable on a phone or in the push/email path; `npm audit` now reports 0 vulnerabilities.
+
+**Next 16.5.3 is also a security catch-up.** 16.5.2 (Dec 15) closed eight advisories affecting 16.0.0–16.5.1, including an unauthenticated DoS on streaming route handlers (GHSA-88fg-wmqf-r2vf), a Server Action redirect disclosure and a middleware query-param bypass. This app has none of those surfaces (no Server Actions, no middleware, no streaming handlers, no next/image), so there was no exposure; the record is that 16.4.6 was in the affected range and is now out of it.
+
+**Transitive changes worth knowing (no runtime effect):** `victory-vendor` 37 → 38 under recharts (its changelog says no changes; the number tracks the victory monorepo); `clsx` removed (recharts 3.11.2 inlined it; nothing in the app imports it); `@next/safe-image-optimization` added as a Next 16.5 dependency, inert unless `experimental.imgOptSafeMode` is set, which it is not. Playwright stays at 1.65.1 on purpose: 1.66 ships a newer Chromium and `test-update-redirect-browser` is sensitive to the browser (see 212.153), so it gets its own drop. `npm ls` reports no invalid peers.
+
+**recharts 3.11 behaviour checked.** The app uses BarChart, Bar, ComposedChart, Area, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine, LabelList, Rectangle and Text; 3.11 changes YAxis `width="auto"` re-measurement on data change (every YAxis here is auto — the dashboard's Last 5/20/Season/All switch), ResponsiveContainer's first measurement, and Tooltip touch behaviour. `ci/test-chart-layout.cjs` (1,393 assertions over 324 data/viewport cases, touch close/reopen) and `ci/test-analytics-browser.cjs` (81) pass on the new version.
+
+**Verification.** Full `npm run ci`, `test:diagnostics`, `test:charts` (recharts), `next build` (Next minor), clean-extract preflight over the 212.154 tree, independent cold review (one pass: no P0–P2; three P3s on this entry's wording, fixed). Known sandbox-only red: `test-update-redirect-browser` (Chrome 159), green on GitHub at 212.153 and 212.154.
+
 ## 212.154.261222 — web-push 3.6.7 → 4.0.0; nodemailer 10.0.14 → 10.6.11 (infrastructure only)
 
 **No migration.** Stacks on 212.153 (Node 26). Owner (Dec 22) chose option B: nodemailer stays on the 10.x line — 11.0.0 and three patches to it were all published on Dec 22, too fresh to put under the round emails nine days before Season Wrapped; nodemailer 11 gets its own drop in mid-January.

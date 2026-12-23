@@ -1,6 +1,6 @@
 {
   "name": "fairway-card",
-  "version": "212.154.261222",
+  "version": "212.155.261223",
   "private": true,
   "scripts": {
     "prebuild": "node scripts/check-vapid-key.mjs && node scripts/write-version.mjs",
@@ -29,13 +29,13 @@
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
-    "@supabase/supabase-js": "^2.119.0",
+    "@supabase/supabase-js": "^2.121.0",
     "html-to-image": "^1.11.13",
-    "next": "^16.4.6",
+    "next": "^16.5.3",
     "nodemailer": "10.6.11",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "recharts": "^3.10.1",
+    "recharts": "^3.11.3",
     "web-push": "^4.0.0"
   },
   "devDependencies": {
@@ -44,7 +44,7 @@
     "@types/jsdom": "^30.0.0",
     "@types/node": "^26.6.12",
     "@types/nodemailer": "8.0.2",
-    "@types/react": "^19.3.0",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@types/web-push": "^3.6.4",
     "@typescript-eslint/parser": "^8.77.0",
