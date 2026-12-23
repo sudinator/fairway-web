@@ -112,6 +112,7 @@
   "game_added_note(uuid,uuid)": "",
   "game_announced_or_mine(uuid)": "authenticated",
   "game_exists(uuid)": "authenticated",
+  "game_group(uuid)": "authenticated",
   "game_scoring_started(uuid)": "",
   "game_setup_line(uuid,uuid)": "",
   "games_states(uuid[])": "authenticated",

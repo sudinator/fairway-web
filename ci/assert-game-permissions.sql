@@ -159,6 +159,7 @@ begin
        -- read-only answers
        'can_see_game', 'is_game_organizer', 'is_tee_group_marker', 'plays_with_guest', 'game_announced_or_mine', 'ensure_game_event',
        'game_exists',   -- 0242: one bit (does the row exist) for an id the caller already holds; ci/assert-deleted-game-truth.sql
+       'game_group',    -- 0251: one id (the game's club) for an id the caller already holds; used by the rounds trigger; ci/assert-test-club-rounds.sql
        -- the club's Money tab (club admins manage money; not game setup)
        'save_bet_expense_atomic', 'delete_bet_expense_atomic');
   if bad is not null then raise exception 'UNCLASSIFIED game functions (decide who may call them, test it, and list them here): %', bad; end if;

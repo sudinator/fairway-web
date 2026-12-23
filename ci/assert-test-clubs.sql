@@ -1,6 +1,6 @@
 -- assert-test-clubs.sql — 0231 (212.70): a test club's quarterly report is never emailed; 0249 (212.151): its scrambles
 -- and alternate-shot games are not team rounds (Season Wrapped, the club card) (the app drops test clubs' games
--- from head-to-head and Season Wrapped — lib/test-clubs; Rounds-based stats never saw them: 0106).
+-- from head-to-head and Season Wrapped — lib/test-clubs; Rounds-based stats: 0106 — but see 0251 / assert-test-club-rounds: the rule was lost 0109..0250).
 begin;
 insert into auth.users(id, email) values ('23100000-0000-0000-0000-0000000000a0', 'owner-tc@w.test');
 insert into public.profiles(id, display_name, account_status, email, club_report_emails, is_owner) values ('23100000-0000-0000-0000-0000000000a0', 'Owner', 'active', 'owner-tc@w.test', true, true);

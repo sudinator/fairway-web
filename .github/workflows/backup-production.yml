@@ -1,0 +1,210 @@
+name: backup-production
+
+# 212.156 — nightly backup of the production database, proven restorable every night.
+#
+# Supabase's free plan takes no backups (owner confirmed, Dec 23 2026), so this is the only copy of the
+# club's data outside Supabase. Every run:
+#   1. pg_dump of the public schema through Supabase's session pooler (GitHub runners have no IPv6, and
+#      the direct database address is IPv6-only; the pooler is Supabase's free IPv4 route).
+#   2. Stores the dump as a workflow artifact for 90 days (a few MB; download from the Actions tab).
+#   3. Restores it into a throwaway Postgres 17 on the runner — a backup that has never been restored is
+#      a hope, not a backup — and runs ci/backup_invariants.sql against the restored copy.
+#   4. Reads the last 24 hours of cron.job_run_details on production and lists any failed scheduled job
+#      (Season Wrapped, club reports, reminders, purges) in the run summary.
+# Production is only ever READ. Nothing here writes to it.
+#
+# Secret: BNN_PRODUCTION_DB_URL (environment: production) — the session-pooler connection string with the
+# database password filled in. Where the password contains @ # / % : or spaces it must be percent-encoded.
+#
+# A failed run (dump, restore or a FAIL-level invariant) turns the run red; GitHub emails the owner of
+# the workflow file. WARN-level findings and cron failures are listed in the summary without failing
+# the run, so a known data quirk cannot hide a broken backup.
+
+on:
+  schedule:
+    - cron: '13 8 * * *'  # 08:13 UTC = 3:13 a.m. Eastern in winter, 4:13 in summer (off the hour: GitHub delays :00 runs). Nothing plays at 3.
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: 'Why this backup is taken now (e.g. "before migration 0251")'
+        required: false
+        default: 'on demand'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup-production
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 20
+    services:
+      scratch:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: scratch
+          POSTGRES_DB: scratch
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      BACKUP_DATE: ''
+      SCRATCH_URL: postgresql://postgres:scratch@localhost:5432/scratch
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Postgres 17 client tools (the server is 17; pg_dump must be ≥ the server's major)
+        run: |
+          set -euo pipefail
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y --no-install-recommends postgresql-client-17
+          /usr/lib/postgresql/17/bin/pg_dump --version
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+
+      - name: Check the secret is present and reaches the database
+        env:
+          DB_URL: ${{ secrets.BNN_PRODUCTION_DB_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "${DB_URL:-}" ]; then
+            echo "::error::BNN_PRODUCTION_DB_URL is not set on the production environment (DEPLOY_NOTES 212.156 says where)."; exit 1
+          fi
+          case "$DB_URL" in
+            *pooler.supabase.com:5432/*) ;;
+            *) echo "::error::BNN_PRODUCTION_DB_URL must be the SESSION pooler string (host *.pooler.supabase.com, port 5432)."; exit 1 ;;
+          esac
+          # libpq's error text can contain pieces of a mis-encoded password (GitHub masks only the whole secret),
+          # so the connection error is withheld from the log.
+          if ! psql "$DB_URL" -X -At -v ON_ERROR_STOP=1 -c "select 'server ' || current_setting('server_version') || ', ' || (select count(*) from public.rounds) || ' rounds'" 2>/tmp/check.err; then
+            echo "::error::Could not connect with BNN_PRODUCTION_DB_URL (libpq's message is withheld: it can contain parts of a mis-encoded password). Check the string: session pooler, port 5432, password percent-encoded if it has @ # / % : or spaces."; exit 1
+          fi
+          # The dump names types by schema (public.citext or extensions.citext); the scratch must install the
+          # extension in the same schema production has it, or every table using it fails to restore.
+          citext_schema="$(psql "$DB_URL" -X -At -v ON_ERROR_STOP=1 -c "select coalesce((select extnamespace::regnamespace::text from pg_extension where extname = 'citext'), 'public')")"
+          [ -n "$citext_schema" ] || { echo "::error::could not read the citext schema"; exit 1; }
+          echo "citext lives in schema: $citext_schema"
+          echo "CITEXT_SCHEMA=$citext_schema" >> "$GITHUB_ENV"
+
+      - name: Dump the public schema
+        env:
+          DB_URL: ${{ secrets.BNN_PRODUCTION_DB_URL }}
+        run: |
+          set -euo pipefail
+          d="$(TZ=America/New_York date +%Y-%m-%d)"
+          echo "BACKUP_DATE=$d" >> "$GITHUB_ENV"
+          mkdir -p backup
+          # --format=custom: compressed, restorable table by table with pg_restore.
+          # --no-owner --no-privileges: Supabase's roles are not what a scratch or another project has.
+          # public only: auth/storage belong to Supabase and are not needed to put the club's data back
+          # (212.157 adds auth for the staging mirror).
+          pg_dump "$DB_URL" --format=custom --no-owner --no-privileges --schema=public \
+            --file "backup/bnn-production-$d.dump"
+          ls -l backup
+          pg_restore --list "backup/bnn-production-$d.dump" | grep -c 'TABLE DATA' | sed 's/^/tables with data: /'
+
+      - name: Keep the dump for 90 days
+        uses: actions/upload-artifact@v4
+        with:
+          name: bnn-production-backup-${{ env.BACKUP_DATE }}
+          path: backup/*.dump
+          retention-days: 90
+          if-no-files-found: error
+
+      - name: Restore into the scratch Postgres (proves the dump is restorable)
+        run: |
+          set -euo pipefail
+          # The shim gives a plain Postgres the Supabase pieces the schema references (roles, auth.uid(),
+          # storage tables). pg_cron is not in the postgres:17 image; the dump holds no cron rows, and
+          # functions that call cron.schedule() are plpgsql, which is not validated at create time.
+          # Only the pg_cron statement goes (pgcrypto and citext share its line — a whole-line delete took them too
+          # in the local rehearsal). citext is put where production has it (CITEXT_SCHEMA, found above).
+          sed -e 's/create extension if not exists pg_cron;//' \
+              -e "s/create extension if not exists citext;/create extension if not exists citext schema $CITEXT_SCHEMA;/" \
+              ci/local_supabase_shim.sql > /tmp/shim.sql
+          # The shim creates schema "extensions" one line AFTER the extension line, so when production keeps
+          # citext there (Supabase's dashboard default) the schema must exist first (review of 212.156).
+          psql "$SCRATCH_URL" -X -q -v ON_ERROR_STOP=1 -c "create schema if not exists \"$CITEXT_SCHEMA\""
+          psql "$SCRATCH_URL" -X -q -v ON_ERROR_STOP=1 -f /tmp/shim.sql
+          set +e
+          # pre-data + data only: constraints, indexes, triggers and policies (post-data) are not needed to check
+          # the data, and the foreign keys to auth.users cannot be satisfied in a scratch database. Locally
+          # rehearsed on the full migration chain + fixtures: 0 pg_restore errors with this selection.
+          pg_restore --dbname "$SCRATCH_URL" --no-owner --no-privileges --schema=public --section=pre-data --section=data \
+            "backup/bnn-production-$BACKUP_DATE.dump" 2> /tmp/restore.err
+          rc=$?
+          set -e
+          errs=$(grep -c '^pg_restore: error' /tmp/restore.err || true)
+          echo "pg_restore exit $rc, $errs error line(s)"
+          if [ "$errs" -gt 0 ]; then
+            echo "::warning::pg_restore reported $errs error(s) on the scratch restore (listed in the summary). The local rehearsal had none; any TABLE DATA error fails the run."
+            head -40 /tmp/restore.err
+            if grep -q 'TABLE DATA' /tmp/restore.err; then echo "::error::A table's data failed to restore."; exit 1; fi
+          fi
+          psql "$SCRATCH_URL" -X -At -v ON_ERROR_STOP=1 -c "select count(*) || ' rounds restored' from public.rounds"
+
+      - name: Invariant checks on the restored copy
+        run: |
+          set -euo pipefail
+          psql "$SCRATCH_URL" -X -At -F '|' -v ON_ERROR_STOP=1 -f ci/backup_invariants.sql > /tmp/invariants.txt
+          cat /tmp/invariants.txt
+          fails=$(awk -F'|' '$1=="FAIL" && $3+0>0' /tmp/invariants.txt | wc -l)
+          warns=$(awk -F'|' '$1=="WARN" && $3+0>0' /tmp/invariants.txt | wc -l)
+          echo "INVARIANT_FAILS=$fails" >> "$GITHUB_ENV"
+          echo "INVARIANT_WARNS=$warns" >> "$GITHUB_ENV"
+          if [ "$fails" -gt 0 ]; then echo "::error::$fails FAIL-level invariant(s) broken in last night's data — see the summary."; fi
+
+      - name: Scheduled jobs on production — failures in the last 24 hours (read-only)
+        env:
+          DB_URL: ${{ secrets.BNN_PRODUCTION_DB_URL }}
+        run: |
+          set -euo pipefail
+          if ! psql "$DB_URL" -X -At -F '|' -v ON_ERROR_STOP=1 -f ci/backup_cron_health.sql > /tmp/cron.txt 2>/tmp/cron.err; then
+            # Only an unreadable cron schema keeps the run green (the pattern names cron: a lost connection or a
+            # missing database also says "does not exist" and must fail the step instead).
+            if grep -qiE 'permission denied for (schema|table|relation) "?cron|relation "cron\.|schema "cron" does not exist' /tmp/cron.err; then
+              echo "unreadable|cron schema not readable by this role|$(TZ=America/New_York date '+%b %d %H:%M')|$(grep -m1 -iE 'cron' /tmp/cron.err | cut -c1-120)" > /tmp/cron.txt
+            else
+              echo "::error::the scheduled-jobs query failed for a reason other than permissions"; cat /tmp/cron.err | grep -v "$DB_URL" | head -5; exit 1
+            fi
+          fi
+          cat /tmp/cron.txt
+          failed=$(grep -c '^failed|' /tmp/cron.txt || true)
+          echo "CRON_FAILED=$failed" >> "$GITHUB_ENV"
+          if [ "$failed" -gt 0 ]; then echo "::warning::$failed scheduled job run(s) failed on production in the last 24 hours — see the summary."; fi
+
+      - name: Summary
+        if: always()
+        env:
+          REASON: ${{ github.event.inputs.reason || 'nightly' }}   # via env, never interpolated into the script (shell injection)
+        run: |
+          {
+            echo "## Backup $BACKUP_DATE ($REASON)"
+            if [ -f "backup/bnn-production-$BACKUP_DATE.dump" ]; then
+              echo "- Dump: $(du -h backup/bnn-production-$BACKUP_DATE.dump | cut -f1), artifact \`bnn-production-backup-$BACKUP_DATE\` (90 days)"
+            else
+              echo "- **Dump missing** — the run failed before the dump was written."
+            fi
+            if [ -f /tmp/restore.err ]; then
+              echo "- Scratch restore: $(grep -c '^pg_restore: error' /tmp/restore.err || true) pg_restore error line(s)"
+              if [ -s /tmp/restore.err ]; then echo '<details><summary>pg_restore messages</summary>'; echo; echo '```'; head -60 /tmp/restore.err; echo '```'; echo '</details>'; fi
+            fi
+            if [ -f /tmp/invariants.txt ]; then
+              echo "- Invariants: ${INVARIANT_FAILS:-?} FAIL, ${INVARIANT_WARNS:-?} WARN"
+              echo; echo '| level | check | count | detail |'; echo '|---|---|---|---|'
+              awk -F'|' '{printf "| %s | %s | %s | %s |\n", $1, $2, $3, $4}' /tmp/invariants.txt
+              echo
+            fi
+            if [ -f /tmp/cron.txt ]; then
+              echo "- Scheduled jobs, last 24 h: ${CRON_FAILED:-?} failed run(s)"
+              echo; echo '| status | job | started (ET) | message |'; echo '|---|---|---|---|'
+              awk -F'|' '{printf "| %s | %s | %s | %s |\n", $1, $2, $3, $4}' /tmp/cron.txt
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "${INVARIANT_FAILS:-0}" -gt 0 ]; then exit 1; fi

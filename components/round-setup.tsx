@@ -2,6 +2,7 @@
 
 import { askConfirm } from "@/components/confirm";
 import { fetchAll, fetchAllIn } from "@/lib/fetch-all";
+import { fetchTestClubIds, withoutTestClubs } from "@/lib/test-clubs";
 import { useScoringDevice } from "@/components/scoring-device";
 import { isPrimaryScoringDevice } from "@/lib/scoring-device";
 import React, { useEffect, useState, useCallback, useRef } from "react";
@@ -381,6 +382,8 @@ export function RoundSetup({ index, saveIndex, activeGroupId, activeGroupName, o
         if (ids.length) {
           let all: any[] = [];
           try { all = await fetchAllIn<any>(supabase, "games", "id", ids); } catch { all = []; }
+          // 212.158: an unfinished game in a test club must not nag a member logging a real round (the island).
+          try { all = withoutTestClubs(all, await fetchTestClubIds(supabase)); } catch { /* keep all: the nag is advisory */ }
           const gs = all.filter((g: any) => g.status !== "ended");
           const norm = (s: string) => (s || "").trim().toLowerCase();
           const label = courseLabel(picked);

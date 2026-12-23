@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase";
 import { buildHighlights } from "@/lib/game-highlights";
 import { summarizeWatch, WATCH_RULE, type WatchRow } from "@/lib/standout-watch";
 import { fetchAll, fetchAllIn } from "@/lib/fetch-all";
+import { fetchTestClubIds, withoutTestClubs } from "@/lib/test-clubs";   // 212.158: the test club is an island
 
 export function AdminStandoutWatch() {
   const supabase = useMemo(() => createClient(), []);
@@ -22,6 +23,7 @@ export function AdminStandoutWatch() {
       let gs: any[] = [], players: any[] = [];
       try {
         gs = await fetchAll<any>((from, to) => supabase.from("games").select("*").eq("status", "ended").gte("played_at", `${year}-01-01`).lte("played_at", `${year}-12-31`).order("id").range(from, to));
+        gs = withoutTestClubs(gs, await fetchTestClubIds(supabase));   // 212.158: App Testing's games are not standouts
         players = await fetchAllIn<any>(supabase, "game_players", "game_id", gs.map((g) => g.id));
       } catch (e) { setErr(e instanceof Error ? e.message : String(e)); return; }
       const perGame = (gs || []).map((g: any) => {

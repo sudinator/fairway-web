@@ -20,6 +20,12 @@ import { buildCourseChangeSummary, hasMaterialCourseChanges } from "@/lib/course
 
 const supabase = createClient();
 
+/** 212.157: migration 0251's trigger refuses a round in a test club with hint "test club" (errcode check_violation). */
+function isTestClubRefusal(error: unknown): boolean {
+  const e = error as { hint?: string; message?: string } | null;
+  return !!e && (e.hint === "test club" || /never recorded for a test club/i.test(e.message || ""));
+}
+
 export function RoundEditor({ round: suppliedRound, onSaved, onCancel }: { round: Round; onSaved: () => void; onCancel: () => void }) {
   const [round, setServerRound] = useState(suppliedRound);
   const deviceState = useScoringDevice();
@@ -133,6 +139,7 @@ export function RoundEditor({ round: suppliedRound, onSaved, onCancel }: { round
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [bgSaveFailed, setBgSaveFailed] = useState(false);
+  const [testClubRefused, setTestClubRefused] = useState(false);   // 212.157
   const [favMsg, setFavMsg] = useState<string | null>(null);
   const [courseCorrectionReason, setCourseCorrectionReason] = useState("");
   const isResumed = !!round.id || draftHasScores(round);
@@ -171,7 +178,9 @@ export function RoundEditor({ round: suppliedRound, onSaved, onCancel }: { round
           savePersonalRoundAck({ ...snapshot, id: sessionId });
           touchedRef.current = personalRoundFingerprint({ ...roundRef.current, holes: holesRef.current }) !== personalRoundFingerprint(snapshot);
         }
-        if (!discardedRef.current) setBgSaveFailed(!!error);
+        // 212.157: the rounds table refuses a round in a test club (0251). That is final, not "retrying".
+        if (!discardedRef.current) setTestClubRefused(isTestClubRefusal(error));
+        if (!discardedRef.current) setBgSaveFailed(!!error && !isTestClubRefusal(error));
       } catch { if (!discardedRef.current) setBgSaveFailed(true); }
     });
   }, [isRecordedFinal, sessionId]);
@@ -577,6 +586,7 @@ export function RoundEditor({ round: suppliedRound, onSaved, onCancel }: { round
         resumeHole={resumeHoleTarget}
       />
       {err && <div style={{ color: C.overRedDark, fontSize: 13, marginTop: 10 }}>{err}</div>}
+      {testClubRefused && <div style={{ color: C.overRedDark, fontSize: 13, marginTop: 10, lineHeight: 1.45 }}>Rounds aren&apos;t recorded in a test club (App Testing), so this round can&apos;t be saved. Discard it and switch to your club to log a round.</div>}
       {bgSaveFailed && <div style={{ color: C.gold, fontSize: 12, marginTop: 10, lineHeight: 1.45 }}>Saved on this device. Couldn&apos;t back up to the server yet — it&apos;ll keep retrying as you enter, and &ldquo;Finish round&rdquo; saves everything.</div>}
       {courseInfoChanged && (
       <div style={{ background: C.greenLight, borderRadius: 12, padding: 12, marginTop: 14 }}>
