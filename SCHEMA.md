@@ -1,3 +1,8 @@
+## 212.157 — a test club never produces a row in rounds (0251)
+- `post_game_rounds_internal` and `post_group_rounds` recreated from 0161 with the 0106 test-club guard restored (lost in 0109/0110/0139/0161).
+- New trigger `rounds_refuse_test_club` (before insert or update of group_id, game_id on `rounds`): refuses a row whose group, or whose game's group, is a test club. The table is the one rule.
+- No columns changed. Repair of rows already posted: `docs/sql/repair_test_club_rounds_212157.sql` (soft delete).
+
 ## 212.152 — team scores' first entry; scramble / alternate-shot start holes (0250)
 
 game_alt_shot_scores.first_scored_at timestamptz NULL — when the server first received a score for that team on that hole (BEFORE trigger stamp_side_score_first: server clock on first score, kept on correction, a client value ignored; NULL on rows from before 0250, whose updated_at stands in). recompute_side_start_holes(game) — per foursome, the start hole from the lower median of its teams' first-entry times (compute_start_hole, 0247); fewer than 3 timed holes → the start most clear groups share; written to the group's players' game_players.start_hole. Statement triggers track_side_start_holes_ins / _upd. Internal (revoked from every role).

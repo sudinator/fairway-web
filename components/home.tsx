@@ -384,6 +384,13 @@ export function Home({ session }: { session: any }) {
     // restore, instead of dropping the user on the dashboard with their changes seemingly gone.
     if (loadEditorDraft("round-setup")) {
       setResumeChecked(true);
+      // 212.157: a draft started while a test club was active would only be refused by the rounds table at the
+      // end (0251); say so now instead of reopening the setup screen.
+      if (groups.find((g) => g.id === activeGroupId)?.is_test) {
+        if (typeof window !== "undefined") notifyInfo("Rounds aren't recorded in a test club (App Testing). Switch to your club to log a round.");
+        setTab("dashboard");
+        return;
+      }
       setStage("setup");
       setTab("dashboard");
       return;
@@ -874,6 +881,12 @@ export function Home({ session }: { session: any }) {
         </div>
         <NotificationBell user={user} onNavigate={navigateFromNotif} onSeeAll={() => { setTab("notifications"); setReturnTab(null); setStage(null); setViewing(null); }} />
         {tab !== "money" && <button style={{ ...btn(true), opacity: activeGroup ? 1 : 0.62 }} disabled={!activeGroup} onClick={() => {
+          // 212.157: a test club never records rounds (the rounds table refuses them, 0251). Say so here, at the
+          // start, rather than letting the editor autosave fail silently and the final save throw after 18 holes.
+          if (activeGroup?.is_test) {
+            if (typeof window !== "undefined") notifyInfo(`Rounds aren't recorded in ${activeGroup.name} — it's a test club. Switch to your club to log a round.`);
+            return;
+          }
           if (dbInProgress) {
             if (typeof window !== "undefined") notifyInfo(`You have an unfinished round at ${dbInProgress.course || "a course"}. Finish it, mark it complete, or discard it before starting a new one.`);
             setStage(null); setViewing(null); setTab("dashboard");
