@@ -26,17 +26,17 @@ if 'branches: [main]' not in prod_schema or 'pull_request:' in prod_schema or 'w
     errors.append('production-schema-guard.yml: live Production schema checks must be trusted main push/schedule only')
 if 'environment: production' not in prod_schema or 'secrets.SUPABASE_DB_URL' not in prod_schema:
     errors.append('production-schema-guard.yml: expected protected Production environment and database URL')
-if (ROOT/'.nvmrc').read_text().strip() != '22':
-    errors.append('.nvmrc: expected pinned major 22')
+if (ROOT/'.nvmrc').read_text().strip() != '26':
+    errors.append('.nvmrc: expected pinned major 26')
 import json
 pkg=json.loads((ROOT/'package.json').read_text(encoding='utf-8'))
-if pkg.get('engines',{}).get('node') != '22.x':
-    errors.append('package.json: engines.node must be exactly 22.x so Vercel and CI use the same major')
+if pkg.get('engines',{}).get('node') != '26.x':
+    errors.append('package.json: engines.node must be exactly 26.x so Vercel and CI use the same major')
 lock=json.loads((ROOT/'package-lock.json').read_text(encoding='utf-8'))
-if lock.get('packages',{}).get('',{}).get('engines',{}).get('node') != '22.x':
-    errors.append('package-lock.json: root engines.node must match package.json (22.x)')
+if lock.get('packages',{}).get('',{}).get('engines',{}).get('node') != '26.x':
+    errors.append('package-lock.json: root engines.node must match package.json (26.x)')
 if errors:
     print('CI runtime contract: FAIL')
     for e in errors: print(' -',e)
     raise SystemExit(1)
-print('CI runtime contract: PASS (Node 22 pinned in .nvmrc + package engines; duplicate app build removed)')
+print('CI runtime contract: PASS (Node 26 pinned in .nvmrc + package engines; duplicate app build removed)')

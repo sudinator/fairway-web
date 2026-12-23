@@ -1,7 +1,7 @@
 // The ONE Web Push sender. Used by /api/push (webhook on notification insert) and /api/push/test
 // (a signed-in person pushing to their own devices). Records every call in push_delivery_log so
 // "was a push ever sent to me, and did it arrive at the push service?" has an answer (0172).
-import webpush from "web-push";
+import { setVapidDetails, sendNotification } from "web-push"; // web-push 4 is ESM with named exports only (no default)
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 export type SendOutcome = {
@@ -35,8 +35,8 @@ export async function sendPushToUser(
   const notes: string[] = [];
   const list = (subs || []) as Sub[];
   if (!lookupErr && list.length) {
-    if (!opts.sendImpl) webpush.setVapidDetails("mailto:support@birdienumnum.app", opts.vapidPub, opts.vapidPriv);
-    const send: SendOne = opts.sendImpl ?? ((sub, p) => webpush.sendNotification(sub, p));
+    if (!opts.sendImpl) setVapidDetails("mailto:support@birdienumnum.app", opts.vapidPub, opts.vapidPriv);
+    const send: SendOne = opts.sendImpl ?? ((sub, p) => sendNotification(sub, p));
     const sleep = opts.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
     const payload = JSON.stringify({ title: opts.payload.title, body: opts.payload.body, link: opts.payload.link || "/", tag: opts.payload.tag });
     // Retry ONLY devices that have not yet received it — a device that succeeded is never sent twice.

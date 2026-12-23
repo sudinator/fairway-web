@@ -34,7 +34,7 @@ function ratio(a: string, b: string): number {
   );
   const { container, unmount } = renderToDom(<Ghost />);
   const b = container.querySelector("button")!;
-  ok(b.style.background === "transparent", "destructive ghost has no fill");
+  ok(b.style.backgroundColor === "transparent" && /^(none)?$/.test(b.style.backgroundImage), "destructive ghost has no fill");
   ok(/248,\s*187,\s*178|f8bbb2/i.test(b.style.color), "destructive ghost uses C.overRedDark");
   ok(ratio(C.overRedDark, C.greenLight) >= 4.5,
      `destructive ghost readable on green (${ratio(C.overRedDark, C.greenLight).toFixed(2)}:1)`);
