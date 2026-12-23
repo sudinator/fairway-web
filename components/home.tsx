@@ -244,7 +244,8 @@ export function Home({ session }: { session: any }) {
     const uid = session?.user?.id as string | undefined;   // (the `user` const is defined further down)
     if (!uid || tab !== "rounds") return;
     let live = true;
-    loadTeamRounds(createClient(), uid).then((x) => { if (live) setTeamRounds(x); }).catch(() => {});
+    // 212.158: the Rounds tab is the member's own record; a test club's scrambles are not part of it (owner: "their own little island").
+    loadTeamRounds(createClient(), uid, { excludeTestClubs: true }).then((x) => { if (live) setTeamRounds(x); }).catch(() => {});
     return () => { live = false; };
   }, [session?.user?.id, tab]);
   const [openGameReturnTab, setOpenGameReturnTab] = useState<"admin" | "profile" | null>(null);

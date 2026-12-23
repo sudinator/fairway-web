@@ -64,7 +64,7 @@ export async function loadTeamRounds(db: Db, userId: string, opts: { excludeTest
   const ids = Array.from(new Set(mine.map((r: any) => r.game_id as string)));
   if (!ids.length) return [];
   // 212.151: for STATS (Season Wrapped) a test club's games don't exist (owner, Oct 29; lib/test-clubs), as team_rounds_in_year
-  // (0249); the Rounds tab and the games list still show them — they're the testers' own games
+  // (0249). 212.158: the Rounds tab excludes them too (the island); only a club's own game list still shows them.
   let games = (await fetchAllIn<any>(db, "games", "id", ids)).filter((g: any) => ONE_BALL.has(g.game_type) && g.status === "ended");
   if (opts.excludeTestClubs) { const { fetchTestClubIds, withoutTestClubs } = await import("./test-clubs"); games = withoutTestClubs(games, await fetchTestClubIds(db as never)); }
   if (!games.length) return [];
