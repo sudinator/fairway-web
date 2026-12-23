@@ -1,10 +1,24 @@
+## 212.154.261222 — web-push 3.6.7 → 4.0.0; nodemailer 10.0.14 → 10.6.11 (infrastructure only)
+
+**No migration.** Stacks on 212.153 (Node 26). Owner (Dec 22) chose option B: nodemailer stays on the 10.x line — 11.0.0 and three patches to it were all published on Dec 22, too fresh to put under the round emails nine days before Season Wrapped; nodemailer 11 gets its own drop in mid-January.
+
+**Deploy order.** Push to staging; `/app-version.json` says 212.154; play a short game. Staging can send neither a push nor an email — it has no private VAPID key and no notifications webhook (`/api/push` and `/api/push/test` answer 503 before the sender runs), and no Gmail credentials (the email routes answer 503 likewise) — so staging proves only that the routes build and load with the new libraries; web-push 4 is imported there, never run. Then merge and, within minutes of the production deploy: Settings → **Send a test push** (web-push 4's first real send) and finish one short solo round in the test club and confirm the round email arrives (nodemailer 10.6.11's). Instant Rollback if either fails. Not Dec 29–31: the Season Wrapped push goes at 9 a.m. ET on Dec 31.
+
+**web-push 4.0.0 — one code change.** The package is now ESM with named exports and no default export, so `import webpush from "web-push"` is `undefined` in the Next bundle. It still type-checks (esModuleInterop synthesises a default) and the unit suite still passes (its seam never calls the real sender) — it fails only in production, with a 500 on every push. That is why `ci/check_vapid_contract.py` now asserts the named-import form in `lib/push-send.ts` (negative-tested against a default and a namespace import). `lib/push-send.ts` now imports `setVapidDetails` and `sendNotification` by name; signatures unchanged. `@types/web-push` 3.6.4 stays (4.0.0 ships no types; the two functions' types are the same). The error shape `push-send.ts` reads (`WebPushError.statusCode`) is unchanged — confirmed from the package source. Executed proof on Node 26.15.1, outside the test seam: a real `sendNotification` to a local TLS push endpoint — VAPID header present, `aes128gcm` encryption, TTL 2419200, 201 accepted; and a 410 from the endpoint surfaces as `WebPushError` with `statusCode 410`, which is the permanent-failure branch.
+
+**nodemailer 10.6.11 — no code change.** Same major; 29 releases since 10.0.14; the changelog names no advisory, and two entries (10.1.1 credential stripping on cross-origin redirects, 10.1.2 bounding per-message work) read as hardening. Executed proof on Node 26.15.1: a full SMTP session against a local TLS server with the routes' exact `sendMail` shape (from, to, subject, html, text, List-Unsubscribe headers) — EHLO, AUTH, MAIL FROM, RCPT TO, DATA, 250 queued; and `service: "gmail"` still resolves to smtp.gmail.com:465, secure. The pin stays exact (`"nodemailer": "10.6.11"`), as before.
+
+**Also in this entry:** 212.153's step 2 and its "nodemailer 11" sentence corrected (see below). Independent cold review (one pass): no P0–P2; five P3s fixed — the exact pin, the guard above, and three wording corrections.
+
+**Verification.** Full `npm run ci` (lanes, lint, tsc, `npm test`, guards), `test:diagnostics`, `test:charts`, `next build`, clean-extract preflight on the zip over the 212.153 tree, independent cold review. Known, unchanged: `test-update-redirect-browser` fails in the sandbox only (Chrome 159 vs Playwright's Chromium), green on GitHub.
+
 ## 212.153.261222 — Node 22 → 26, ESLint 9 → 10, jsdom 25 → 31 (infrastructure only)
 
-**No migration. No app change.** Owner (Dec 22): "lets do Node 26 + ESLint 10 + jsdom 31"; web-push 4 and nodemailer 11 follow in their own drop (212.154) so a push or email problem points at one change.
+**No migration. No app change.** Owner (Dec 22): "lets do Node 26 + ESLint 10 + jsdom 31"; web-push 4 and nodemailer follow in their own drop (212.154: web-push 4 with nodemailer 10.6.11; nodemailer 11 deferred to mid-January) so a push or email problem points at one change.
 
 **Deploy order (no step outside the repo is required):**
 1. Push to staging; Vercel builds and runs on Node 26 because `engines.node` in package.json overrides the project's Node setting (Vercel docs, "Supported Node.js Versions", updated 2026-10-29). Production stays on 22 until this commit is merged, whatever the dashboard says. Optional, for tidiness: Vercel → Settings → Build & Deployment → Node.js Version → 26.x.
-2. On staging: check `/app-version.json` says 212.153, play a short game, confirm a "game added" push arrives (the sender itself is unchanged — web-push 3.6.7 — only the Node it runs on).
+2. On staging: check `/app-version.json` says 212.153, play a short game. No push can arrive on staging (no VAPID keys there, by design); the push is tested on production in step 3. (Corrected in 212.154 — the 212.153 zip said "confirm a push arrives" on staging, which was wrong.)
 3. Merge. On production, press Settings → notifications → **Send a test push** within a minute of the deploy. Rollback if anything is off: Vercel → Deployments → previous → Instant Rollback (no migration, so a rollback is clean).
 
 **What changed, and the one file the upgrade forced.**
