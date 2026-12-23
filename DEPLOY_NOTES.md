@@ -1,3 +1,7 @@
+## 212.160.261223 — 212.159 re-cut, no changes
+
+Owner (Dec 23): "there was a problem deploying it … no changes". Identical to 212.159 except the version. Per the versioning rule a re-issued zip gets a new number; the FEATURE.EDIT.YYMMDD form has no room for "212.159.1", and the build stamps the date, so this is 212.160. Deploy and first-run checks are 212.159's.
+
 ## 212.159.261223 — the backup artifact is encrypted (AES-256), and every night proves the passphrase opens it
 
 **No migration. No app change.** Stacks on 212.158. Owner (Dec 23): "we should encrypt sensitive data"; the passphrase was generated in the password manager and added as `BNN_BACKUP_PASSPHRASE` on the `production` environment before this was built.
