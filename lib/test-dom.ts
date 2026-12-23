@@ -24,7 +24,7 @@ const dom = new JSDOM("<!doctype html><html><body></body></html>", {
 
 const g = globalThis as unknown as Record<string, unknown>;
 
-// Node 22 defines several of these as getter-only on globalThis, so a plain assignment throws.
+// Node (22 and 26 alike) defines several of these as getter-only on globalThis, so a plain assignment throws.
 // defineProperty works for both cases and keeps the whole setup in one place.
 function setGlobal(name: string, value: unknown) {
   try {

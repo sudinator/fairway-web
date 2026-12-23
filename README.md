@@ -943,7 +943,7 @@ members can correct a course's pars/rating/stroke index and save the fix.
 ## Running it on your own PC first (optional)
 
 If you ever want to preview locally before deploying:
-1. Install Node.js 20.9+
+1. Install Node.js 26 (the version in `.nvmrc`; Vercel runs the same)
 2. `npm install`
 3. Copy `.env.example` to `.env.local` and fill in your two Supabase values
 4. `npm run dev`, then open http://localhost:3000

@@ -1,3 +1,26 @@
+## 212.153.261222 — Node 22 → 26, ESLint 9 → 10, jsdom 25 → 31 (infrastructure only)
+
+**No migration. No app change.** Owner (Dec 22): "lets do Node 26 + ESLint 10 + jsdom 31"; web-push 4 and nodemailer 11 follow in their own drop (212.154) so a push or email problem points at one change.
+
+**Deploy order (no step outside the repo is required):**
+1. Push to staging; Vercel builds and runs on Node 26 because `engines.node` in package.json overrides the project's Node setting (Vercel docs, "Supported Node.js Versions", updated 2026-10-29). Production stays on 22 until this commit is merged, whatever the dashboard says. Optional, for tidiness: Vercel → Settings → Build & Deployment → Node.js Version → 26.x.
+2. On staging: check `/app-version.json` says 212.153, play a short game, confirm a "game added" push arrives (the sender itself is unchanged — web-push 3.6.7 — only the Node it runs on).
+3. Merge. On production, press Settings → notifications → **Send a test push** within a minute of the deploy. Rollback if anything is off: Vercel → Deployments → previous → Instant Rollback (no migration, so a rollback is clean).
+
+**What changed, and the one file the upgrade forced.**
+- `.nvmrc` 22 → 26; `package.json` engines 22.x → 26.x (and the lock's root engines); `@types/node` ^20 → ^26.6.12; `ci/check_ci_runtime_contract.py` now asserts 26. The four workflows that run Node (ci.yml, production-security, external-api-contracts, staging-integration) read `.nvmrc`; robustness and production-schema-guard run no Node. None was edited.
+- `tsconfig.screens.json` lib ES2021 → ES2022. `@types/node` 20 carried its own typing for `Array.prototype.at()`; 26 leaves that to the TS lib, so `lib/compact-team-editor.test.tsx` (3 lines) stopped type-checking. Both Node majors have run `.at()` for years; this is a declaration, not behaviour. `tsconfig.json` (the app) was unaffected.
+- `eslint` ^9.39.5 → ^10.17.0, `@typescript-eslint/parser` ^8.66 → ^8.77 (first parser line that declares ESLint 10). `eslint-config-next` **removed**: `eslint.config.mjs` never loaded it (only the parser and `eslint-plugin-react-hooks`), and it was the only thing pulling in eslint-plugin-import / jsx-a11y / react, whose peer ranges stop at ESLint 9. The lock file's package entries went 559 → 329; `npm ls` reports no invalid peers. Negative-tested: a conditional `useState` still fails `lint:hooks` under ESLint 10.
+- `jsdom` ^25.0.1 → ^31.3.0 (`lib/test-dom.ts` only; `@types/jsdom` stays 30.0.0, the latest).
+
+**Independent cold review (one pass):** no P0–P2. P3s fixed: the release-check assertion now also requires no background image (`backgroundColor` alone would have let a gradient through); the deploy order above corrected (the Vercel dashboard setting is overridden by `engines.node`, so it is optional, not a prerequisite); the workflow count and the package count stated precisely; a Node-22 comment in `lib/test-dom.ts`. Left as is: README 212.115 entry and the audit files, which are historical records.
+
+**Proof — old vs new on the same inputs.** The 212.152 tree was run on Node 22.24 and this tree on Node 26.15.1 (the build Vercel ships), same Chrome, same fixtures: `tsc`, `lint:hooks`, the full `npm test` (output byte-identical except the working-folder name in two expected-error stack traces), the scoring-device / round-editor / game-recovery / ci-workflow / setup-nav lanes, the lifecycle guards, the ticking clock, `test:diagnostics`, `npm run guards`, and `next build` (identical route table, identical static-asset count). Every dependency's `engines` field accepts Node 26; `npm ci` on 26 prints no engine warning.
+
+**Known, not from this change.** `ci/test-update-redirect-browser.cjs` ("login reached exactly once") fails identically on 22 and 26 in the review sandbox, which has to use Google Chrome 159 because Playwright's Chromium download is blocked there; GitHub runs Playwright's own Chromium and this suite was green at 212.152. Flagged for the Playwright 1.65 → 1.66 bump later: a newer bundled Chromium may trip the same assertion. `test-update-browser` timed out once inside the long guards chain on 26 and then passed 2/2 in isolation on each Node — flake under load.
+
+**Still to verify on a real device (cannot be done in the sandbox):** one push and one round email after deploy, as above. The HTTP/2 default of Node 26's `fetch` on Vercel is the one runtime behaviour change that touches us (GolfCourseAPI, Supabase REST from the server); staging will show it, and `VERCEL_FETCH_DISABLE_H2=1` is the documented one-line fallback (functions only). Vercel also notes that over HTTP/2 `response.statusText` is empty; the server code never reads it (only two browser-side reads in components/course-change-picker.tsx and admin-players.tsx, which run on the phone, not on Vercel).
+
 ## 212.152.261213 — Scramble and alternate shot follow the hole each group teed off on (shotgun starts included)
 
 **Migration 0250_side_score_start_hole.sql required** (after 0249; apply before the code). (Owner, Dec 13: "scrambles are typically shot gun style specially for large groups. If not a shotgun, and every group starts at the same hole then the scoring by group will give it away for the game"; "if so build it".)
