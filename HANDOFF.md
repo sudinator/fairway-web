@@ -478,6 +478,12 @@ The monitor reads the ledger with the EXISTING `BNN_PRODUCTION_SUPABASE_URL` and
 to empty strings silently, which is exactly how a Dependabot pull request once looked like a code
 failure. The ledger is production's because the app's verifications land there.
 
+212.156 adds a third `production` environment secret, `BNN_PRODUCTION_DB_URL`: the Supabase **session
+pooler** connection string with the database password inside it (owner added it Dec 23 2026; see
+docs/BACKUPS.md). It is the only secret that embeds the database password, so the GOLF_API_KEY lesson
+applies verbatim — save it to the password manager before pasting it into GitHub, which never shows it
+again. The `backup-production` workflow is its only user, and it only reads.
+
 When debugging, use `/api/courses?raw=1` (admin only) — ONE request, the provider's response
 untouched. Do not re-run the contract workflow repeatedly: each run spends ten of the day's budget.
 

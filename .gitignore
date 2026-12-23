@@ -28,3 +28,6 @@ CHANGES.md
 
 # Per-run CI timings are uploaded as workflow artifacts.
 ci-timings/
+
+# 212.156: a local rehearsal of backup-production.yml writes its dump here; never committed
+backup/
