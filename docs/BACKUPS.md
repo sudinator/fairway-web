@@ -8,9 +8,13 @@ and on demand.
 1. `pg_dump` of the `public` schema from production, through Supabase's session pooler (GitHub's runners have no
    IPv6; the direct database address is IPv6-only; the pooler is Supabase's free IPv4 route). Production is only
    ever **read**. Nothing in the workflow writes to it.
-2. Stores the dump as a workflow artifact, `bnn-production-backup-YYYY-MM-DD`, kept **90 days**. A few MB.
-3. Restores the dump into a throwaway Postgres 17 on the runner and runs `ci/backup_invariants.sql` on the copy —
-   a backup that has never been restored is a hope, not a backup. FAIL-level checks (orphan holes, duplicate holes,
+2. Encrypts the dump with AES-256 (`gpg --symmetric`) using the `BNN_BACKUP_PASSPHRASE` secret, then stores only the
+   encrypted file as a workflow artifact, `bnn-production-backup-YYYY-MM-DD` (a `.dump.gpg`), kept **90 days**. Under
+   a megabyte. Without the passphrase the artifact is noise — so anyone who can download it (see below) still cannot
+   read members' data. (212.159)
+3. Decrypts the artifact copy with the same secret, restores it into a throwaway Postgres 17 on the runner and runs
+   `ci/backup_invariants.sql` on the copy — a backup that has never been restored is a hope, not a backup, and a
+   passphrase that has never opened one is the same. Every night proves both. FAIL-level checks (orphan holes, duplicate holes,
    impossible strokes, unknown statuses…) turn the run red; WARN-level checks are listed only.
 4. Reads the last 24 hours of `cron.job_run_details` on production (`ci/backup_cron_health.sql`) and lists any
    failed scheduled job — Season Wrapped, club reports, reminders, purges — in the run summary. Until this, a
@@ -27,6 +31,11 @@ Actions → backup-production → **Run workflow** → type a reason (e.g. "befo
 any deploy that carries a migration or a data-repair script: that is the most likely way data gets damaged, and a
 five-minute-old backup makes it a five-minute recovery.
 
+## Opening a backup by hand
+Download the artifact from the run's page (a zip holding `bnn-production-YYYY-MM-DD.dump.gpg`). On any computer with
+GnuPG (`gpg` — on a Mac `brew install gnupg`, on Windows Gpg4win): `gpg --decrypt --output bnn.dump bnn-production-YYYY-MM-DD.dump.gpg`
+and type the passphrase from the password manager. `bnn.dump` is then a normal `pg_restore` file.
+
 ## Restoring
 A restore replaces the whole database with the state at the time of the backup — anything scored after that
 moment is gone — so it is a disaster-recovery act, not an undo. Rule (owner, Dec 23 2026): no production-restore
@@ -34,7 +43,13 @@ button. 212.157 mirrors each night's backup into **staging**, so "what did the d
 answered by opening the staging app; a production restore is done with the developer on the line, from a backup
 that has been looked at on staging first, after taking a fresh backup of what is about to be overwritten.
 
-## Secret
+## Secrets
+`BNN_BACKUP_PASSPHRASE`, on the repository's `production` environment: a long random passphrase generated in and kept by
+the owner's password manager (added Dec 23 2026). **Losing it makes every backup unreadable** — a worse disaster than the
+ones backups protect against — so it lives in the password manager first and GitHub second. The workflow refuses to run
+without it rather than ever uploading an unencrypted dump. Changing it only affects backups taken after the change;
+older artifacts need the passphrase they were made with.
+
 `BNN_PRODUCTION_DB_URL`, on the repository's `production` environment: the **Session pooler** connection string
 from Supabase → Connect (host `*.pooler.supabase.com`, port 5432, user `postgres.<project ref>`) with the database
 password in place of `[YOUR-DATABASE-PASSWORD]`. A password containing `@ # / % :` or spaces must be percent-encoded.
@@ -43,10 +58,10 @@ this secret, which then needs updating.
 
 ## Who can read the backups
 A backup holds every member's profile: name, email, GHIN number, phone. Workflow artifacts can be downloaded by
-anyone with read access to the repository (and by any token with `actions:read`). The repository is private and
-has one collaborator, so today that is the owner. If a second collaborator is ever added, decide first whether
-they should be able to download 90 days of members' data; encrypting the artifact with a passphrase secret is a
-small change to the workflow.
+anyone with read access to the repository (and by any token with `actions:read`); since 212.159 they are encrypted,
+so downloading one reveals nothing without the passphrase. The one plain artifact (the first backup, Dec 23 2026, taken
+before 212.159) is to be deleted by the owner from its run page once the first encrypted run is green. The passphrase itself is readable only by a workflow
+run on the `production` environment — i.e. by whoever can change the workflow file and merge it to `main`.
 
 ## Known limits
 - Nightly, not point-in-time: at most one day of games can be lost. Take an on-demand backup before anything risky.
