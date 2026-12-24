@@ -168,7 +168,7 @@ Regenerate after shipping (adds new files, keeps ticks and the notes block):
 Confirm database-applied state with:
 `select id, applied_at from public.schema_migrations order by id;`
 
-Total: 238 migrations. Unchecked = not yet confirmed applied in this checklist.
+Total: 239 migrations. Unchecked = not yet confirmed applied in this checklist.
 
 ## Checklist (oldest → newest)
 
@@ -410,6 +410,7 @@ Total: 238 migrations. Unchecked = not yet confirmed applied in this checklist.
 - [ ] 0251_test_club_rounds_never_post.sql
 - [ ] 0252_ops_health.sql
 - [ ] 0253_ops_health_no_cron.sql
+- [ ] 0254_ops_health_no_syscall.sql
 
 <!-- NOTES:START -->
 

@@ -1046,7 +1046,7 @@ function SystemHealth() {
       {line("Scheduled jobs", h.cron_note ? h.cron_note : `${h.cron_failed_24h ?? 0} failed · the 24 h before ${when(h.cron_as_of)}`, cronBad ? "bad" : h.cron_note ? "warn" : "ok",
             cronBad ? (h.cron_failures || []).map((f: any) => `${f.job} ${when(f.at)}: ${f.message || ""}`).join("; ") : undefined)}
       {line("Database", `${mb(h.db_bytes)}${h.db_bytes > 400e6 ? " · nearly full" : h.db_bytes > 250e6 ? " · getting large" : ""}`, h.db_bytes > 400e6 ? "bad" : h.db_bytes > 250e6 ? "warn" : "ok",
-            grow == null ? "free plan allows 500 MB" : `${grow >= 0 ? "+" : "−"}${mb(Math.abs(grow))} in 30 days · free plan allows 500 MB`)}
+            h.db_bytes == null ? "measured by each nightly backup · free plan allows 500 MB" : `${grow == null ? "" : `${grow >= 0 ? "+" : "−"}${mb(Math.abs(grow))} in 30 days · `}as of ${when(h.db_bytes_as_of)} · free plan allows 500 MB`)}
       <div style={{ color: C.sage, fontSize: 11, marginTop: 4, opacity: 0.8 }}>Recorded by the nightly backup job (3:13 a.m. Eastern in winter, 4:13 in summer): the mirror line is the latest mirror that ran before it, the scheduled-job line is what it read from the job log. A failed backup, mirror or scheduled job also sends system admins a push.</div>
     </div>
   );
