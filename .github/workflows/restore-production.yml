@@ -1,0 +1,161 @@
+name: restore-production
+
+# 212.163 — put PRODUCTION back to the state of a dated backup. Disaster recovery, not an undo:
+# everything scored after that backup is replaced. Rule (owner, Dec 23 2026): only with the developer on the
+# line, from a backup that has been looked at on staging first (mirror-staging → Run workflow → backup_date).
+#
+# Friction, on purpose: by hand only; the date must be typed twice (backup_date, and inside the confirmation
+# phrase "RESTORE PRODUCTION YYYY-MM-DD"); runs from main only; and before anything is replaced, a fresh backup
+# of what is about to be overwritten is taken and kept 90 days as bnn-production-prerestore-<timestamp>, so even
+# a wrong restore is reversible (restore-production again, with that artifact's date — see docs/BACKUPS.md).
+#
+# Then ci/mirror_staging.sh with TARGET=production: auth users upserted (nobody deleted), the dump restored with
+# production's own webhook triggers and push subscriptions, main's migrations above the backup's ledger applied,
+# invariants run. Never triggered by anything else.
+
+on:
+  workflow_dispatch:
+    inputs:
+      backup_date:
+        description: "The backup to restore (YYYY-MM-DD, within the last 90 days); or a prerestore artifact's full stamp"
+        required: true
+      confirm:
+        description: "Type exactly: RESTORE PRODUCTION <the same date>"
+        required: true
+      reason:
+        description: Why (goes in the summary)
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: backup-production        # never while a backup is being taken
+  cancel-in-progress: false
+
+jobs:
+  restore:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The phrase, the secrets, the branch
+        env:
+          DB_URL: ${{ secrets.BNN_PRODUCTION_DB_URL }}
+          PASSPHRASE: ${{ secrets.BNN_BACKUP_PASSPHRASE }}
+          WANT: ${{ github.event.inputs.backup_date }}
+          CONFIRM: ${{ github.event.inputs.confirm }}
+          REASON: ${{ github.event.inputs.reason }}        # via env, never interpolated into the script
+        run: |
+          set -euo pipefail
+          [ "$CONFIRM" = "RESTORE PRODUCTION $WANT" ] || { echo "::error::the confirmation must read exactly 'RESTORE PRODUCTION $WANT' — nothing was done"; exit 1; }
+          [ -n "$DB_URL" ] || { echo "::error::secret BNN_PRODUCTION_DB_URL is not set"; exit 1; }
+          [ -n "$PASSPHRASE" ] || { echo "::error::secret BNN_BACKUP_PASSPHRASE is not set"; exit 1; }
+          case "$DB_URL" in
+            *epmbsmykyrnoiccwnoxq*) ;;
+            *) echo "::error::BNN_PRODUCTION_DB_URL does not carry the production project ref — refusing"; exit 1 ;;
+          esac
+          case "$DB_URL" in *pooler.supabase.com:5432/*) ;; *) echo "::error::BNN_PRODUCTION_DB_URL must be the session pooler string"; exit 1 ;; esac
+          echo "::warning::PRODUCTION RESTORE requested from the backup of $WANT — $REASON. The app is unavailable from the moment the old data is dropped until the restore commits (a few minutes): do this when nobody is playing."
+
+      - name: Postgres 17 client (matches the dump's server)
+        run: |
+          set -euo pipefail
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list > /dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-17 > /dev/null
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+          /usr/lib/postgresql/17/bin/pg_restore --version | grep ' 17\.' > /dev/null
+
+      - name: Find the backup artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WANT: ${{ github.event.inputs.backup_date }}
+        run: |
+          set -euo pipefail
+          for name in "bnn-production-backup-$WANT" "bnn-production-prerestore-$WANT"; do
+            run_id="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name&per_page=20" --jq '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | last | .workflow_run.id' || true)"
+            if [ -n "$run_id" ] && [ "$run_id" != "null" ]; then break; fi
+          done
+          [ -n "$run_id" ] && [ "$run_id" != "null" ] || { echo "::error::no unexpired artifact for $WANT (backups and pre-restore copies are kept 90 days)"; exit 1; }
+          echo "artifact $name from run $run_id"
+          echo "BACKUP_RUN_ID=$run_id" >> "$GITHUB_ENV"
+          echo "BACKUP_ARTIFACT=$name" >> "$GITHUB_ENV"
+          echo "BACKUP_DATE=$WANT" >> "$GITHUB_ENV"
+
+      - name: Download and decrypt it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PASSPHRASE: ${{ secrets.BNN_BACKUP_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          mkdir -p artifact plain
+          gh run download "$BACKUP_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "$BACKUP_ARTIFACT" --dir artifact
+          for f in artifact/*.gpg; do
+            gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 --decrypt --output "plain/$(basename "${f%.gpg}")" "$f" 3<<<"$PASSPHRASE"
+          done
+          ls -l plain
+          dump="$(ls plain/*.dump | head -1)"; auth="$(ls plain/*.auth.tar 2>/dev/null | head -1 || true)"
+          [ -n "$dump" ] || { echo "::error::no .dump in the artifact"; exit 1; }
+          [ -n "$auth" ] || { echo "::error::this backup has no auth export (taken before 212.161) — a restore cannot satisfy the foreign keys to auth.users"; exit 1; }
+          echo "DUMP=$dump" >> "$GITHUB_ENV"; echo "AUTH_TAR=$auth" >> "$GITHUB_ENV"
+
+      - name: Fresh backup of what is about to be replaced (kept 90 days as bnn-production-prerestore-<stamp>)
+        env:
+          DB_URL: ${{ secrets.BNN_PRODUCTION_DB_URL }}
+          PASSPHRASE: ${{ secrets.BNN_BACKUP_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          stamp="$(TZ=America/New_York date +%Y-%m-%dT%H%M)"
+          mkdir -p pre/auth upload
+          pg_dump "$DB_URL" --format=custom --no-owner --schema=public --file "pre/bnn-production-$stamp.dump"
+          cols() { psql "$DB_URL" -X -At -v ON_ERROR_STOP=1 -c "select string_agg(quote_ident(column_name), ',' order by ordinal_position) from information_schema.columns where table_schema = 'auth' and table_name = '$1' and is_generated = 'NEVER'"; }
+          for t in users identities; do
+            c="$(cols "$t")"; [ -n "$c" ] || continue
+            psql "$DB_URL" -X -At -v ON_ERROR_STOP=1 -c "\\copy (select $c from auth.$t) to 'pre/auth/auth-$t.csv' with (format csv, header)"
+          done
+          tar -C pre/auth -cf "pre/bnn-production-$stamp.auth.tar" . && rm -rf pre/auth
+          # the copy must be good before anything is replaced
+          pg_restore --list "pre/bnn-production-$stamp.dump" | grep -c ' TABLE DATA ' | sed 's/^/pre-restore copy, tables with data: /'
+          tar -tf "pre/bnn-production-$stamp.auth.tar" | grep -q 'auth-users.csv' || { echo "::error::pre-restore auth export is incomplete"; exit 1; }
+          for f in pre/*.dump pre/*.auth.tar; do
+            gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 --symmetric --cipher-algo AES256 \
+                --s2k-mode 3 --s2k-digest-algo SHA512 --s2k-count 65011712 --output "upload/$(basename "$f").gpg" "$f" 3<<<"$PASSPHRASE"
+            rm -f "$f"
+          done
+          ls -l upload
+          echo "PRERESTORE_STAMP=$stamp" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bnn-production-prerestore-${{ env.PRERESTORE_STAMP }}
+          path: upload/*.gpg
+          retention-days: 90
+          if-no-files-found: error
+
+      - name: Restore production from the backup
+        env:
+          STAGING_DB_URL: ${{ secrets.BNN_PRODUCTION_DB_URL }}   # the script's URL variable; TARGET=production makes it refuse anything else
+          RESTORE_CONFIRM: ${{ github.event.inputs.confirm }}
+        run: |
+          set -euo pipefail
+          : > /tmp/summary.md
+          TARGET=production DUMP="$DUMP" AUTH_TAR="$AUTH_TAR" MIGRATIONS_DIR=migrations SUMMARY_FILE=/tmp/summary.md \
+            bash ci/mirror_staging.sh
+
+      - name: Summary
+        if: always()
+        env:
+          REASON: ${{ github.event.inputs.reason }}
+        run: |
+          {
+            echo "## PRODUCTION RESTORE — $REASON"
+            echo "- Pre-restore copy of what was replaced: artifact \`bnn-production-prerestore-${PRERESTORE_STAMP:-not taken}\` (90 days). To undo this restore: restore-production again with backup_date \`${PRERESTORE_STAMP:-?}\` and confirm \`RESTORE PRODUCTION ${PRERESTORE_STAMP:-?}\` (look at it on staging first: mirror-staging with the same backup_date)."
+            if [ -s /tmp/summary.md ]; then cat /tmp/summary.md; else echo "- **The restore did not run to the summary** — see the failed step. If it failed inside the restore, production's public schema may be EMPTY: run restore-production again with the pre-restore stamp above, with the developer on the line."; fi
+          } >> "$GITHUB_STEP_SUMMARY"

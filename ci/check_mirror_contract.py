@@ -57,6 +57,19 @@ checks = [
     ('backup exports auth users after the dump and uploads every .gpg', bk.index('name: Dump the public schema') < bk.index('name: Export auth users') < bk.index('name: Encrypt the dump') and 'path: upload/*.gpg' in bk),
     ('the workflow only reads what mirror_staging.sh needs (secrets stay out of the script args)', 'bash ci/mirror_staging.sh' in wf and 'STAGING_DB_URL: ${{ secrets.BNN_STAGING_DB_URL }}' in wf),
 ]
+rp = (ROOT / '.github/workflows/restore-production.yml').read_text(encoding='utf-8')
+rr = (ROOT / '.github/workflows/restore-rows.yml').read_text(encoding='utf-8')
+rs = (ROOT / 'ci/restore_rows.sh').read_text(encoding='utf-8')
+checks += [
+    ('restore workflows exist only as manual runs from main', all('workflow_dispatch' in w and "github.ref == 'refs/heads/main'" in w and 'schedule:' not in w and 'workflow_run:' not in w for w in (rp, rr))),
+    ('restore-production demands the typed phrase with the date, twice-typed', '[ "$CONFIRM" = "RESTORE PRODUCTION $WANT" ]' in rp and 'RESTORE_CONFIRM: ${{ github.event.inputs.confirm }}' in rp),
+    ('restore-production takes a pre-restore backup and uploads it before touching production', rp.index('name: Fresh backup of what is about to be replaced') < rp.index('name: Restore production from the backup') and 'bnn-production-prerestore-' in rp),
+    ('the script in production mode needs the phrase, keeps the hooks, never deletes auth users', '[ "${RESTORE_CONFIRM:-}" = "RESTORE PRODUCTION $BACKUP_DATE" ]' in sh and 'restored as production\'s own' in sh and 'users who joined after the backup are kept' in sh),
+    ('the script in staging mode still refuses the production ref', 'STAGING_DB_URL contains the PRODUCTION project ref' in sh),
+    ('restore-rows: production needs the phrase, the id is validated, triggers are re-enabled and checked', '[ "$CONFIRM" = "RESTORE PRODUCTION $WANT" ]' in rr and "grep -Eq '^[A-Za-z0-9-]{1,36}$'" in rs and 'enable trigger user' in rs and 'still has disabled triggers' in rs),
+    ('restore-rows writes nothing on a dry run', '[ "$APPLY" = 1 ] || { say "dry run — nothing written"; exit 0; }' in rs),
+    ('every workflow parses without duplicate keys', all(_no_dup_keys(ROOT / '.github/workflows' / f) for f in ['restore-production.yml', 'restore-rows.yml'])),
+]
 bad = [name for name, ok in checks if not ok]
 if bad:
     print('mirror contract: FAIL\n  ' + '\n  '.join(bad)); sys.exit(1)

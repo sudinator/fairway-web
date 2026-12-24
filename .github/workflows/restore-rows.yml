@@ -1,0 +1,158 @@
+name: restore-rows
+
+# 212.163 — surgical restore: ONE game (by id or code) or ONE member's round (by id), put back the way it was
+# in a dated backup, into staging or — with the confirmation phrase — production. Everything else is untouched.
+# The realistic recovery for "someone deleted the wrong game" or "a repair script went wrong on one card".
+#
+# Steps: find the backup of that date, decrypt it into a scratch Postgres 17 on the runner (data only, no
+# triggers), then ci/restore_rows.sh copies the scope out and writes it into the target in one transaction with
+# the tables' user triggers switched off (docs/BACKUPS.md → Surgical restore). Run it first with apply = false:
+# the summary shows, table by table, what the backup has and what the target has now, and writes nothing.
+
+on:
+  workflow_dispatch:
+    inputs:
+      backup_date:
+        description: "Backup to take the rows from (YYYY-MM-DD, within 90 days; or a prerestore stamp)"
+        required: true
+      scope:
+        description: "game or round"
+        required: true
+        type: choice
+        options: [game, round]
+      id:
+        description: "The game's id or 6-character code, or the round's id"
+        required: true
+      target:
+        description: "staging or production"
+        required: true
+        type: choice
+        options: [staging, production]
+      apply:
+        description: "Write the rows (false = dry run: report only)"
+        required: true
+        type: boolean
+        default: false
+      confirm:
+        description: "For production only: RESTORE PRODUCTION <the same date>"
+        required: false
+        default: ""
+      reason:
+        description: Why (goes in the summary)
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: ${{ github.event.inputs.target == 'production' && 'backup-production' || 'bnn-staging-integration' }}
+  cancel-in-progress: false
+
+jobs:
+  rows:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 30
+    services:
+      scratch:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: scratch
+          POSTGRES_DB: scratch
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      SCRATCH_URL: postgresql://postgres:scratch@localhost:5432/scratch
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Inputs and secrets
+        env:
+          PROD_URL: ${{ secrets.BNN_PRODUCTION_DB_URL }}
+          STG_URL: ${{ secrets.BNN_STAGING_DB_URL }}
+          PASSPHRASE: ${{ secrets.BNN_BACKUP_PASSPHRASE }}
+          TARGET: ${{ github.event.inputs.target }}
+          WANT: ${{ github.event.inputs.backup_date }}
+          CONFIRM: ${{ github.event.inputs.confirm }}
+        run: |
+          set -euo pipefail
+          [ -n "$PASSPHRASE" ] || { echo "::error::secret BNN_BACKUP_PASSPHRASE is not set"; exit 1; }
+          if [ "$TARGET" = "production" ]; then
+            [ "$CONFIRM" = "RESTORE PRODUCTION $WANT" ] || { echo "::error::production needs confirm = 'RESTORE PRODUCTION $WANT' — nothing was done"; exit 1; }
+            [ -n "$PROD_URL" ] || { echo "::error::secret BNN_PRODUCTION_DB_URL is not set"; exit 1; }
+            case "$PROD_URL" in *epmbsmykyrnoiccwnoxq*) ;; *) echo "::error::BNN_PRODUCTION_DB_URL does not carry the production ref"; exit 1 ;; esac
+          else
+            [ -n "$STG_URL" ] || { echo "::error::secret BNN_STAGING_DB_URL is not set"; exit 1; }
+            case "$STG_URL" in *epmbsmykyrnoiccwnoxq*) echo "::error::BNN_STAGING_DB_URL carries the PRODUCTION ref — refusing"; exit 1 ;; esac
+          fi
+          echo "BACKUP_DATE=$WANT" >> "$GITHUB_ENV"
+
+      - name: Postgres 17 client
+        run: |
+          set -euo pipefail
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y --no-install-recommends postgresql-client-17 > /dev/null
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+          /usr/lib/postgresql/17/bin/pg_restore --version | grep ' 17\.' > /dev/null
+
+      - name: Find, download and decrypt the backup
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PASSPHRASE: ${{ secrets.BNN_BACKUP_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          for name in "bnn-production-backup-$BACKUP_DATE" "bnn-production-prerestore-$BACKUP_DATE"; do
+            run_id="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name&per_page=20" --jq '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | last | .workflow_run.id' || true)"
+            if [ -n "$run_id" ] && [ "$run_id" != "null" ]; then break; fi
+          done
+          [ -n "$run_id" ] && [ "$run_id" != "null" ] || { echo "::error::no unexpired artifact for $BACKUP_DATE"; exit 1; }
+          mkdir -p artifact plain
+          gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --name "$name" --dir artifact
+          for f in artifact/*.dump.gpg; do
+            gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 --decrypt --output "plain/$(basename "${f%.gpg}")" "$f" 3<<<"$PASSPHRASE"
+          done
+          echo "DUMP=$(ls plain/*.dump | head -1)" >> "$GITHUB_ENV"
+
+      - name: Load the backup into the scratch Postgres (data only, no triggers, no privileges)
+        run: |
+          set -euo pipefail
+          citext_schema="$(pg_restore -f - --section=pre-data "$DUMP" | grep -oE '(public|extensions)\.citext' | head -1 | cut -d. -f1)"
+          citext_schema="${citext_schema:-public}"
+          sed -e 's/create extension if not exists pg_cron;//' \
+              -e "s/create extension if not exists citext;/create extension if not exists citext schema $citext_schema;/" \
+              ci/local_supabase_shim.sql > /tmp/shim.sql
+          psql "$SCRATCH_URL" -X -q -v ON_ERROR_STOP=1 -c "create schema if not exists \"$citext_schema\""
+          psql "$SCRATCH_URL" -X -q -v ON_ERROR_STOP=1 -f /tmp/shim.sql
+          pg_restore --dbname "$SCRATCH_URL" --no-owner --no-privileges --schema=public --section=pre-data --section=data "$DUMP" 2> /tmp/restore.err || true
+          errs=$(grep -c '^pg_restore: error' /tmp/restore.err || true)
+          [ "$errs" = "0" ] || { echo "::error::$errs error(s) loading the backup into the scratch"; head -20 /tmp/restore.err; exit 1; }
+          psql "$SCRATCH_URL" -X -At -c "select count(*) || ' games, ' || (select count(*) from public.rounds) || ' rounds in the backup' from public.games"
+
+      - name: Restore the rows
+        env:
+          TARGET: ${{ github.event.inputs.target }}
+          TARGET_URL: ${{ github.event.inputs.target == 'production' && secrets.BNN_PRODUCTION_DB_URL || secrets.BNN_STAGING_DB_URL }}
+          RESTORE_CONFIRM: ${{ github.event.inputs.confirm }}
+          SCOPE: ${{ github.event.inputs.scope }}
+          ID: ${{ github.event.inputs.id }}
+          APPLY: ${{ inputs.apply && '1' || '0' }}
+        run: |
+          set -euo pipefail
+          : > /tmp/summary.md
+          SUMMARY_FILE=/tmp/summary.md bash ci/restore_rows.sh
+
+      - name: Summary
+        if: always()
+        env:
+          REASON: ${{ github.event.inputs.reason }}
+        run: |
+          {
+            echo "## Surgical restore — $REASON"
+            if [ -s /tmp/summary.md ]; then cat /tmp/summary.md; else echo "- **Nothing was written** — see the failed step."; fi
+          } >> "$GITHUB_STEP_SUMMARY"

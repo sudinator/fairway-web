@@ -490,7 +490,10 @@ unreadable. The backup workflow and, since 212.161, the `mirror-staging` workflo
 
 212.161 adds `BNN_STAGING_DB_URL` (production environment, so the mirror job can read it beside the passphrase):
 the **staging** project's session-pooler string with the staging database password inside (owner added it
-Dec 24 2026). Only `mirror-staging` uses it, and it refuses a string that carries the production project ref.
+Dec 24 2026). `mirror-staging` and `restore-rows` (staging target) use it; both refuse a string that carries the
+production project ref. 212.163 adds the manual `restore-production` and `restore-rows` workflows (docs/BACKUPS.md →
+Restoring): the production ones are the only workflows that WRITE production, by hand, from `main`, with a typed
+phrase, after a pre-restore backup.
 
 When debugging, use `/api/courses?raw=1` (admin only) — ONE request, the provider's response
 untouched. Do not re-run the contract workflow repeatedly: each run spends ten of the day's budget.

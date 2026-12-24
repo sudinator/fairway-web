@@ -30,6 +30,12 @@
 #   PRODUCTION_REF     the production project ref; a URL containing it is refused (default: BNN production)
 #   SUMMARY_FILE       where to append the markdown summary (default: /dev/null)
 #   MIRROR_ALLOW_LOCAL 1 permits a non-Supabase URL (local rehearsal only)
+#   TARGET             staging (default) or production. 212.163: the same script restores a backup INTO
+#                      PRODUCTION when TARGET=production and RESTORE_CONFIRM is exactly
+#                      "RESTORE PRODUCTION <BACKUP_DATE>"; then the URL must carry the production ref, the
+#                      webhook triggers in the dump are production's own and are restored, push_subscriptions
+#                      are restored, and auth users are upserted but never deleted (members who joined after
+#                      the backup keep their sign-in). Used by .github/workflows/restore-production.yml only.
 set -euo pipefail
 
 : "${STAGING_DB_URL:?STAGING_DB_URL is required}"
@@ -37,6 +43,8 @@ set -euo pipefail
 : "${MIGRATIONS_DIR:?MIGRATIONS_DIR is required}"
 BACKUP_DATE="${BACKUP_DATE:-unknown}"
 PRODUCTION_REF="${PRODUCTION_REF:-epmbsmykyrnoiccwnoxq}"
+TARGET="${TARGET:-staging}"
+case "$TARGET" in staging|production) ;; *) echo "::error::TARGET must be staging or production"; exit 1 ;; esac
 SUMMARY_FILE="${SUMMARY_FILE:-/dev/null}"
 AUTH_TAR="${AUTH_TAR:-}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -47,11 +55,21 @@ note() { echo "$*" >> "$SUMMARY_FILE"; }
 sql()  { psql "$STAGING_DB_URL" -X -q -v ON_ERROR_STOP=1 "$@"; }
 one()  { psql "$STAGING_DB_URL" -X -q -At -v ON_ERROR_STOP=1 -c "$1"; }
 
-# ---------------------------------------------------------------- 1. never production
-case "$STAGING_DB_URL" in
-  *"$PRODUCTION_REF"*)
-    echo "::error::STAGING_DB_URL contains the PRODUCTION project ref — refusing to run"; exit 1 ;;
-esac
+# ---------------------------------------------------------------- 1. never production (unless this IS the production restore)
+if [ "$TARGET" = "staging" ]; then
+  case "$STAGING_DB_URL" in
+    *"$PRODUCTION_REF"*)
+      echo "::error::STAGING_DB_URL contains the PRODUCTION project ref — refusing to run"; exit 1 ;;
+  esac
+else
+  [ "${RESTORE_CONFIRM:-}" = "RESTORE PRODUCTION $BACKUP_DATE" ] \
+    || { echo "::error::production restore needs RESTORE_CONFIRM to be exactly 'RESTORE PRODUCTION $BACKUP_DATE' — refusing"; exit 1; }
+  case "$STAGING_DB_URL" in
+    *"$PRODUCTION_REF"*) ;;
+    *) [ "${MIRROR_ALLOW_LOCAL:-0}" = "1" ] || { echo "::error::TARGET=production but the URL does not carry the production project ref — refusing"; exit 1; } ;;
+  esac
+  echo "::warning::PRODUCTION RESTORE from the backup of $BACKUP_DATE — everything scored since then is being replaced"
+fi
 case "$STAGING_DB_URL" in
   *pooler.supabase.com:5432/*) ;;
   *) if [ "${MIRROR_ALLOW_LOCAL:-0}" != "1" ]; then
@@ -68,7 +86,7 @@ mkdir -p "$WORK/auth" && tar -xf "$AUTH_TAR" -C "$WORK/auth" || { echo "::error:
 [ -f "$WORK/auth/auth-users.csv" ] || { echo "::error::the auth export holds no auth-users.csv"; exit 1; }
 # libpq's error text can carry pieces of a mis-encoded password; it is withheld, as backup-production does.
 one "select 1" > /dev/null 2>&1 || { echo "::error::cannot connect to staging with STAGING_DB_URL (libpq's message withheld)"; exit 1; }
-say "connected to staging as $(one 'select current_user'), server $(one "select current_setting('server_version')")"
+say "connected to $TARGET as $(one 'select current_user'), server $(one "select current_setting('server_version')")"
 
 # Production's Database Webhooks are plain triggers on public tables calling supabase_functions.http_request(url,
 # secret…). They are in the dump. They are kept OUT of the restore list (never created on staging), and the trap
@@ -87,8 +105,12 @@ on_exit() {
   rc=$?
   if [ "$rc" -ne 0 ]; then
     left="$(one "$HOOK_SQL" 2>/dev/null || echo '?')"
-    if [ "$left" != "0" ]; then drop_hooks 2>/dev/null || true; left="$(one "$HOOK_SQL" 2>/dev/null || echo '?')"; fi
-    note "- **Run failed** (exit $rc). Webhook triggers on staging now: $left (must be 0 — if not, drop them by hand before anything else)."
+    if [ "$TARGET" = "staging" ]; then
+      if [ "$left" != "0" ]; then drop_hooks 2>/dev/null || true; left="$(one "$HOOK_SQL" 2>/dev/null || echo '?')"; fi
+      note "- **Run failed** (exit $rc). Webhook triggers on staging now: $left (must be 0 — if not, drop them by hand before anything else)."
+    else
+      note "- **Run failed** (exit $rc). Webhook triggers on production now: $left (the dump had ${hooks_kept_in_dump:-?}; if they differ, re-create the Database Webhooks in the Supabase dashboard)."
+    fi
     if [ "$DEFAULTS_REVOKED" = "1" ]; then
       if sql -f "$WORK/defaults-grant.sql" 2>/dev/null; then
         note "- Default privileges put back by the exit handler."
@@ -105,11 +127,12 @@ trap on_exit EXIT
 before_profiles="$(one "select coalesce((select count(*) from public.profiles), 0)" 2>/dev/null || echo 0)"
 before_rounds="$(one "select coalesce((select count(*) from public.rounds where deleted_at is null), 0)" 2>/dev/null || echo 0)"
 before_ledger="$(one "select coalesce((select max(id) from public.schema_migrations where id ~ '^[0-9]{4}_'), '(none)')" 2>/dev/null || echo '(none)')"
-say "staging before: profiles=$before_profiles rounds=$before_rounds ledger=$before_ledger"
+say "$TARGET before: profiles=$before_profiles rounds=$before_rounds ledger=$before_ledger"
 
 # ---------------------------------------------------------------- 2. empty public (own objects only)
 sql <<'SQL'
 set client_min_messages = warning;   -- the cascade notices are hundreds of lines of noise
+set lock_timeout = '15s';            -- behind a long app transaction: fail fast, never queue every reader for the job's timeout
 do $$
 declare r record; n int;
 begin
@@ -161,7 +184,7 @@ merge_table() {  # merge_table <table> <csv>   — upsert by id, delete rows pro
   sql --single-transaction <<SQL
 create temp table t_$t (like auth.$t);
 \\copy t_$t ($cols) from '$csv' with (format csv, header)
-delete from auth.$t where id not in (select id from t_$t);
+$( [ "$TARGET" = "staging" ] && echo "delete from auth.$t where id not in (select id from t_$t);" || echo "-- production: users who joined after the backup are kept" )
 insert into auth.$t ($cols) select $cols from t_$t on conflict (id) do update set $set;
 SQL
   say "auth.$t merged: $(one "select count(*) from auth.$t") row(s)"
@@ -169,7 +192,11 @@ SQL
 merge_table users "$WORK/auth/auth-users.csv"
 [ -f "$WORK/auth/auth-identities.csv" ] && merge_table identities "$WORK/auth/auth-identities.csv"
 auth_users="$(one "select count(*) from auth.users")"
-auth_note="auth: users merged, $auth_users on staging now (upsert by id; staging-only users removed; a member whose staging id differed signs in again once)"
+if [ "$TARGET" = "staging" ]; then
+  auth_note="auth: users merged, $auth_users on staging now (upsert by id; staging-only users removed; a member whose staging id differed signs in again once)"
+else
+  auth_note="auth: users upserted from the backup, $auth_users on production now (nobody deleted: members who joined after the backup keep their sign-in)"
+fi
 say "$auth_note"
 
 # ---------------------------------------------------------------- 4. restore
@@ -206,12 +233,19 @@ sql -f "$WORK/defaults-revoke.sql"
 pg_restore -f - "$DUMP" | grep -E '^CREATE TRIGGER .* EXECUTE (FUNCTION|PROCEDURE) supabase_functions\.http_request\(' \
   | sed -E 's/^CREATE TRIGGER ([^ ]+) .* ON public\.([^ ]+) .*$/ TRIGGER public \2 \1 /; s/"//g' > "$WORK/hooks.txt" || true
 hooks_in_dump="$(wc -l < "$WORK/hooks.txt" | tr -d ' ')"
+if [ "$TARGET" = "production" ]; then
+  # production's own webhook triggers go back exactly as they were (URL and secret are production's)
+  say "webhook triggers in the dump, restored as production's own: $hooks_in_dump"
+  hooks_kept_in_dump="$hooks_in_dump"; hooks_in_dump=0; : > "$WORK/hooks.txt"
+fi
 grep -v -e ' DEFAULT ACL ' -e ' SCHEMA - public ' -e ' COMMENT - SCHEMA public ' -e ' ACL - SCHEMA public ' "$WORK/toc.full" > "$WORK/toc.base"
 if [ "$hooks_in_dump" != "0" ]; then grep -v -F -f "$WORK/hooks.txt" "$WORK/toc.base" > "$WORK/toc.list"; else cp "$WORK/toc.base" "$WORK/toc.list"; fi
 # every webhook trigger found in the statements must have left the list — checked BEFORE the restore, not by it
 removed="$(( $(wc -l < "$WORK/toc.base") - $(wc -l < "$WORK/toc.list") ))"
 [ "$removed" = "$hooks_in_dump" ] || { echo "::error::$hooks_in_dump webhook trigger(s) in the dump but $removed left the restore list — names did not match:"; cat "$WORK/hooks.txt"; grep ' TRIGGER public ' "$WORK/toc.full" | grep -F -f <(sed -E 's/^ TRIGGER public [^ ]+ ([^ ]+) $/\1/' "$WORK/hooks.txt") || true; exit 1; }
-! grep -q 'supabase_functions' <(pg_restore -f - --use-list "$WORK/toc.list" "$DUMP") || { echo "::error::the restore list still references supabase_functions"; exit 1; }
+if [ "$TARGET" = "staging" ]; then
+  ! grep -q 'supabase_functions' <(pg_restore -f - --use-list "$WORK/toc.list" "$DUMP") || { echo "::error::the restore list still references supabase_functions"; exit 1; }
+fi
 say "webhook triggers in the dump, kept out of the restore: $hooks_in_dump$( [ "$hooks_in_dump" != "0" ] && printf ' (%s)' "$(sed -E 's/^ TRIGGER public ([^ ]+) ([^ ]+) $/\2 on \1/' "$WORK/hooks.txt" | paste -sd, -)")"
 set +e
 pg_restore --no-owner --single-transaction --use-list "$WORK/toc.list" -d "$STAGING_DB_URL" "$DUMP" > "$WORK/restore.log" 2>&1
@@ -219,17 +253,25 @@ rc=$?
 set -e
 errs="$(grep -c 'pg_restore: error' "$WORK/restore.log" || true)"
 if [ "$rc" -ne 0 ] || [ "$errs" != "0" ]; then
-  echo "::error::pg_restore into staging failed (exit $rc, $errs error line(s)) — the transaction was rolled back, staging is EMPTY until the next run"
+  if [ "$TARGET" = "staging" ]; then
+    echo "::error::pg_restore into staging failed (exit $rc, $errs error line(s)) — the transaction was rolled back, staging is EMPTY until the next run"
+  else
+    echo "::error::pg_restore into PRODUCTION failed (exit $rc, $errs error line(s)) — the transaction was rolled back and production's public schema is EMPTY: run restore-production again, with the pre-restore stamp from this run's summary, with the developer on the line"
+  fi
   # only the error lines: "Command was:" can carry a webhook secret or a member's row
   grep '^pg_restore: error' "$WORK/restore.log" | head -40
-  note "- **Restore FAILED** (exit $rc, $errs error line(s)); staging's public schema is empty until the next run"
+  note "- **Restore FAILED** (exit $rc, $errs error line(s)); $( [ "$TARGET" = staging ] && echo "staging's public schema is empty until the next run" || echo "PRODUCTION's public schema is EMPTY — run restore-production again with the pre-restore stamp, now" )"
   exit 1
 fi
 restored_tables="$(one "select count(*) from pg_tables where schemaname = 'public'")"
 say "restore ok: $restored_tables table(s)"
-# the hard gate, first thing after the restore
+# the hard gate, first thing after the restore (staging must have none; production must have exactly the dump's)
 remaining_hooks="$(one "$HOOK_SQL")"
-[ "$remaining_hooks" = "0" ] || { echo "::error::$remaining_hooks webhook trigger(s) present on staging after the restore"; exit 1; }
+if [ "$TARGET" = "staging" ]; then
+  [ "$remaining_hooks" = "0" ] || { echo "::error::$remaining_hooks webhook trigger(s) present on staging after the restore"; exit 1; }
+else
+  [ "$remaining_hooks" = "${hooks_kept_in_dump:-0}" ] || { echo "::error::expected ${hooks_kept_in_dump:-0} webhook trigger(s) on production after the restore, found $remaining_hooks"; exit 1; }
+fi
 sql -f "$WORK/defaults-grant.sql"
 [ "$(one "select string_agg(defaclnamespace::regnamespace::text || ' ' || defaclobjtype::text || ' ' || defaclacl::text, '; ' order by defaclnamespace, defaclobjtype) from pg_default_acl where defaclrole = current_user::regrole")" = "$defacl_before" ] \
   || { echo "::error::default privileges did not come back as noted"; exit 1; }
@@ -239,7 +281,10 @@ say "default privileges put back"
 # ---------------------------------------------------------------- 5. post-restore
 # Nothing restored may call out either: no public function whose body mentions an HTTP call (none exists today).
 callers="$(one "select coalesce(string_agg(proname, ', '), '') from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and (p.prosrc ilike '%net.http%' or p.prosrc ilike '%http_request%' or p.prosrc ilike '%http_post%')")"
-[ -z "$callers" ] || { echo "::error::public function(s) that make HTTP calls were restored: $callers"; exit 1; }
+if [ -n "$callers" ]; then
+  if [ "$TARGET" = "staging" ]; then echo "::error::public function(s) that make HTTP calls were restored: $callers"; exit 1
+  else echo "::warning::production functions that make HTTP calls (restored as they were): $callers"; fi
+fi
 
 sql <<SQL
 -- realtime: the tables migrations 0120/0147/… add to supabase_realtime (membership was lost with the tables)
@@ -254,22 +299,29 @@ do \$\$ declare t text; begin
   end if;
 end \$\$;
 -- (schema usage grants are the project's own and were never dropped — the schema itself stays)
--- production's push endpoints are registered against production's VAPID key; staging has none
-truncate table public.push_subscriptions;
+$( [ "$TARGET" = "staging" ] && echo "-- production's push endpoints are registered against production's VAPID key; staging has none
+truncate table public.push_subscriptions;" || echo "-- production: push_subscriptions restored with the rest" )
 do \$\$ begin
-  execute format('comment on schema public is %L', 'staging mirror of the production backup of $BACKUP_DATE (mirror_staging.sh)');
+  execute format('comment on schema public is %L', '$( [ "$TARGET" = "staging" ] && echo "staging mirror of the production backup of $BACKUP_DATE (mirror_staging.sh)" || echo "production restored from the backup of $BACKUP_DATE (mirror_staging.sh, TARGET=production)" )');
 exception when others then raise warning 'schema comment not set: %', sqlerrm;   -- only the schema owner may; best effort
 end \$\$;
 SQL
-say "post-restore done (no webhook trigger, no http-calling function; realtime tables re-added, push_subscriptions emptied, schema comment set)"
+say "post-restore done ($( [ "$TARGET" = "staging" ] && echo "no webhook trigger, no http-calling function; realtime tables re-added, push_subscriptions emptied" || echo "webhook triggers and push_subscriptions restored; realtime tables re-added" ); schema comment set)"
 
 # ---------------------------------------------------------------- 6. staging branch's pending migrations
 ledger_max="$(one "select coalesce(max(substring(id from '^[0-9]{4}'))::int, 0) from public.schema_migrations where id ~ '^[0-9]{4}_'")"
+# production: never ahead of what production was running before the restore (main may carry a migration whose
+# code is not deployed yet); the ceiling is the pre-restore ledger
+ceiling=99999; skipped=()
+if [ "$TARGET" = "production" ]; then
+  ceiling="$(echo "$before_ledger" | grep -oE '^[0-9]{4}' || echo 0)"; ceiling=$((10#$ceiling))
+fi
 applied=()
 for f in "$MIGRATIONS_DIR"/[0-9][0-9][0-9][0-9]_*.sql; do
   [ -e "$f" ] || continue
   id="$(basename "$f" .sql)"; num=$((10#${id%%_*}))
   [ "$num" -gt "$ledger_max" ] || continue
+  [ "$num" -le "$ceiling" ] || { skipped+=("$id"); continue; }
   say "applying pending migration $id"
   # exactly as the SQL editor runs it: the file's own begin/commit governs (every migration since 0200 has them)
   if ! sql -f "$f" > "$WORK/mig-$id.log" 2>&1; then
@@ -295,15 +347,23 @@ after_rounds="$(one "select count(*) from public.rounds where deleted_at is null
 after_ledger="$(one "select max(id) from public.schema_migrations where id ~ '^[0-9]{4}_'")"
 
 {
-  echo "- Source: production backup of **$BACKUP_DATE**"
-  echo "- Staging before: $before_profiles profiles, $before_rounds rounds, ledger $before_ledger"
-  echo "- Staging after: **$after_profiles profiles, $after_rounds rounds**, $restored_tables tables, ledger **$after_ledger**"
+  tgt="$( [ "$TARGET" = "staging" ] && echo Staging || echo PRODUCTION )"
+  echo "- Source: production backup of **$BACKUP_DATE** → target: **$tgt**"
+  echo "- $tgt before: $before_profiles profiles, $before_rounds rounds, ledger $before_ledger"
+  echo "- $tgt after: **$after_profiles profiles, $after_rounds rounds**, $restored_tables tables, ledger **$after_ledger**"
   echo "- $auth_note"
-  echo "- Webhook triggers in the dump, kept out of staging: $hooks_in_dump (none on staging now); push_subscriptions emptied"
-  if [ "${#applied[@]}" -gt 0 ]; then
-    echo "- Pending migrations applied on production data: **${applied[*]}** — the next production deploy's migrations ran clean here"
+  if [ "$TARGET" = "staging" ]; then
+    echo "- Webhook triggers in the dump, kept out of staging: $hooks_in_dump (none on staging now); push_subscriptions emptied"
   else
-    echo "- Pending migrations: none (staging branch and production ledger agree at $after_ledger)"
+    echo "- Webhook triggers restored: ${hooks_kept_in_dump:-0} (production's own); push_subscriptions restored"
+  fi
+  if [ "${#applied[@]}" -gt 0 ]; then
+    echo "- Migrations above the backup's ledger applied: **${applied[*]}**$( [ "$TARGET" = "staging" ] && echo " — the next production deploy's migrations ran clean here" )"
+  else
+    echo "- Pending migrations: none (the branch's migrations and the backup's ledger agree at $after_ledger)"
+  fi
+  if [ "${#skipped[@]}" -gt 0 ]; then
+    echo "- Not applied (above the ledger production was running before the restore, i.e. not deployed yet): ${skipped[*]}"
   fi
   echo "- Invariants: $fail_hits FAIL, $warn_hits WARN"
   if [ "$fail_hits" != "0" ] || [ "$warn_hits" != "0" ]; then
