@@ -19,7 +19,11 @@ fail() { echo "FAIL: $*"; exit 1; }
 P "create schema if not exists supabase_functions;
    create or replace function supabase_functions.http_request() returns trigger language plpgsql as \$\$ begin return new; end \$\$;
    drop trigger if exists notifications_webhook on public.notifications;
-   create trigger notifications_webhook after insert on public.notifications for each row execute function supabase_functions.http_request('https://production.example/api/push', 'POST');" > /dev/null
+   create trigger notifications_webhook after insert on public.notifications for each row execute function supabase_functions.http_request('https://production.example/api/push', 'POST');
+   drop trigger if exists \"push-on-notification\" on public.notifications;
+   create trigger \"push-on-notification\" after insert on public.notifications for each row execute function supabase_functions.http_request('https://production.example/api/push', 'POST');
+   drop trigger if exists \"round-email-tick\" on public.email_ticks;
+   create trigger \"round-email-tick\" after insert on public.email_ticks for each row execute function supabase_functions.http_request('https://production.example/api/round-emails', 'POST');" > /dev/null
 shared_user="$(P "select id from auth.users order by created_at limit 1")"
 [ -n "$shared_user" ] || fail "production fixture has no auth users"
 
@@ -39,6 +43,8 @@ defaults_before="$(S "$defq")"
 # --- the backup-production steps, verbatim in spirit
 pg_dump "$PROD_URL" --format=custom --no-owner --schema=public --file "$W/prod.dump"
 pg_restore --list "$W/prod.dump" | grep 'TRIGGER public notifications notifications_webhook' > /dev/null || fail "dump should carry the webhook trigger"
+pg_restore --list "$W/prod.dump" | grep 'TRIGGER public notifications push-on-notification' > /dev/null || fail "dump should carry the hyphenated webhook trigger (unquoted in the list)"
+pg_restore -f - "$W/prod.dump" | grep 'CREATE TRIGGER "push-on-notification"' > /dev/null || fail "statement should quote the hyphenated name"
 cols() { psql "$PROD_URL" -X -At -v ON_ERROR_STOP=1 -c "select string_agg(quote_ident(column_name), ',' order by ordinal_position) from information_schema.columns where table_schema = 'auth' and table_name = '$1' and is_generated = 'NEVER'"; }
 mkdir -p "$W/auth"
 for t in users identities; do
@@ -63,6 +69,7 @@ STAGING_DB_URL="$STG_URL" DUMP="$W/prod.dump" AUTH_TAR="$W/prod.auth.tar" MIGRAT
 echo "----- summary"; cat "$W/summary.md"; echo "-----"
 [ "$(S "select to_regclass('public.rehearsal_pending') is not null and exists (select 1 from public.schema_migrations where id = '9998_rehearsal_pending')")" = "t" ] || fail "pending migration not applied/recorded"
 grep 'Pending migrations applied on production data: \*\*9998_rehearsal_pending\*\*' "$W/summary.md" > /dev/null || fail "summary lacks the applied migration"
+grep 'Webhook triggers in the dump, kept out of staging: 3 ' "$W/summary.md" > /dev/null || fail "all three webhook triggers (two with hyphenated names) should have been kept out"
 
 # --- negative: a pending migration that forgets record_migration fails the mirror
 cat > "$W/migrations/9999_forgets_ledger.sql" <<'EOF2'
