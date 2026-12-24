@@ -1,3 +1,21 @@
+## 212.164.261224 — System health in Admin, and a push when a nightly job fails
+
+**Migration 0252** (`0252_ops_health.sql`): apply on staging first (or let the nightly mirror apply it — the ledger decides), then production BEFORE the code. It adds `ops_runs`, `ops_record()` and `get_system_health()` (SCHEMA.md). No data change.
+
+**Owner (Dec 24):** "Admin — I like the health check"; alerts by push rather than SMS (SMS would need a paid Twilio account; pushes and GitHub's red-run email cover it); database is 36 MB of the free plan's 500 MB.
+
+**What changed**
+- **Admin → Operations → System health** (`SystemHealth` in components/manage.tsx, from `get_system_health()`): Backup (ok / FAILED / overdue when the last good one is older than 26 h, with its detail line), Staging mirror (latest finished run), Scheduled jobs (failed runs in the last 24 h straight from pg_cron's log, listed), Database (size, change over 30 days, the 500 MB free-plan ceiling; amber at 250 MB, red at 400 MB).
+- **The backup workflow's last step** (`if: always()`) records its own result and the latest finished mirror run (read from GitHub; the mirror job itself still never touches production) through `ops_record()` — the one write backup-production makes to production. If 0252 is not applied yet or the database is unreachable the step warns and the run's result stands.
+- **ops_alert push**: a failed backup or mirror notifies every active system admin ("The nightly backup FAILED — <detail>. Open Admin → Operations → System health."), delivered as a push by /api/push (new type `ops_alert`, default push, title "BNN system alert"). The same run is never recorded or announced twice. GitHub's own red-run email still arrives first for a failure the job cannot record (e.g. the secret is wrong).
+- ci/assert-ops-health.sql (in both chain checks): admin sees the figures, member gets `{}`; good runs alert nobody; a failed backup alerts exactly the active admins (not a suspended one, not members) with the right text/link; the growth baseline is the newest row ≥ 30 days old; a repeat record of the same mirror run is neither duplicated nor re-announced; members and admins can neither call `ops_record` nor read `ops_runs` directly. Security contract updated (+2 functions). public_tables.json + `ops_runs`.
+
+**Verification:** full local migration chain 0001–0252 with every assertion (incl. the new one), the stale-concurrency test and the security contract; the record step rehearsed against the chain database (success and failure rows, db_bytes captured); full `npm run ci`, build, preflight, cold review.
+
+**Staging check:** open Admin → Operations: a "System health" block with four lines. Until the first nightly run after this merge the backup and mirror lines read "none recorded yet" (grey); the scheduled-jobs and database lines are live immediately. Staging's own numbers are staging's (its cron log, its size).
+
+**Production check (the morning after):** the backup line reads "ok · today 3:1x" with the dump size; the mirror line shows the previous night's mirror; database ≈ 36 MB. To see an alert without breaking anything: nothing to do — the next genuine failure will push.
+
 ## 212.163.261224 — restore tooling: any date into staging, one game back, the whole database back
 
 **No migration. No app change.** Workflows and scripts only; none of them ever runs on its own.

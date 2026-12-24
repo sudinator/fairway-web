@@ -129,6 +129,7 @@ const NOTIF_TYPES: { key: string; label: string; def: "push" | "inapp" | "off"; 
   { key: "club_report", label: "Your club's report is ready (July 1 / October 1)", def: "push", live: true },
   { key: "club_decision", label: "Your club request was approved or declined", def: "push", live: true },
   { key: "support_visit", label: "A BNN admin looked in on a club you run (support)", def: "push", live: true },
+  { key: "ops_alert", label: "A nightly job failed — backup or staging mirror (system admins)", def: "push", live: true },   // 212.164
 ];
 
 function PushToggle({ user, profile }: { user: any; profile: any }) {
@@ -1002,6 +1003,55 @@ export function AdminAnalytics() {
   );
 }
 
+// 212.164: the system's health — last backup, last staging mirror, failed scheduled jobs, database size — from
+// get_system_health() (0252). The nightly workflows record their runs; a failed one also pushes an ops_alert.
+function SystemHealth() {
+  const read = useAnalyticsRpc(supabase, "get_system_health");
+  const h = read.data;
+  if (!h || Object.keys(h).length === 0) return null;
+  const mb = (b: number | null | undefined) => (b == null ? "—" : `${(b / 1e6).toFixed(b < 10e6 ? 1 : 0)} MB`);   // decimal MB, as Supabase's 500 MB is
+  const when = (iso: string | null | undefined) => {
+    if (!iso) return "never";
+    const d = new Date(iso); const now = new Date();
+    const dayOf = (x: Date) => Math.floor((x.getTime() - x.getTimezoneOffset() * 60000) / 864e5);   // local calendar day
+    const days = dayOf(now) - dayOf(d);
+    const t = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    if (days <= 0) return `today ${t}`;
+    if (days === 1) return `yesterday ${t}`;
+    return d.toLocaleDateString([], { month: "short", day: "numeric" }) + ` ${t}`;
+  };
+  const staleHours = (iso: string | null | undefined) => (iso ? (Date.now() - new Date(iso).getTime()) / 36e5 : Infinity);
+  // backup: green when last night's ran and passed; amber when the last good one is older than 26 h; red when the last run failed
+  const backupBad = h.backup && h.backup.ok === false;
+  const backupOverdue = !!h.backup && staleHours(h.backup_last_ok) > 26;   // nothing recorded yet is grey-amber, not "overdue"
+  const mirrorBad = h.mirror && h.mirror.ok === false;
+  const mirrorOverdue = !mirrorBad && h.mirror && staleHours(h.mirror_last_ok) > 50;   // skipped nightly after a failed backup
+  const cronBad = (h.cron_failed_24h ?? 0) > 0;
+  const grow = h.db_bytes != null && h.db_bytes_30d_ago != null ? h.db_bytes - h.db_bytes_30d_ago : null;
+  const line = (label: string, value: React.ReactNode, state: "ok" | "warn" | "bad", sub?: React.ReactNode) => (
+    <div style={{ display: "flex", gap: 8, alignItems: "baseline", marginTop: 6 }}>
+      <span role="img" aria-label={state === "ok" ? "ok" : state === "warn" ? "warning" : "problem"} style={{ width: 9, height: 9, borderRadius: 999, flex: "none", background: state === "ok" ? "#6fbf73" : state === "warn" ? C.gold : "#e05d5d", position: "relative", top: 0 }} />
+      <span style={{ color: C.cream, fontSize: 12, minWidth: 92 }}>{label}</span>
+      <span style={{ color: state === "bad" ? "#f0a0a0" : C.cream, fontSize: 12 }}>{value}{sub ? <span style={{ color: C.sage }}> · {sub}</span> : null}</span>
+    </div>
+  );
+  return (
+    <div style={{ color: C.sage, fontSize: 12, marginTop: 12, lineHeight: 1.5 }}>
+      <strong style={{ color: C.gold }}>System health</strong>
+      {line("Backup", h.backup ? (h.backup.ok ? `ok · ${when(h.backup.ran_at)}` : `FAILED · ${when(h.backup.ran_at)}`) : "none recorded yet",
+            backupBad ? "bad" : backupOverdue || !h.backup ? "warn" : "ok",
+            backupBad ? `last good one ${when(h.backup_last_ok)}` : backupOverdue ? "overdue — nothing since " + when(h.backup_last_ok) : h.backup?.detail)}
+      {line("Staging mirror", h.mirror ? (h.mirror.ok ? `ok · ${when(h.mirror.ran_at)}` : `FAILED · ${when(h.mirror.ran_at)}`) : "none recorded yet",
+            mirrorBad ? "bad" : mirrorOverdue ? "warn" : "ok", mirrorBad ? `last good one ${when(h.mirror_last_ok)}` : mirrorOverdue ? "overdue — no mirror for two nights" : h.mirror?.detail)}
+      {line("Scheduled jobs", h.cron_note ? h.cron_note : `${h.cron_failed_24h ?? 0} failed · last 24 h`, cronBad ? "bad" : h.cron_note ? "warn" : "ok",
+            cronBad ? (h.cron_failures || []).map((f: any) => `${f.job} ${when(f.at)}: ${f.message || ""}`).join("; ") : undefined)}
+      {line("Database", `${mb(h.db_bytes)}${h.db_bytes > 400e6 ? " · nearly full" : h.db_bytes > 250e6 ? " · getting large" : ""}`, h.db_bytes > 400e6 ? "bad" : h.db_bytes > 250e6 ? "warn" : "ok",
+            grow == null ? "free plan allows 500 MB" : `${grow >= 0 ? "+" : "−"}${mb(Math.abs(grow))} in 30 days · free plan allows 500 MB`)}
+      <div style={{ color: C.sage, fontSize: 11, marginTop: 4, opacity: 0.8 }}>Recorded by the nightly backup job (3:13 a.m. Eastern in winter, 4:13 in summer); the mirror line is the latest mirror that ran before it. A failed job also sends system admins a push.</div>
+    </div>
+  );
+}
+
 export function OpsMetrics() {
   const read = useAnalyticsRpc(supabase, "get_ops_metrics");
   const m = read.data;
@@ -1069,6 +1119,7 @@ export function OpsMetrics() {
           </div> : <div>No daily cleanup run recorded yet.</div>}
         </div>
       )}
+      <SystemHealth />
       {sg ? (() => {
         const clean = sg.filter((g) => g.verdict === "fully_scored").length;
         const abandoned = sg.filter((g) => g.verdict === "in_progress" || g.verdict === "no_scores" || g.verdict === "empty").length;
@@ -2860,7 +2911,7 @@ export function AdminHome({ user, profile, activeGroupName, activeGroupRole, onG
           {tierHead("System", "SYSTEM ADMIN", true, "Cross-club and system-wide. System admins only.")}
           {grid(<>
             <Card icon="📊" name="Analytics" cap="Usage, engagement & golf cadence" onClick={() => setView("analytics")} />
-            <Card icon="🧭" name="Operations" cap="Nudge funnel, auto-finish, stale rounds & games" onClick={() => setView("operations")} badge={todos.stale_ready} />
+            <Card icon="🧭" name="Operations" cap="System health, nudge funnel, auto-finish, stale rounds & games" onClick={() => setView("operations")} badge={todos.stale_ready} />
             <Card icon="⛳" name="Games oversight" cap="Find, inspect and repair any Game" onClick={() => setView("games")} />
             <Card icon="⚠︎" name="Friction review" cap="Data-integrity flags to review & clear" onClick={() => setView("friction")} badge={todos.friction_open} />
             <Card icon="📜" name="Activity log" cap="Audit trail across all clubs" onClick={() => setView("activity")} />
