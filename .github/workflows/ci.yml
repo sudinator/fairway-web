@@ -186,7 +186,8 @@ jobs:
     if: github.event_name == 'pull_request' && github.base_ref == 'main' && github.head_ref == 'staging'
     runs-on: ubuntu-latest
     environment: staging
-    # Shared with the manual integration workflow. Never cancel a running cleanup.
+    # Shared with the manual integration workflow and, since 212.161, with mirror-staging (which rebuilds the
+    # staging database): never two of them at once. Never cancel a running cleanup.
     concurrency:
       group: bnn-staging-integration
       cancel-in-progress: false

@@ -114,34 +114,54 @@ jobs:
           echo "BACKUP_DATE=$d" >> "$GITHUB_ENV"
           mkdir -p backup
           # --format=custom: compressed, restorable table by table with pg_restore.
-          # --no-owner --no-privileges: Supabase's roles are not what a scratch or another project has.
-          # public only: auth/storage belong to Supabase and are not needed to put the club's data back
-          # (212.157 adds auth for the staging mirror).
-          pg_dump "$DB_URL" --format=custom --no-owner --no-privileges --schema=public \
+          # --no-owner: every object is postgres's on both projects. Grants ARE kept (212.161): the staging mirror
+          # needs production's exact privileges; the scratch restore below skips them (--no-privileges).
+          # public only: storage belongs to Supabase; auth.users/identities are exported next for the mirror.
+          pg_dump "$DB_URL" --format=custom --no-owner --schema=public \
             --file "backup/bnn-production-$d.dump"
           ls -l backup
           pg_restore --list "backup/bnn-production-$d.dump" | grep -c 'TABLE DATA' | sed 's/^/tables with data: /'
+
+      - name: Export auth users (so the staging mirror keeps every member's user id)
+        env:
+          DB_URL: ${{ secrets.BNN_PRODUCTION_DB_URL }}
+        run: |
+          set -euo pipefail
+          # After the dump on purpose: every user a public row points at is then in the export.
+          # Non-generated columns only (auth.users.confirmed_at and identities.email are generated).
+          cols() { psql "$DB_URL" -X -At -v ON_ERROR_STOP=1 -c "select string_agg(quote_ident(column_name), ',' order by ordinal_position) from information_schema.columns where table_schema = 'auth' and table_name = '$1' and is_generated = 'NEVER'"; }
+          mkdir -p backup/auth
+          for t in users identities; do
+            c="$(cols "$t")"
+            if [ -z "$c" ]; then echo "auth.$t: not present — skipped"; continue; fi
+            psql "$DB_URL" -X -At -v ON_ERROR_STOP=1 -c "\\copy (select $c from auth.$t) to 'backup/auth/auth-$t.csv' with (format csv, header)"
+            echo "auth.$t: $(($(wc -l < "backup/auth/auth-$t.csv") - 1)) row(s)"
+          done
+          tar -C backup/auth -cf "backup/bnn-production-$BACKUP_DATE.auth.tar" .
+          rm -rf backup/auth
 
       - name: Encrypt the dump (AES-256, symmetric) — only the encrypted file is uploaded
         env:
           PASSPHRASE: ${{ secrets.BNN_BACKUP_PASSPHRASE }}
         run: |
           set -euo pipefail
-          f="backup/bnn-production-$BACKUP_DATE.dump"
+          mkdir -p upload
           # --batch/--pinentry-mode loopback: no terminal; the passphrase comes from the secret via a file descriptor
           # (a pipe for a string this size), so it is never in gpg's argv or the step log. It is in this step's
           # environment, like every secret a step uses — the same exposure as BNN_PRODUCTION_DB_URL.
-          gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 --symmetric --cipher-algo AES256 \
-              --s2k-mode 3 --s2k-digest-algo SHA512 --s2k-count 65011712 --output "$f.gpg" "$f" 3<<<"$PASSPHRASE"
-          mkdir -p upload && mv "$f.gpg" upload/
-          rm -f "$f"                       # the plain dump leaves the disk here; the restore check decrypts the artifact copy
+          for f in "backup/bnn-production-$BACKUP_DATE.dump" "backup/bnn-production-$BACKUP_DATE.auth.tar"; do
+            gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 --symmetric --cipher-algo AES256 \
+                --s2k-mode 3 --s2k-digest-algo SHA512 --s2k-count 65011712 --output "$f.gpg" "$f" 3<<<"$PASSPHRASE"
+            mv "$f.gpg" upload/
+            rm -f "$f"                     # the plain files leave the disk here; the restore check decrypts the artifact copy
+          done
           ls -l upload
 
       - name: Keep the encrypted dump for 90 days
         uses: actions/upload-artifact@v4
         with:
           name: bnn-production-backup-${{ env.BACKUP_DATE }}
-          path: upload/*.dump.gpg
+          path: upload/*.gpg
           retention-days: 90
           if-no-files-found: error
 
@@ -153,6 +173,9 @@ jobs:
           gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 --decrypt \
               --output "backup/bnn-production-$BACKUP_DATE.dump" "upload/bnn-production-$BACKUP_DATE.dump.gpg" 3<<<"$PASSPHRASE"
           pg_restore --list "backup/bnn-production-$BACKUP_DATE.dump" | grep -c 'TABLE DATA' | sed 's/^/decrypted OK, tables with data: /'
+          gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 --decrypt \
+              --output "backup/bnn-production-$BACKUP_DATE.auth.tar" "upload/bnn-production-$BACKUP_DATE.auth.tar.gpg" 3<<<"$PASSPHRASE"
+          tar -tf "backup/bnn-production-$BACKUP_DATE.auth.tar" | sed 's/^/auth export holds: /'
           echo "DECRYPTED_OK=1" >> "$GITHUB_ENV"
 
       - name: Restore into the scratch Postgres (proves the dump is restorable)
@@ -174,6 +197,7 @@ jobs:
           # pre-data + data only: constraints, indexes, triggers and policies (post-data) are not needed to check
           # the data, and the foreign keys to auth.users cannot be satisfied in a scratch database. Locally
           # rehearsed on the full migration chain + fixtures: 0 pg_restore errors with this selection.
+          # --no-privileges: the dump carries production's grants (for the staging mirror); the scratch has no use for them.
           pg_restore --dbname "$SCRATCH_URL" --no-owner --no-privileges --schema=public --section=pre-data --section=data \
             "backup/bnn-production-$BACKUP_DATE.dump" 2> /tmp/restore.err
           rc=$?
@@ -228,6 +252,7 @@ jobs:
             enc="upload/bnn-production-$BACKUP_DATE.dump.gpg"; plain="backup/bnn-production-$BACKUP_DATE.dump"
             if [ -f "$enc" ] && [ "${DECRYPTED_OK:-}" = "1" ]; then
               echo "- Dump: $(du -h "$plain" | cut -f1) plain, $(du -h "$enc" | cut -f1) encrypted (AES-256); artifact \`bnn-production-backup-$BACKUP_DATE\` (90 days), decrypted and restored on this run"
+              [ -f "upload/bnn-production-$BACKUP_DATE.auth.tar.gpg" ] && echo "- Auth export: $(du -h "upload/bnn-production-$BACKUP_DATE.auth.tar.gpg" | cut -f1) encrypted (users + identities, for the staging mirror)"
             elif [ -f "$enc" ]; then
               echo "- Dump: $(du -h "$enc" | cut -f1) encrypted — **uploaded, but the decrypt check did not pass**; see the Decrypt step."
             elif [ -f "$plain" ]; then
