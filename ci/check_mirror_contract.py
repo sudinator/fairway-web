@@ -43,6 +43,7 @@ checks = [
     ('mirror refuses a backup without the auth export before touching staging', 'has no auth export' in wf and 'auth export not found' in sh and sh.index('auth export not found') < sh.index('# ---------------------------------------------------------------- 2.')),
     ('mirror validates the dump and the auth tar before touching staging', sh.index('pg_restore --list "$DUMP" > "$WORK/toc.full"') < sh.index('# ---------------------------------------------------------------- 2.')),
     ('webhook triggers are kept OUT of the restore list, not merely dropped after', "supabase_functions\\.http_request\\(" in sh and 'grep -v -F -f "$WORK/hooks.txt"' in sh),
+    ('filtered webhook names are unquoted and their removal from the list is verified before the restore', "s/\"//g' > \"$WORK/hooks.txt\"" in sh and 'left the restore list' in sh and 'still references supabase_functions' in sh),
     ('the hook gate runs first thing after the restore', sh.index('webhook trigger(s) present on staging after the restore') < sh.index('\nsql -f "$WORK/defaults-grant.sql"')),
     ('an exit handler drops leftover hooks and replays the default privileges', 'trap on_exit EXIT' in sh and 'drop_hooks' in sh and 'DEFAULTS_REVOKED' in sh),
     ('no restored public function may make HTTP calls', "p.prosrc ilike '%net.http%'" in sh),

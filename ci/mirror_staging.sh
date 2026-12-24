@@ -202,11 +202,16 @@ sql -f "$WORK/defaults-revoke.sql"
 # with the same default privileges already, and some of production's are FOR roles postgres cannot act as).
 # …and never the webhook triggers: each one's "CREATE TRIGGER <name> … ON public.<table> … supabase_functions.http_request("
 # statement names it, and its list entry reads "TRIGGER public <table> <name>".
+# The statement quotes a name that needs it ("push-on-notification"); the list entry never does — the quotes go.
 pg_restore -f - "$DUMP" | grep -E '^CREATE TRIGGER .* EXECUTE (FUNCTION|PROCEDURE) supabase_functions\.http_request\(' \
-  | sed -E 's/^CREATE TRIGGER ([^ ]+) .* ON public\.([^ ]+) .*$/ TRIGGER public \2 \1 /' > "$WORK/hooks.txt" || true
+  | sed -E 's/^CREATE TRIGGER ([^ ]+) .* ON public\.([^ ]+) .*$/ TRIGGER public \2 \1 /; s/"//g' > "$WORK/hooks.txt" || true
 hooks_in_dump="$(wc -l < "$WORK/hooks.txt" | tr -d ' ')"
-grep -v -e ' DEFAULT ACL ' -e ' SCHEMA - public ' -e ' COMMENT - SCHEMA public ' -e ' ACL - SCHEMA public ' "$WORK/toc.full" \
-  | { if [ "$hooks_in_dump" != "0" ]; then grep -v -F -f "$WORK/hooks.txt"; else cat; fi; } > "$WORK/toc.list"
+grep -v -e ' DEFAULT ACL ' -e ' SCHEMA - public ' -e ' COMMENT - SCHEMA public ' -e ' ACL - SCHEMA public ' "$WORK/toc.full" > "$WORK/toc.base"
+if [ "$hooks_in_dump" != "0" ]; then grep -v -F -f "$WORK/hooks.txt" "$WORK/toc.base" > "$WORK/toc.list"; else cp "$WORK/toc.base" "$WORK/toc.list"; fi
+# every webhook trigger found in the statements must have left the list — checked BEFORE the restore, not by it
+removed="$(( $(wc -l < "$WORK/toc.base") - $(wc -l < "$WORK/toc.list") ))"
+[ "$removed" = "$hooks_in_dump" ] || { echo "::error::$hooks_in_dump webhook trigger(s) in the dump but $removed left the restore list — names did not match:"; cat "$WORK/hooks.txt"; grep ' TRIGGER public ' "$WORK/toc.full" | grep -F -f <(sed -E 's/^ TRIGGER public [^ ]+ ([^ ]+) $/\1/' "$WORK/hooks.txt") || true; exit 1; }
+! grep -q 'supabase_functions' <(pg_restore -f - --use-list "$WORK/toc.list" "$DUMP") || { echo "::error::the restore list still references supabase_functions"; exit 1; }
 say "webhook triggers in the dump, kept out of the restore: $hooks_in_dump$( [ "$hooks_in_dump" != "0" ] && printf ' (%s)' "$(sed -E 's/^ TRIGGER public ([^ ]+) ([^ ]+) $/\2 on \1/' "$WORK/hooks.txt" | paste -sd, -)")"
 set +e
 pg_restore --no-owner --single-transaction --use-list "$WORK/toc.list" -d "$STAGING_DB_URL" "$DUMP" > "$WORK/restore.log" 2>&1
