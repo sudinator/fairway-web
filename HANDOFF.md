@@ -94,7 +94,7 @@ how anything works, **open the file and read it** — never answer from assumpti
 - RULE: every new column that refers to an account goes into account_reference_columns (ci/assert-account-merge.sql fails otherwise).
 - RULE: guards are judged by the account/data affected, never by current_user (definer functions run as owner) and never by a session flag.
 - RULE: account changes are server functions that refuse out loud; no browser-side multi-step deletes.
-- STAGING: deliberately sends no push notifications — no notifications webhook in staging's Supabase (owner, Oct 2026). Not a fault; don't "fix" it.
+- STAGING: deliberately sends no push notifications — no notifications webhook in staging's Supabase (owner, Oct 2026). Not a fault; don't "fix" it. Since 212.161 staging's DATA is production's, mirrored nightly from the backup (docs/BACKUPS.md); the mirror drops any webhook trigger the dump carries so production's /api/push is never called from staging.
 - RULE (owner, Oct 21 2026 — no compromise): THE SECURITY CONTRACT (ci/check_security_contract.py) runs on every release against the fully migrated database: RLS on every table; every policy, table grant and privileged-function EXECUTE matches ci/security_contract.json; every SECURITY DEFINER pins search_path; every member-writable table has guard_active_account (exceptions: profiles, notifications). A permission change is recorded deliberately with --update and reviewed in the release diff.
 - RULE: from 0205, a migration touching security (privileged functions, grants, policies, RLS, triggers) carries `-- TESTS: ci/assert-….sql`, and that test runs in both chain checks.
 - RULE: ci/assert-club-isolation.sql proves cross-club isolation on every release; a new club-scoped table is added to it, with its positive control.
@@ -486,7 +486,11 @@ again. The `backup-production` workflow is its only user, and it only reads.
 
 212.159 adds `BNN_BACKUP_PASSPHRASE` (production environment): the AES-256 passphrase for the backup
 artifacts. Generated in and kept by the owner's password manager; losing it makes every backup
-unreadable. Only the backup workflow uses it.
+unreadable. The backup workflow and, since 212.161, the `mirror-staging` workflow use it.
+
+212.161 adds `BNN_STAGING_DB_URL` (production environment, so the mirror job can read it beside the passphrase):
+the **staging** project's session-pooler string with the staging database password inside (owner added it
+Dec 24 2026). Only `mirror-staging` uses it, and it refuses a string that carries the production project ref.
 
 When debugging, use `/api/courses?raw=1` (admin only) — ONE request, the provider's response
 untouched. Do not re-run the contract workflow repeatedly: each run spends ten of the day's budget.
@@ -1008,7 +1012,7 @@ For release candidates, run `npm run ci:staging` against a disposable/staging Su
 - Production path: if v177.14/0133 is already live, apply only `0134_fix_bet_rpc_ambiguous_id.sql`, confirm the ledger row, then deploy v177.15.
 - Fresh path: 0129 remains intentionally skipped/reserved; apply 0130 → 0131 → 0132 → 0133 → 0134.
 - 0134 was generated from a failure caught by the real GitHub/Supabase staging integration gate and then validated by a fully green staging run.
-- Do not copy production data or production outbound webhooks into staging; schema/RPC parity plus disposable test fixtures is the intended model.
+- (Superseded Dec 23 2026 by the owner: 212.161 mirrors production data into staging nightly. Still true: never production's outbound webhooks — the mirror drops them — and the staging-integration gate keeps its disposable fixtures.)
 
 ## v177.19+ refactor integrity rule
 A modular refactor is not verified by byte identity alone. Preserve and permanently characterize the full entry -> inputs/state -> extracted code -> outputs/callbacks -> downstream dependency/DB side effects -> refresh/cancel/exit chain, including effect timing. Use explicit prop contracts, `satisfies` for spread props, reachability/state/dependency CI guards, differential tests for pure logic, and scenario tests for stateful flows. Treat unused props/state/imports as boundary-drift signals.

@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: staging
     concurrency:
-      group: bnn-staging-integration
+      group: bnn-staging-integration   # shared with CI and with mirror-staging (212.161)
       cancel-in-progress: false
 
     env:

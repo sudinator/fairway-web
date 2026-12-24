@@ -1,0 +1,145 @@
+name: mirror-staging
+
+# 212.161 — every night, after the backup, the STAGING database becomes a copy of production.
+#
+#   1. Takes the backup-production run that just finished (or the latest successful one, when run by hand),
+#      downloads its encrypted artifact and decrypts it with the same passphrase.
+#   2. ci/mirror_staging.sh empties staging's public schema, merges production's auth users (same user ids on
+#      both projects, so every member's Google login works on staging), restores the dump, drops any webhook
+#      trigger the dump carried, then applies the migrations the staging BRANCH has that production does not —
+#      the nightly rehearsal of the next production deploy — and runs the invariants.
+#   3. The summary says what came across and whether the pending migrations ran clean.
+#
+# Staging therefore holds real member data from this run on. It always did hold the same schema and the same
+# access rules; the Vercel preview for the staging branch is the only app that talks to it. Nothing flows back:
+# this workflow never connects to production (it has no production URL), and a URL that carries the production
+# project ref is refused before anything runs.
+#
+# Needs, on the "production" environment: BNN_STAGING_DB_URL (the STAGING project's session-pooler URL) and
+# BNN_BACKUP_PASSPHRASE (shared with the backup). HANDOFF.md → Secrets.
+
+on:
+  workflow_run:
+    workflows: [backup-production]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: Why (goes in the summary)
+        required: false
+        default: manual
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: bnn-staging-integration   # shared with CI's staging-integration job and the manual integration workflow:
+  cancel-in-progress: false        # never two of them on the staging database at once (one waits)
+
+jobs:
+  mirror:
+    # After the NIGHTLY backup only: an on-demand backup ("before migration 0251", mid-afternoon) must not wipe
+    # staging while someone is using it. By hand: Run workflow.
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'schedule')
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check out the staging branch (its migrations are what production does not have yet)
+        uses: actions/checkout@v4
+        with:
+          ref: staging
+          path: staging-src
+
+      - name: Secrets present
+        env:
+          STAGING_URL: ${{ secrets.BNN_STAGING_DB_URL }}
+          PASSPHRASE: ${{ secrets.BNN_BACKUP_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          [ -n "$STAGING_URL" ] || { echo "::error::secret BNN_STAGING_DB_URL is not set on the production environment"; exit 1; }
+          [ -n "$PASSPHRASE" ] || { echo "::error::secret BNN_BACKUP_PASSPHRASE is not set"; exit 1; }
+          case "$STAGING_URL" in
+            *epmbsmykyrnoiccwnoxq*) echo "::error::BNN_STAGING_DB_URL points at the PRODUCTION project — refusing"; exit 1 ;;
+            *pooler.supabase.com:5432/*) echo "staging URL is a session-pooler URL" ;;
+            *) echo "::error::BNN_STAGING_DB_URL is not a Supabase session-pooler URL (Connect → Session pooler)"; exit 1 ;;
+          esac
+
+      - name: Postgres 17 client (matches the dump's server)
+        run: |
+          set -euo pipefail
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list > /dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-17 > /dev/null
+          # Debian's pg_wrapper would otherwise pick the runner's own PostgreSQL 16 client, which cannot read a
+          # PostgreSQL 17 dump (archive format 1.16) — the same line backup-production has.
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+          /usr/lib/postgresql/17/bin/pg_restore --version | grep ' 17\.' > /dev/null
+
+      - name: Find the backup run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_run" ]; then
+            run_id="${{ github.event.workflow_run.id }}"
+          else
+            run_id="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow backup-production --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId')"
+          fi
+          [ -n "$run_id" ] && [ "$run_id" != "null" ] || { echo "::error::no successful backup-production run found"; exit 1; }
+          name="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/artifacts" --jq '.artifacts[] | select(.expired == false) | .name' | grep '^bnn-production-backup-' | head -1 || true)"
+          [ -n "$name" ] || { echo "::error::backup run $run_id has no bnn-production-backup-* artifact"; exit 1; }
+          echo "backup run $run_id, artifact $name"
+          echo "BACKUP_RUN_ID=$run_id" >> "$GITHUB_ENV"
+          echo "BACKUP_ARTIFACT=$name" >> "$GITHUB_ENV"
+          echo "BACKUP_DATE=${name#bnn-production-backup-}" >> "$GITHUB_ENV"
+
+      - name: Download and decrypt the backup
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PASSPHRASE: ${{ secrets.BNN_BACKUP_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          mkdir -p artifact plain
+          gh run download "$BACKUP_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "$BACKUP_ARTIFACT" --dir artifact
+          ls -l artifact
+          for f in artifact/*.gpg; do
+            gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 --decrypt \
+                --output "plain/$(basename "${f%.gpg}")" "$f" 3<<<"$PASSPHRASE"
+          done
+          ls -l plain
+          [ -f "plain/bnn-production-$BACKUP_DATE.dump" ] || { echo "::error::the artifact holds no bnn-production-$BACKUP_DATE.dump"; exit 1; }
+          # Without production's auth users the restore cannot succeed (every table that points at auth.users
+          # would fail its foreign key) — so a backup from before 212.161 is refused here, before staging is touched.
+          [ -f "plain/bnn-production-$BACKUP_DATE.auth.tar" ] || { echo "::error::this backup has no auth export (taken before 212.161). Run backup-production first, then this workflow."; exit 1; }
+
+      - name: Mirror production into staging
+        env:
+          STAGING_DB_URL: ${{ secrets.BNN_STAGING_DB_URL }}
+        run: |
+          set -euo pipefail
+          : > /tmp/mirror-summary.md
+          DUMP="plain/bnn-production-$BACKUP_DATE.dump" \
+          AUTH_TAR="plain/bnn-production-$BACKUP_DATE.auth.tar" \
+          MIGRATIONS_DIR="staging-src/migrations" \
+          SUMMARY_FILE=/tmp/mirror-summary.md \
+            bash ci/mirror_staging.sh
+
+      - name: Summary
+        if: always()
+        env:
+          REASON: ${{ github.event.inputs.reason || 'after the nightly backup' }}
+        run: |
+          {
+            echo "## Staging mirror — $REASON"
+            if [ -f /tmp/mirror-summary.md ] && [ -s /tmp/mirror-summary.md ]; then
+              cat /tmp/mirror-summary.md
+            else
+              echo "- **The mirror did not run to the summary** — see the failed step. If the restore step failed, staging's public schema is empty until the next successful run (Run workflow to retry)."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
