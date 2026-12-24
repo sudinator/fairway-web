@@ -28,6 +28,10 @@ on:
         description: Why (goes in the summary)
         required: false
         default: manual
+      backup_date:
+        description: "Backup to load: YYYY-MM-DD (within 90 days), or a pre-restore stamp YYYY-MM-DDTHHMM. Empty = the latest. 212.163: look at any day's data on staging"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -84,20 +88,32 @@ jobs:
       - name: Find the backup run
         env:
           GH_TOKEN: ${{ github.token }}
+          WANT: ${{ github.event.inputs.backup_date }}     # via env, validated before use
         run: |
           set -euo pipefail
-          if [ "${{ github.event_name }}" = "workflow_run" ]; then
+          want="$WANT"
+          if [ -n "$want" ]; then
+            # a chosen day (or a pre-restore stamp): the newest unexpired artifact of that name, whichever run made it
+            echo "$want" | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{4})?$' || { echo "::error::backup_date must be YYYY-MM-DD or YYYY-MM-DDTHHMM"; exit 1; }
+            for name in "bnn-production-backup-$want" "bnn-production-prerestore-$want"; do
+              run_id="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name&per_page=20" --jq '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | last | .workflow_run.id' || true)"
+              if [ -n "$run_id" ] && [ "$run_id" != "null" ]; then break; fi
+            done
+            [ -n "$run_id" ] && [ "$run_id" != "null" ] || { echo "::error::no unexpired backup artifact for $want (backups are kept 90 days)"; exit 1; }
+          elif [ "${{ github.event_name }}" = "workflow_run" ]; then
             run_id="${{ github.event.workflow_run.id }}"
           else
             run_id="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow backup-production --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId')"
           fi
           [ -n "$run_id" ] && [ "$run_id" != "null" ] || { echo "::error::no successful backup-production run found"; exit 1; }
-          name="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/artifacts" --jq '.artifacts[] | select(.expired == false) | .name' | grep '^bnn-production-backup-' | head -1 || true)"
-          [ -n "$name" ] || { echo "::error::backup run $run_id has no bnn-production-backup-* artifact"; exit 1; }
+          if [ -z "$want" ]; then
+            name="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/artifacts" --jq '.artifacts[] | select(.expired == false) | .name' | grep '^bnn-production-backup-' | head -1 || true)"
+            [ -n "$name" ] || { echo "::error::backup run $run_id has no bnn-production-backup-* artifact"; exit 1; }
+          fi
           echo "backup run $run_id, artifact $name"
           echo "BACKUP_RUN_ID=$run_id" >> "$GITHUB_ENV"
           echo "BACKUP_ARTIFACT=$name" >> "$GITHUB_ENV"
-          echo "BACKUP_DATE=${name#bnn-production-backup-}" >> "$GITHUB_ENV"
+          echo "BACKUP_DATE=${name#bnn-production-*-}" >> "$GITHUB_ENV"
 
       - name: Download and decrypt the backup
         env:

@@ -37,12 +37,44 @@ Download the artifact from the run's page (a zip holding `bnn-production-YYYY-MM
 GnuPG (`gpg` — on a Mac `brew install gnupg`, on Windows Gpg4win): `gpg --decrypt --output bnn.dump bnn-production-YYYY-MM-DD.dump.gpg`
 and type the passphrase from the password manager. `bnn.dump` is then a normal `pg_restore` file.
 
-## Restoring
-A restore replaces the whole database with the state at the time of the backup — anything scored after that
-moment is gone — so it is a disaster-recovery act, not an undo. Rule (owner, Dec 23 2026): no production-restore
-button. 212.161 mirrors each night's backup into **staging**, so "what did the data look like last night?" is
-answered by opening the staging app; a production restore is done with the developer on the line, from a backup
-that has been looked at on staging first, after taking a fresh backup of what is about to be overwritten.
+## Restoring (212.163)
+A full restore replaces the whole database with the state at the time of the backup — anything scored after
+that moment is gone — so it is a disaster-recovery act, not an undo. Rule (owner, Dec 23 2026): no production-restore
+button in the app; a production restore is done with the developer on the line, from a backup that has been
+looked at on staging first. Three tools, all under Actions, all by hand only:
+
+**1. Look at any day's data on staging.** mirror-staging → Run workflow → `backup_date` (YYYY-MM-DD, within 90
+days). Staging becomes production as of that night; open the staging app and look. The next nightly mirror puts
+today's data back.
+
+**2. Put one game or one round back (surgical).** restore-rows → Run workflow: `backup_date`, `scope` game or
+round, `id` (the game's 6-character code, or the id), `target` staging or production, `apply` off for a dry run.
+The dry run's summary lists, table by table, what the backup has and what the target has now. Run it again with
+`apply` on. For production, `confirm` = `RESTORE PRODUCTION <the date>` is needed for the dry run too. Everything
+else in the database is untouched. If the write fails for any reason the summary says ROLLED BACK and the target
+is as it was. The round scope is for a member's solo round; a round played in a game also has game-side scores,
+so for those use the game scope. Not recomputed by a surgical restore: handicap index, personal bests and badges
+(the next posted round refreshes them). What "the game" means here: the games row, its players, rounds and holes, contests and entries,
+alternate-shot scores and the score audit; not notifications, logs, money, tee times or events. The rows are
+written in one transaction with those tables' triggers switched off (they passed every guard when first written;
+the guards would refuse an ended game's scores or send "you were added" notifications), and the summary proves
+every table's count equals the backup's and the triggers are on again. Rehearsed by `ci/test_restore_rows_local.sh`.
+
+**3. Put the whole database back.** restore-production → Run workflow: `backup_date`, `confirm` =
+`RESTORE PRODUCTION <the same date>` typed by hand, `reason`. **The app is down from the moment the old data is
+dropped until the restore commits — a few minutes — so do it when nobody is playing.** Before anything is replaced
+it takes a fresh backup of what is about to be overwritten, checks it, and keeps it 90 days as
+`bnn-production-prerestore-<date>T<time>`, so a wrong restore is itself undone by running restore-production again
+with that stamp as the date (and `RESTORE PRODUCTION <stamp>` as the phrase; mirror-staging accepts the stamp too,
+to look first). Then the same script as the mirror, in production mode: auth users upserted to the backup's state
+(members who joined after the backup keep their sign-in but their profile and memberships are gone with the rest —
+they come back as a new sign-up, pending approval; accounts deleted since the backup come back), the dump restored
+with production's own webhook triggers and push subscriptions, migrations applied only up to the ledger production
+was running before the restore (never ahead of the deployed app), invariants run. If the restore itself fails,
+production's public schema is EMPTY until restore-production is run again with the pre-restore stamp — the summary
+says exactly that. The workflow runs only from `main`, never on a schedule, never from anything but a person.
+Rehearsed in production mode by `ci/test_mirror_staging_local.sh` (phrase refused, wrong date refused, hooks kept,
+new member kept).
 
 ## The staging mirror (212.161)
 Every night, right after a successful backup, the `mirror-staging` workflow makes the **staging** database a copy

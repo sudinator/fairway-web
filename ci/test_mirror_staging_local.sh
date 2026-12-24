@@ -68,7 +68,7 @@ STAGING_DB_URL="$STG_URL" DUMP="$W/prod.dump" AUTH_TAR="$W/prod.auth.tar" MIGRAT
   BACKUP_DATE=rehearsal SUMMARY_FILE="$W/summary.md" MIRROR_ALLOW_LOCAL=1 bash "$HERE/mirror_staging.sh"
 echo "----- summary"; cat "$W/summary.md"; echo "-----"
 [ "$(S "select to_regclass('public.rehearsal_pending') is not null and exists (select 1 from public.schema_migrations where id = '9998_rehearsal_pending')")" = "t" ] || fail "pending migration not applied/recorded"
-grep 'Pending migrations applied on production data: \*\*9998_rehearsal_pending\*\*' "$W/summary.md" > /dev/null || fail "summary lacks the applied migration"
+grep 'Migrations above the backup.s ledger applied: \*\*9998_rehearsal_pending\*\*' "$W/summary.md" > /dev/null || fail "summary lacks the applied migration"
 grep 'Webhook triggers in the dump, kept out of staging: 3 ' "$W/summary.md" > /dev/null || fail "all three webhook triggers (two with hyphenated names) should have been kept out"
 
 # --- negative: a pending migration that forgets record_migration fails the mirror
@@ -103,7 +103,7 @@ grep 'auth export not found' "$W/noauth.log" > /dev/null || fail "wrong refusal 
 : > "$W/summary.md"
 STAGING_DB_URL="$STG_URL" DUMP="$W/prod.dump" AUTH_TAR="$W/prod.auth.tar" MIGRATIONS_DIR="$W/migrations" \
   BACKUP_DATE=rehearsal SUMMARY_FILE="$W/summary.md" MIRROR_ALLOW_LOCAL=1 bash "$HERE/mirror_staging.sh" > /dev/null
-grep 'Pending migrations applied on production data: \*\*9998_rehearsal_pending\*\*' "$W/summary.md" > /dev/null || fail "third run should apply the pending migration again (staging was rebuilt from production)"
+grep 'Migrations above the backup.s ledger applied: \*\*9998_rehearsal_pending\*\*' "$W/summary.md" > /dev/null || fail "third run should apply the pending migration again (staging was rebuilt from production)"
 
 # --- checks
 [ "$(S "select to_regclass('public.staging_junk') is null and to_regprocedure('public.staging_junk_fn()') is null and to_regtype('public.staging_junk_enum') is null")" = "t" ] || fail "staging junk survived"
@@ -136,4 +136,40 @@ echo "grants identical on $(wc -l < "$W/acl-prod.txt") objects"
 # grants came across (not the defaults): a function 0123 revoked from authenticated must still be revoked
 [ "$(S "select has_function_privilege('authenticated', 'public.record_migration(text)', 'execute')")" = "f" ] || fail "record_migration is executable by authenticated on staging — grants were not restored"
 [ "$(S "select obj_description('public'::regnamespace, 'pg_namespace') like 'staging mirror of the production backup of rehearsal%'")" = "t" ] || fail "schema comment not set"
+# ---------------------------------------------------------------- TARGET=production (212.163): the same script restoring INTO production
+# PROD2_URL plays a production database that has drifted since the backup: a member who joined after it, a changed row.
+if [ -n "${PROD2_URL:-}" ]; then
+  P2() { psql "$PROD2_URL" -X -At -v ON_ERROR_STOP=1 -c "$1"; }
+  P2 "create schema if not exists supabase_functions;
+      create or replace function supabase_functions.http_request() returns trigger language plpgsql as \$\$ begin return new; end \$\$;
+      insert into auth.users(id, email) values ('00000000-0000-4000-8000-0000000000aa', 'joined-after-backup@example.test');
+      create table public.drifted_since_backup(id int);" > /dev/null
+  # without the confirmation phrase: refused, untouched
+  if TARGET=production STAGING_DB_URL="$PROD2_URL" DUMP="$W/prod.dump" AUTH_TAR="$W/prod.auth.tar" MIGRATIONS_DIR="$W/migrations" \
+     BACKUP_DATE=rehearsal SUMMARY_FILE=/dev/null MIRROR_ALLOW_LOCAL=1 bash "$HERE/mirror_staging.sh" > "$W/noconfirm.log" 2>&1; then
+    fail "production restore without the confirmation phrase should be refused"
+  fi
+  grep 'needs RESTORE_CONFIRM' "$W/noconfirm.log" > /dev/null || fail "wrong refusal for the missing confirmation"
+  [ "$(P2 "select to_regclass('public.drifted_since_backup') is not null")" = "t" ] || fail "refusal touched the target"
+  # with a wrong date in the phrase: refused
+  if TARGET=production RESTORE_CONFIRM="RESTORE PRODUCTION 2020-01-01" STAGING_DB_URL="$PROD2_URL" DUMP="$W/prod.dump" AUTH_TAR="$W/prod.auth.tar" MIGRATIONS_DIR="$W/migrations" \
+     BACKUP_DATE=rehearsal SUMMARY_FILE=/dev/null MIRROR_ALLOW_LOCAL=1 bash "$HERE/mirror_staging.sh" > /dev/null 2>&1; then
+    fail "a confirmation phrase with the wrong date should be refused"
+  fi
+  # the real thing
+  : > "$W/prod-summary.md"
+  TARGET=production RESTORE_CONFIRM="RESTORE PRODUCTION rehearsal" STAGING_DB_URL="$PROD2_URL" DUMP="$W/prod.dump" AUTH_TAR="$W/prod.auth.tar" MIGRATIONS_DIR="$W/migrations" \
+    BACKUP_DATE=rehearsal SUMMARY_FILE="$W/prod-summary.md" MIRROR_ALLOW_LOCAL=1 bash "$HERE/mirror_staging.sh" > "$W/prod.log" 2>&1 || { tail -20 "$W/prod.log"; fail "production-mode restore failed"; }
+  [ "$(P2 "select count(*) from pg_trigger t join pg_proc p on p.oid = t.tgfoid join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'supabase_functions'")" = "3" ] || fail "production restore must keep the dump's webhook triggers"
+  [ "$(P2 "select count(*) from public.push_subscriptions")" = "$(P "select count(*) from public.push_subscriptions")" ] || fail "production restore must restore push_subscriptions"
+  [ "$(P2 "select count(*) from auth.users where id = '00000000-0000-4000-8000-0000000000aa'")" = "1" ] || fail "a member who joined after the backup must keep their sign-in"
+  [ "$(P2 "select count(*) from public.rounds")" = "$(P "select count(*) from public.rounds")" ] || fail "production restore row count differs"
+  [ "$(P2 "select to_regclass('public.drifted_since_backup') is null")" = "t" ] || fail "production restore should replace the public schema"
+  grep 'target: \*\*PRODUCTION\*\*' "$W/prod-summary.md" > /dev/null || fail "production summary heading missing"
+  grep 'Webhook triggers restored: 3' "$W/prod-summary.md" > /dev/null || fail "production summary should report restored hooks"
+  # main carries 9998, which this production was not running before the restore: not applied, and said so
+  grep 'Not applied (above the ledger production was running before the restore' "$W/prod-summary.md" > /dev/null || fail "production restore should skip migrations above the pre-restore ledger"
+  [ "$(P2 "select exists (select 1 from public.schema_migrations where id = '9998_rehearsal_pending')")" = "f" ] || fail "9998 must not be applied on production"
+  echo "production-mode restore: PASS"
+fi
 echo "mirror rehearsal: PASS"
