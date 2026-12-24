@@ -280,7 +280,7 @@ jobs:
           if [ "${INVARIANT_FAILS:-0}" -gt 0 ]; then exit 1; fi
 
       # 212.164: the app's health line (Admin → Operations → System health) and the failed-job push come from here.
-      # The ONE write this workflow makes to production: a row in ops_runs through ops_record() (0252), plus the
+      # The ONE write this workflow makes to production: a row in ops_runs through ops.record() (0252–0255), plus the
       # latest finished staging mirror's result, read from GitHub (the mirror job itself never touches production).
       - name: Record the run in the app (ops_runs)
         if: always()
@@ -303,13 +303,13 @@ jobs:
             cron_json="$(awk -F'|' '$1 == "failed" { gsub(/"/, "\\\"", $4); printf "%s{\"job\":\"%s\",\"at\":\"%s\",\"message\":\"%s\"}", (n++ ? "," : ""), $2, $3, substr($4, 1, 200) } END { if (!n) printf "" }' /tmp/cron.txt)"
             cron_json="'[${cron_json}]'::jsonb"
           fi
-          q="select public.ops_record('backup', '$ran_at', $ok, \$d\$$detail\$d\$, ${db_bytes:-null}, ${cron_failed}, ${cron_json});"
+          q="select ops.record('backup', '$ran_at', $ok, \$d\$$detail\$d\$, ${db_bytes:-null}, ${cron_failed}, ${cron_json});"
           # the latest mirror run that actually RAN (success, failure or timed out — a skipped run after an on-demand
           # backup or a cancelled one is not a mirror), recorded once — ops_record ignores a repeat
           m="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow mirror-staging --status completed --limit 15 --json conclusion,updatedAt --jq '[.[] | select(.conclusion == "success" or .conclusion == "failure" or .conclusion == "timed_out")][0] | "\(.conclusion)|\(.updatedAt)"' 2>/dev/null || true)"
           if [ -n "$m" ] && [ "$m" != "null|null" ]; then
             mconc="${m%%|*}"; mat="${m##*|}"; mok=false; [ "$mconc" = "success" ] && mok=true
-            q="$q select public.ops_record('mirror', '$mat', $mok, 'GitHub run $mconc');"
+            q="$q select ops.record('mirror', '$mat', $mok, 'GitHub run $mconc');"
           fi
           if psql "$DB_URL" -X -q -v ON_ERROR_STOP=1 -c "$q" > /dev/null 2>&1; then
             echo "recorded: backup ok=$ok; mirror ${m:-none}"

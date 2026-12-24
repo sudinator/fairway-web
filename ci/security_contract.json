@@ -153,7 +153,6 @@
   "move_expense_event(uuid,uuid)": "authenticated",
   "my_push_delivery_log(integer)": "authenticated",
   "notify_signup_approvers(uuid,text,text)": "",
-  "ops_record(text,timestamp with time zone,boolean,text,bigint,integer,jsonb)": "",
   "organizer_release_group_scoring(uuid,smallint)": "authenticated",
   "organizer_take_group_scoring(uuid,smallint)": "authenticated",
   "pending_course_reviews()": "authenticated",
