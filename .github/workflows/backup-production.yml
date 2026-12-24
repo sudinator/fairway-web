@@ -297,7 +297,13 @@ jobs:
           [ "$ok" = true ] || detail="run $JOB_STATUS — $detail"
           ran_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           db_bytes="$(psql "$DB_URL" -X -At -c "select pg_database_size(current_database())" 2>/dev/null || echo null)"
-          q="select public.ops_record('backup', '$ran_at', $ok, \$d\$$detail\$d\$, ${db_bytes:-null});"
+          # the scheduled-job figures the run already read (ci/backup_cron_health.sql → /tmp/cron.txt: status|job|started|message)
+          cron_failed="${CRON_FAILED:-null}"; cron_json='null'
+          if [ -f /tmp/cron.txt ]; then
+            cron_json="$(awk -F'|' '$1 == "failed" { gsub(/"/, "\\\"", $4); printf "%s{\"job\":\"%s\",\"at\":\"%s\",\"message\":\"%s\"}", (n++ ? "," : ""), $2, $3, substr($4, 1, 200) } END { if (!n) printf "" }' /tmp/cron.txt)"
+            cron_json="'[${cron_json}]'::jsonb"
+          fi
+          q="select public.ops_record('backup', '$ran_at', $ok, \$d\$$detail\$d\$, ${db_bytes:-null}, ${cron_failed}, ${cron_json});"
           # the latest mirror run that actually RAN (success, failure or timed out — a skipped run after an on-demand
           # backup or a cancelled one is not a mirror), recorded once — ops_record ignores a repeat
           m="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow mirror-staging --status completed --limit 15 --json conclusion,updatedAt --jq '[.[] | select(.conclusion == "success" or .conclusion == "failure" or .conclusion == "timed_out")][0] | "\(.conclusion)|\(.updatedAt)"' 2>/dev/null || true)"

@@ -1,7 +1,9 @@
--- assert-ops-health.sql — 0252 (212.164): the system-health line and the failed-job alert.
---   * get_system_health(): a system admin gets the backup/mirror/cron/size figures; a member gets '{}'.
---   * ops_record(): writes the row; a failed run notifies every ACTIVE system admin (type ops_alert) and nobody
---     else; a good run notifies nobody. Only postgres may call it; members cannot read ops_runs at all.
+-- assert-ops-health.sql — 0252 + 0253 (212.164): the system-health line and the failed-job alert.
+--   * get_system_health(): a system admin gets the backup/mirror/scheduled-job/size figures; a member gets '{}'.
+--     It reads ONLY ops_runs (0253: no live cron read — that segfaulted the fresh-Supabase rebuild).
+--   * ops_record(): writes the row (with the scheduled-job figures the backup job read); a failed run, or a run
+--     carrying failed scheduled jobs, notifies every ACTIVE system admin (type ops_alert) and nobody else; a good run
+--     notifies nobody. Only postgres may call it; members cannot read ops_runs at all.
 --   * the growth figure uses the newest backup row at least 30 days old.
 begin;
 insert into auth.users(id, email) values
@@ -28,8 +30,8 @@ declare sys uuid := '25200000-0000-0000-0000-0000000000a1'; mem uuid := '2520000
         h jsonb; n int; bad text := '';
 begin
   -- the workflows' writes (as postgres): a good backup 40 days ago (the growth baseline), a good one last night, a good mirror
-  perform public.ops_record('backup', now() - interval '40 days', true, 'dump 1.2M; 0 FAIL', 30000000);
-  perform public.ops_record('backup', now() - interval '8 hours',  true, 'dump 1.5M; 0 FAIL', 36000000);
+  perform public.ops_record('backup', now() - interval '40 days', true, 'dump 1.2M; 0 FAIL', 30000000, 0, '[]'::jsonb);
+  perform public.ops_record('backup', now() - interval '8 hours',  true, 'dump 1.5M; 0 FAIL', 36000000, 0, '[]'::jsonb);
   perform public.ops_record('mirror', now() - interval '7 hours',  true, '61 profiles, 157 rounds');
   select count(*) into n from notifications where type = 'ops_alert';
   if n <> 0 then bad := bad || format(' good runs produced %s alert(s);', n); end if;
@@ -46,8 +48,10 @@ begin
   if (h->>'db_bytes_30d_ago')::bigint <> 30000000 then bad := bad || format(' growth baseline should be the 40-day-old row, got %s;', h->>'db_bytes_30d_ago'); end if;
   if (h->'mirror'->>'ok') is distinct from 'true' then bad := bad || ' admin: last mirror not ok=true;'; end if;
   if (h->>'db_bytes')::bigint <= 0 then bad := bad || ' db_bytes missing;'; end if;
-  if h->>'cron_note' is null and (h->>'cron_failed_24h') is null then bad := bad || ' cron figure missing without a note;'; end if;
-  if h->'cron_failures' is null then bad := bad || ' cron_failures missing;'; end if;
+  if (h->>'cron_failed_24h')::int is distinct from 0 then bad := bad || ' cron_failed_24h should be last night''s 0;'; end if;
+  if h->'cron_failures' is distinct from '[]'::jsonb then bad := bad || ' cron_failures should be last night''s [];'; end if;
+  if (h->>'cron_as_of')::timestamptz < now() - interval '9 hours' then bad := bad || ' cron_as_of should be last night''s backup;'; end if;
+  if h->>'cron_note' is not null then bad := bad || ' cron_note should be absent when figures exist;'; end if;
   perform pg_temp.as_maintenance();
 
   -- a failed backup: one alert per ACTIVE system admin, none for the member or the suspended admin
@@ -62,6 +66,16 @@ begin
   if (h->>'backup_last_ok')::timestamptz < now() - interval '9 hours' then bad := bad || ' backup_last_ok should still be last night''s good run;'; end if;
   perform pg_temp.as_maintenance();
 
+  -- a GOOD backup that carries failed scheduled jobs alerts too, naming the jobs; the figures reach the health line
+  perform public.ops_record('backup', now() - interval '30 minutes', true, 'dump 1.5M; 0 FAIL', 36100000, 2,
+    '[{"job": "tee-reminders", "at": "2026-12-24T08:00:00Z", "message": "boom"}, {"job": "round-email-tick", "at": "2026-12-24T07:50:00Z", "message": "bang"}]'::jsonb);
+  if not exists (select 1 from notifications where type = 'ops_alert' and user_id = sys and message like '2 scheduled job run(s) failed in the last 24 h — tee-reminders, round-email-tick%') then
+    bad := bad || ' failed scheduled jobs not announced with their names;'; end if;
+  perform pg_temp.as_user(sys);
+  h := public.get_system_health();
+  if (h->>'cron_failed_24h')::int is distinct from 2 or jsonb_array_length(h->'cron_failures') <> 2 then bad := bad || ' the health line should carry the 2 failed jobs;'; end if;
+  perform pg_temp.as_maintenance();
+
   -- a failed mirror alerts too, with its own words; recorded again the next night (same ran_at) it is neither duplicated nor re-announced
   perform public.ops_record('mirror', '2026-12-24 08:41+00', false, 'restore rolled back');
   perform public.ops_record('mirror', '2026-12-24 08:41+00', false, 'restore rolled back');
@@ -74,6 +88,7 @@ begin
   -- members: no write, no read
   perform pg_temp.as_user(mem);
   if pg_temp.allowed($q$ select public.ops_record('backup', now(), true, 'x') $q$) then bad := bad || ' a member may call ops_record;'; end if;
+  if pg_temp.allowed($q$ select public.ops_record('backup', now(), true, 'x', 1, 0, '[]'::jsonb) $q$) then bad := bad || ' a member may call ops_record (7 args);'; end if;
   if pg_temp.allowed($q$ select * from public.ops_runs $q$) then bad := bad || ' a member may read ops_runs;'; end if;
   perform pg_temp.as_maintenance();
   perform pg_temp.as_user(sys);
@@ -82,6 +97,6 @@ begin
   perform pg_temp.as_maintenance();
 
   if bad is distinct from '' then raise exception 'OPS_HEALTH_FAIL:%', bad; end if;
-  raise notice 'OPS_HEALTH_PASS admins see backup/mirror/cron/size, members see nothing; a failed run alerts active admins only; ops_record and ops_runs are postgres-only';
+  raise notice 'OPS_HEALTH_PASS admins see backup/mirror/scheduled-job/size figures from ops_runs alone, members see nothing; a failed run or a failed scheduled job alerts active admins only; ops_record and ops_runs are postgres-only';
 end $$;
 rollback;
