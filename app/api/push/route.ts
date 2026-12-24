@@ -30,6 +30,7 @@ const DEFAULT_DELIVERY: Record<string, "push" | "inapp" | "off"> = {
   club_report: "push",      // 210.1 — your club's report (July 1 / October 1)
   club_decision: "push",    // 210.8 — your club request was approved / declined
   support_visit: "push",    // 210.9 — a BNN admin looked in on your club (club admins)
+  ops_alert: "push",        // 212.164 — system admins: a nightly job (backup, staging mirror) failed
 };
 
 function titleFor(type: string | null): string {
@@ -48,6 +49,7 @@ function titleFor(type: string | null): string {
     case "tee_reminder":
     case "tee_new": return "Tee time";
     case "friction": return "Data integrity flag";
+    case "ops_alert": return "BNN system alert";
     default: return "Birdie Num Num";
   }
 }

@@ -24,6 +24,10 @@ and on demand.
 A red run is emailed by GitHub to the person who last changed the workflow's schedule line (that is the owner, who commits every drop), provided their GitHub notification settings include failed Actions runs — worth checking once in GitHub → Settings → Notifications → Actions.
 
 ## Where to look
+In the app (212.164): **Admin → Operations → System health** — last backup (ok / failed / overdue), last staging
+mirror, failed scheduled jobs in the last 24 hours, database size and 30-day growth. A failed backup or mirror also
+pushes every system admin an "ops alert". The run summaries below hold the detail.
+
 GitHub → the repo → **Actions** → **backup-production**. Each run's page has a summary (dump size, restore result,
 the invariant table, the scheduled-job table) and, at the bottom, the artifact to download.
 

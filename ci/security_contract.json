@@ -127,6 +127,7 @@
   "get_live_scorecard(text)": "anon,authenticated",
   "get_ops_metrics()": "authenticated",
   "get_power_users(integer)": "authenticated",
+  "get_system_health()": "authenticated",
   "group_badges(uuid)": "authenticated",
   "group_cards(uuid)": "authenticated",
   "group_pay_roster(uuid)": "authenticated",

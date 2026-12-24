@@ -1,3 +1,9 @@
+## 212.167 — the system's health in the app, and a push when a nightly job fails (0252–0255)
+- `ops_runs` — one row per recorded workflow run (`job` backup|mirror, `ran_at`, `ok`, `detail`, `db_bytes`, 0253: `cron_failed`, `cron_failures`). RLS on, no policies, no browser grants: written only through `ops_record()` (postgres — the backup workflow's single production write), read only through `get_system_health()`.
+- `ops.record(job, ran_at, ok, detail, db_bytes, cron_failed, cron_failures)` (0255; in the server-only `ops` schema — app roles have no usage; earlier `public.ops_record` signatures dropped) — inserts (a repeat of the same job+ran_at is ignored); when `ok` is false, or the row carries failed scheduled jobs, one `ops_alert` notification per ACTIVE system admin (pushed by /api/push). Revoked from anon/authenticated.
+- `get_system_health()` — plain SQL definer (0253, 0254), admins only (`{}` otherwise), reads ONLY `ops_runs` and `now()` (0254: `pg_database_size` gone too; the size is the backup job's last measurement, `db_bytes_as_of` says when): last backup and last good backup, last mirror, the scheduled-job figures as of the last backup that carried them, size now and the backup row ≥ 30 days old. 0252's version read `cron.job_run_details` live and segfaulted the fresh-Supabase CI server on the first admin call; the backup job reads that log instead (it always did) and passes the figures in. Rendered by Admin → Operations → System health.
+- Test: ci/assert-ops-health.sql. Contract: two privileged functions, one signature changed.
+
 ## 212.157 — a test club never produces a row in rounds (0251)
 - `post_game_rounds_internal` and `post_group_rounds` recreated from 0161 with the 0106 test-club guard restored (lost in 0109/0110/0139/0161).
 - New trigger `rounds_refuse_test_club` (before insert or update of group_id, game_id on `rounds`): refuses a row whose group, or whose game's group, is a test club. The table is the one rule.
