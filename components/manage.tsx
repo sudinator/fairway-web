@@ -46,6 +46,7 @@ import { loadFormDraft, saveFormDraft, clearFormDraft, draftAgeLabel } from "@/l
 import { saveActiveCourseEdit, loadActiveCourseEdit, clearActiveCourseEdit } from "@/lib/draft";
 import { SignOutRow } from "@/components/sign-out-row";
 import { YourData } from "@/components/your-data";
+import { ThisDeviceCard } from "@/components/scoring-device";
 import { HelpSearch } from "@/components/help-search";
 import { FeedbackForm, type FeedbackPrefill } from "@/components/feedback";
 
@@ -592,6 +593,8 @@ export function ProfilePanel({ profile, user, onSaved, badgeRefresh = 0, rounds 
       <HeadToHead user={user} onOpenGame={onOpenGame} />
 
       <PushToggle user={user} profile={profile} />
+
+      <ThisDeviceCard />   {/* 212.176: this installation's description + code, primary or viewing */}
 
       <YourData />
 

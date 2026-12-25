@@ -5,12 +5,15 @@
 const assert=require('node:assert/strict'),fs=require('fs'),path=require('path'),Module=require('module');
 const repo=path.resolve(__dirname,'..'),req=Module.createRequire(path.join(repo,'package.json')),ts=req('typescript');
 const source=ts.transpileModule(fs.readFileSync(path.join(repo,'lib/scoring-device.ts'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText;
+// 212.176: scoring-device imports the device identity (212.135); each tab gets its own copy, reading the shared localStorage
+const identitySource=ts.transpileModule(fs.readFileSync(path.join(repo,'lib/device-identity.ts'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText;
+function identity(){const im=new Module('device-identity',module);im._compile(identitySource,'device-identity.js');return im.exports;}
 function storage(){const map=new Map();return{map,get length(){return map.size},key:i=>[...map.keys()][i]??null,getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,String(v)),removeItem:k=>map.delete(k),clear:()=>map.clear()};}
 const leases=new Map();
 Object.defineProperty(globalThis,'navigator',{value:{onLine:true},configurable:true});
 if(!globalThis.crypto)globalThis.crypto=require('crypto').webcrypto;
 const client={async rpc(n,a){const c=leases.get('u1');const active=!c||c===a.p_token||c===a.p_previous||a.p_takeover;if(active)leases.set('u1',a.p_token);return{data:{active,resumed:!!c&&c===a.p_previous},error:null};}};
-function tab(shared){const m=new Module('dc',module);m._compile(source,'dc.js');const w={localStorage:shared,sessionStorage:storage(),location:{reload(){}}};
+function tab(shared){const m=new Module('dc',module);m.require=id=>id==='./device-identity'?identity():require(id);m._compile(source,'dc.js');const w={localStorage:shared,sessionStorage:storage(),location:{reload(){}}};
  return{api:m.exports,async check(t=false){global.window=w;await m.exports.checkScoringDevice(client,'u1',t)},use(){global.window=w;return m.exports}};}
 const card=(h)=>JSON.stringify({at:Date.now(),scores:Array.from({length:4},()=>Array.from({length:18},(_,i)=>i<h?4+(i%3):null)),putts:Array.from({length:4},()=>Array(18).fill(2)),fairways:[],penalties:[],sand:[]});
 const bytes=s=>[...s.map].reduce((n,[k,v])=>n+k.length+v.length,0)*2;

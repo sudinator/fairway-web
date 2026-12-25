@@ -1,3 +1,17 @@
+## 212.176.261225 — the scoring banner says WHICH device is primary
+
+Stacks on 212.175. **Migration 0257** (`0257_scoring_device_label.sql`): staging first, then production, before the code. Replaces `claim_scoring_device(uuid,uuid,boolean)` with `claim_scoring_device(uuid,uuid,boolean,text)` (4th argument optional — every existing caller still works); adds `scoring_devices.label`. Security contract snapshot updated for the signature change (that one EXECUTE grant moved, nothing else).
+
+**Owner, Dec 25: "Scoring is active on your primary device — but it doesn't tell you what that primary device is." / "the app assigns an ID, this way it knows if a different ID is being used"**
+- Each device sends its identity when it claims or checks in — the one 212.135 already mints per installation and stamps on every request (lib/device-identity): its name as the browser says it (**iPhone - home-screen app**, **Windows PC - Chrome**, **Android - Chrome**) plus a **4-character code** from its id (`deviceLabel`, lib/scoring-device.ts). The server keeps the holder's label; a viewer is told it and when the holder was last seen.
+- The banner now reads: "Scoring is active on **your iPhone (home-screen app), code 3F9A**, last active 3 min ago. You can view here, or make this device primary…". The scorecard's "Viewing scores — scoring is available on …" says the same.
+- **Profile › THIS DEVICE**: "iPhone - home-screen app · code 3F9A", and whether it is the primary scoring device or viewing (naming the holder). The code is the installation's — it survives sign-out, and changes only if site data is cleared — so two phones of the same kind are told apart by matching the code.
+- A holder that predates this release has no label yet: the banner says "your primary device" until that device is next opened (it labels itself within 20 s). A viewer's own label never overwrites the holder's.
+
+**Cold review:** no P1. Fixed: a takeover by a device without a label no longer keeps the old holder's label; the scorecard's viewer line subscribes to the holder (so it updates after a revocation); SQL assertions null-safe; holder cleared on account change.
+
+**Tests:** ci/test-scoring-device.cjs and ci/test-multitab-storage.cjs (the controller now loads the device identity; + holder/last-seen phrases, a stable 4-char code, every claim sends a label, a passive device learns the holder), ci/assert-primary-scoring-device.sql (+ holder label and last_seen_at returned to a viewer, a viewer can't overwrite the label; grant check on the new signature). Full local migration chain + rebuild assertions: PASS.
+
 ## 212.175.261225 — Admin tab regrouped (option B) + one coloured emoji set
 
 Stacks on 212.174; **no migration**, no data change. Mockups approved Dec 25 (canvas "Admin tab regrouping and emoji set — options").

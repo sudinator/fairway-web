@@ -1,5 +1,6 @@
 "use client";
 import { noSplit } from "@/lib/no-split";
+import { scoringDeviceHolder, holderPhrase, subscribeScoringDevice } from "@/lib/scoring-device";
 import { askConfirm } from "@/components/confirm";
 import { scrambleResults } from "@/lib/scramble-game";
 import { holeSkip } from "@/lib/hole-skip";
@@ -7,7 +8,7 @@ import { sortByName, byName } from "@/lib/names";
 import { scrambleTeamsOf, cupSideNames } from "@/lib/scramble-teams";
 import { driveTally } from "@/lib/scramble";
 import { shortNamer } from "@/lib/short-names";
-import React, { useEffect, useState, useCallback, useMemo, useRef } from "react";
+import React, { useEffect, useState, useCallback, useMemo, useRef, useSyncExternalStore } from "react";
 import { altShotDrivers } from "@/lib/alt-shot";
 import { readAltShotSideScores } from "@/lib/alt-shot-scores";
 import { canonicalAltShotGross, type AltShotScoreRow, type AltShotScoreSide } from "@/lib/alt-shot-side-scores";
@@ -122,6 +123,7 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
     setEdit(target);
   };
   useEffect(() => { if (readOnly) setEdit(null); }, [readOnly]);
+  const holder = useSyncExternalStore(subscribeScoringDevice, scoringDeviceHolder, () => null);   // 212.176: which device holds scoring
   const paceNow = useNowTick();
   const allowance = game.allowance_pct ?? 100;
   const meta = game.holes_meta;
@@ -624,7 +626,7 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
   return (
     <div style={{ marginTop: 16 }}>
       {readOnly ? (
-        <div style={{ color: C.gold, fontSize: 12, marginBottom: 8 }}>Viewing scores — scoring is available on your primary device.</div>
+        <div style={{ color: C.gold, fontSize: 12, marginBottom: 8 }}>Viewing scores — scoring is available on {holderPhrase(holder)}.</div>
       ) : offline ? (
         <div style={{ display: "flex", alignItems: "center", gap: 8, background: "#3A2A12", border: `0.5px solid ${C.gold}`, borderRadius: 10, padding: "8px 12px", marginBottom: 8 }}>
           <span style={{ fontSize: 14 }}>📴</span>
