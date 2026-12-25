@@ -3,25 +3,34 @@
 // from the published year-edition club report (lib/club-report, period `<year>-YEAR`), so the story, the club
 // page and the admin preview can never disagree. No money anywhere; the App Testing club never gets a report.
 import type { ClubReport } from "@/lib/club-report";
+import type { ClubRoundsExtras } from "@/lib/club-year-rounds";
 
 export type ClubStoryCard =
-  | { kind: "cover"; club: string; year: number; games: number; firstGame: string | null; lastGame: string | null }
+  | { kind: "cover"; club: string; year: number; games: number; members?: number; firstGame: string | null; lastGame: string | null }
   | { kind: "numbers"; games: number; rounds: number; members: number; regulars: number; courses: number; holesPlayed: number }
   | { kind: "months"; gamesByMonth: number[]; busiest: { month: number; games: number } | null }
   | { kind: "courses"; courses: number; mostPlayed: { course: string; games: number } | null; toughest: ClubReport["toughestCourse"] }
   | { kind: "regular"; mostRounds: ClubReport["mostRounds"]; streak: ClubReport["longestStreak"] }
   | { kind: "scores"; bestGross: ClubReport["bestGross"]; bestNet: ClubReport["bestNet"]; shortenedRounds: number }
-  | { kind: "birdies"; grossBirdies: number; mostNetBirdies: ClubReport["mostNetBirdies"]; mostBirdiedHole: ClubReport["mostBirdiedHole"]; nemesisHole: ClubReport["nemesisHole"] }
+  | { kind: "birdies"; grossBirdies: number; inGames?: boolean; mostNetBirdies: ClubReport["mostNetBirdies"]; mostBirdiedHole: ClubReport["mostBirdiedHole"]; nemesisHole: ClubReport["nemesisHole"] }
   | { kind: "improved"; mostImproved: ClubReport["mostImproved"]; standouts: ClubReport["standouts"] }
   | { kind: "rivalry"; rivalry: ClubReport["closestRivalry"] }
   | { kind: "standings"; rows: NonNullable<ClubReport["standings"]> }
   | { kind: "closing"; year: number; club: string }
-  | { kind: "quiet"; club: string; year: number; games: number };
+  | { kind: "quiet"; club: string; year: number; games: number }
+  // 212.169 — the club's year in rounds (every member round, club games and solo rounds alike)
+  | { kind: "golf"; rounds: ClubRoundsExtras; games: number; gameRounds: number }
+  | { kind: "strokes"; rounds: ClubRoundsExtras }
+  | { kind: "gross"; rounds: ClubRoundsExtras }
+  | { kind: "net"; rounds: ClubRoundsExtras }
+  | { kind: "holes"; rounds: ClubRoundsExtras }
+  | { kind: "roundMonths"; rounds: ClubRoundsExtras }
+  | { kind: "games"; games: number; rounds: number; members: number; regulars: number; firstGame: string | null; lastGame: string | null };
 
 export type ClubStory = {
   club: string; year: number; cards: ClubStoryCard[];
   /** The one shareable card: headline numbers only — never a member's score, never rank, never money. */
-  share: { games: number; rounds: number; members: number; courses: number; birdies: number; mostPlayedCourse: string | null; busiestMonth: string | null };
+  share: { games: number; rounds: number; members: number; courses: number; birdies: number; mostPlayedCourse: string | null; busiestMonth: string | null; holes: number; strokes: number };
 };
 
 export const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -33,10 +42,33 @@ export const MIN_GAMES_FOR_STORY = 5;
 export function buildClubStory(r: ClubReport): ClubStory {
   const y = r.year;
   const year = y?.year ?? Number(r.period.key.slice(0, 4));
-  const share = {
-    games: r.games, rounds: r.rounds, members: r.members, courses: y?.courses ?? 0, birdies: y?.grossBirdies ?? 0,
-    mostPlayedCourse: y?.mostPlayedCourse?.course ?? null, busiestMonth: y?.busiestMonth ? monthName(y.busiestMonth.month) : null,
-  };
+  const rr = y?.rounds;   // 212.169: present once the year edition was built with every member round
+  const share = rr
+    ? { games: r.games, rounds: rr.rounds, members: rr.members, courses: y?.courses ?? 0, birdies: rr.holeResults.eagle + rr.holeResults.birdie,
+        mostPlayedCourse: y?.mostPlayedCourse?.course ?? null, busiestMonth: rr.busiestMonth ? monthName(rr.busiestMonth.month) : null, holes: rr.holes, strokes: rr.strokes }
+    : { games: r.games, rounds: r.rounds, members: r.members, courses: y?.courses ?? 0, birdies: y?.grossBirdies ?? 0,
+        mostPlayedCourse: y?.mostPlayedCourse?.course ?? null, busiestMonth: y?.busiestMonth ? monthName(y.busiestMonth.month) : null, holes: 0, strokes: 0 };
+  if (y && rr && rr.rounds >= MIN_GAMES_FOR_STORY) {
+    // the story in rounds: how much golf we played, then the club games and the people cards as before
+    const cards: ClubStoryCard[] = [
+      { kind: "cover", club: r.club, year, games: r.games, members: rr.members, firstGame: rr.firstRound, lastGame: rr.lastRound },
+      { kind: "golf", rounds: rr, games: r.games, gameRounds: r.rounds },
+      { kind: "strokes", rounds: rr },
+      { kind: "gross", rounds: rr },
+      { kind: "net", rounds: rr },
+      { kind: "holes", rounds: rr },
+      { kind: "roundMonths", rounds: rr },
+    ];
+    if (r.games > 0) cards.push({ kind: "games", games: r.games, rounds: r.rounds, members: r.members, regulars: y.regulars, firstGame: y.firstGame, lastGame: y.lastGame });
+    if (r.games > 0 && y.courses > 0) cards.push({ kind: "courses", courses: y.courses, mostPlayed: y.mostPlayedCourse, toughest: r.toughestCourse });
+    if (r.mostRounds || r.longestStreak) cards.push({ kind: "regular", mostRounds: r.mostRounds, streak: r.longestStreak });
+    if (r.mostNetBirdies || r.mostBirdiedHole || r.nemesisHole) cards.push({ kind: "birdies", grossBirdies: y.grossBirdies, inGames: true, mostNetBirdies: r.mostNetBirdies, mostBirdiedHole: r.mostBirdiedHole, nemesisHole: r.nemesisHole });
+    if (r.mostImproved || r.standouts.count > 0) cards.push({ kind: "improved", mostImproved: r.mostImproved, standouts: r.standouts });
+    if (r.closestRivalry) cards.push({ kind: "rivalry", rivalry: r.closestRivalry });
+    if (r.standings && r.standings.length > 0) cards.push({ kind: "standings", rows: r.standings });
+    cards.push({ kind: "closing", year, club: r.club });
+    return { club: r.club, year, cards, share };
+  }
   if (!y || r.games < MIN_GAMES_FOR_STORY) {
     // a quarterly snapshot has no year extras: the card says so plainly instead of counting to five
     return { club: r.club, year, share, cards: [{ kind: "quiet", club: r.club, year, games: y ? r.games : -1 }, { kind: "closing", year, club: r.club }] };
@@ -60,6 +92,8 @@ export function buildClubStory(r: ClubReport): ClubStory {
 /** Plain-text version of the share card (the text that travels with the image, or alone where images can't). */
 export function clubStoryShareText(s: ClubStory): string {
   const p = s.share;
-  const bits = [`${p.games} games`, `${p.rounds} rounds`, `${p.members} members`, `${p.courses} course${p.courses === 1 ? "" : "s"}`, `${p.birdies} birdies`];
+  const bits = p.holes > 0
+    ? [`${p.rounds} rounds`, `${p.holes.toLocaleString()} holes`, `${p.strokes.toLocaleString()} strokes`, `${p.members} members`, `${p.games} club games`, `${p.birdies} birdies`]
+    : [`${p.games} games`, `${p.rounds} rounds`, `${p.members} members`, `${p.courses} course${p.courses === 1 ? "" : "s"}`, `${p.birdies} birdies`];
   return `${s.club} · ${s.year}: ${bits.join(" · ")}${p.mostPlayedCourse ? ` · home course ${p.mostPlayedCourse}` : ""} — Birdie Num Num`;
 }

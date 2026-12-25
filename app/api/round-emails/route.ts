@@ -15,8 +15,10 @@ import { loadContestLines } from "@/lib/contests";
 import { newBestsForGame } from "@/lib/personal-bests-load";
 import { gameContextFor, unsubscribeToken } from "@/lib/round-email-server";
 import { loadCupForGame } from "@/lib/cup-load";
-import { buildClubReport, type ClubReport } from "@/lib/club-report";
+import { buildClubReport, isYearPeriod, type ClubReport } from "@/lib/club-report";
 import { loadClubGames } from "@/lib/club-report-load";
+import { loadClubRounds } from "@/lib/club-rounds-load";
+import { buildClubRounds } from "@/lib/club-year-rounds";
 import { clubReportEmail } from "@/lib/club-report-email";
 import { cupStandingAfter } from "@/lib/cup-standing";
 
@@ -106,7 +108,9 @@ async function publishClubReports(db: SupabaseClient): Promise<number> {
     try {
       const { data: g } = await db.from("groups").select("name").eq("id", r.group_id).maybeSingle();
       const period = { key: r.period_key, label: r.period_label, from: r.period_from, to: r.period_to };
-      const report = buildClubReport(g?.name || "Your club", period, await loadClubGames(db, r.group_id, period));
+      // 212.169: the year edition also carries every member round of the year (the story's "how much golf we played")
+      const rounds = isYearPeriod(period) ? await loadClubRounds(db, r.group_id, Number(period.key.slice(0, 4))).then((x) => buildClubRounds(Number(period.key.slice(0, 4)), x.rounds, x.holes)) : undefined;
+      const report = buildClubReport(g?.name || "Your club", period, await loadClubGames(db, r.group_id, period), rounds);
       const { error } = await db.rpc("save_club_report", { p_report: r.id, p_snapshot: report });
       if (!error) n++;
     } catch { /* retried on the next tick */ }

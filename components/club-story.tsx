@@ -25,6 +25,7 @@ const Row = ({ label, value, sub }: { label: string; value: React.ReactNode; sub
 );
 const day = (d: string | null | undefined) => (d ? new Date(d + "T12:00:00").toLocaleDateString(undefined, { month: "long", day: "numeric" }) : "");
 const plural = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;
+const daysInYear = (y: number) => ((y % 4 === 0 && y % 100 !== 0) || y % 400 === 0 ? 366 : 365);
 
 function MonthBars({ gamesByMonth, busiest }: { gamesByMonth: number[]; busiest: { month: number; games: number } | null }) {
   const max = Math.max(1, ...gamesByMonth);
@@ -45,10 +46,55 @@ function MonthBars({ gamesByMonth, busiest }: { gamesByMonth: number[]; busiest:
   );
 }
 
+/** 212.169 — small layouts for the rounds cards: a ladder of members, bands of scores, the six hole results, tiles. */
+function Ladder({ rows }: { rows: [number, string][] }) {
+  const max = Math.max(1, ...rows.map((r) => r[0]));
+  return (<div data-club-ladder style={{ marginTop: 14, display: "flex", flexDirection: "column", gap: 8 }}>
+    {rows.map(([n, label]) => (<div key={label} style={{ display: "flex", alignItems: "center", gap: 10 }}>
+      <div style={{ flex: 1 }}><div style={{ width: `${Math.max(3, (n / max) * 100)}%`, height: 12, background: C.gold, borderRadius: 6 }} /></div>
+      <div style={{ color: C.cream, fontSize: 13, whiteSpace: "nowrap", minWidth: 150 }}><b>{n}</b> {label}</div>
+    </div>))}
+  </div>);
+}
+function Bands({ rows, wide }: { rows: [string, number][]; wide?: boolean }) {
+  const max = Math.max(1, ...rows.map((r) => r[1]));
+  return (<div data-club-bands style={{ marginTop: 14, display: "flex", flexDirection: "column", gap: 9 }}>
+    {rows.map(([label, n]) => (<div key={label} style={{ display: "flex", alignItems: "center", gap: 10 }}>
+      <div style={{ width: wide ? 90 : 70, color: C.sage, fontSize: 13, textAlign: "right" }}>{label}</div>
+      <div style={{ flex: 1, height: 14, background: "rgba(255,255,255,0.08)", borderRadius: 6, overflow: "hidden" }}><div style={{ width: `${(n / max) * 100}%`, height: "100%", background: C.gold }} /></div>
+      <div style={{ width: 44, color: C.cream, fontSize: 13, fontWeight: 800 }}>{n.toLocaleString()}</div>
+    </div>))}
+  </div>);
+}
+function HoleBars({ results }: { results: { eagle: number; birdie: number; par: number; bogey: number; double: number; worse: number } }) {
+  const items: [string, number, boolean][] = [["Eagle", results.eagle, true], ["Birdie", results.birdie, true], ["Par", results.par, true], ["Bogey", results.bogey, false], ["Double", results.double, false], ["Worse", results.worse, false]];
+  const max = Math.max(1, ...items.map((i) => i[1]));
+  return (<div data-club-holes style={{ marginTop: 14 }}>
+    <div style={{ display: "flex", alignItems: "flex-end", gap: 6, height: 120 }}>
+      {items.map(([label, n, good]) => (<div key={label} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "flex-end", height: "100%" }}>
+        <div style={{ color: C.cream, fontSize: 11, marginBottom: 2 }}>{n.toLocaleString()}</div>
+        <div style={{ width: "100%", height: `${Math.max(2, (n / max) * 100)}%`, background: good ? C.gold : C.greenMid, borderRadius: 6 }} />
+      </div>))}
+    </div>
+    <div style={{ display: "flex", gap: 6, marginTop: 4 }}>{items.map(([label]) => <div key={label} style={{ flex: 1, textAlign: "center", color: C.sage, fontSize: 11 }}>{label}</div>)}</div>
+  </div>);
+}
+function Tiles({ items }: { items: ([string, string, string] | null)[] }) {
+  const list = items.filter((x): x is [string, string, string] => x != null);
+  if (list.length === 0) return null;
+  return (<div data-club-tiles style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 14 }}>
+    {list.map(([label, value, sub]) => (<div key={label} style={{ flex: "1 1 30%", minWidth: 96, boxSizing: "border-box", background: "rgba(255,255,255,0.06)", borderRadius: 10, padding: "8px 12px" }}>
+      <div style={{ color: C.gold, fontSize: 11, letterSpacing: 1.2, fontWeight: 800 }}>{label}</div>
+      <div style={{ color: C.cream, fontFamily: "Georgia, serif", fontSize: 24, fontWeight: 800, marginTop: 2 }}>{value}</div>
+      {sub ? <div style={{ color: C.sage, fontSize: 12, marginTop: 2 }}>{sub}</div> : null}
+    </div>))}
+  </div>);
+}
+
 export function ClubStoryCardView({ card }: { card: ClubStoryCard }) {
   switch (card.kind) {
     case "cover": return (<><Eyebrow>THE CLUB&apos;S YEAR</Eyebrow><Big>{card.year}</Big><Line>{card.club}</Line>
-      {card.firstGame && card.lastGame && <Line dim>{plural(card.games, "game")}, from {day(card.firstGame)} to {day(card.lastGame)}.</Line>}</>);
+      {card.firstGame && card.lastGame && <Line dim>{card.members != null ? `${plural(card.members, "member")} teed it up this year` : plural(card.games, "game")}, from {day(card.firstGame)} to {day(card.lastGame)}.</Line>}</>);
     case "numbers": return (<><Eyebrow>BY THE NUMBERS</Eyebrow><Big>{card.games} games</Big>
       <Line>{plural(card.rounds, "round")} by {plural(card.members, "member")} — {card.regulars} of them five rounds or more.</Line>
       <Line dim>{card.holesPlayed.toLocaleString()} holes scored, over {plural(card.courses, "course")}.</Line></>);
@@ -65,7 +111,7 @@ export function ClubStoryCardView({ card }: { card: ClubStoryCard }) {
       {card.bestGross ? <><Big>{card.bestGross.score}</Big><Line>gross — <b>{card.bestGross.name}</b> at {card.bestGross.course}, {day(card.bestGross.date)}.</Line></> : null}
       {card.bestNet && <Row label="BEST NET" value={`${card.bestNet.score} · ${card.bestNet.name}`} sub={`${card.bestNet.course} · ${day(card.bestNet.date)}`} />}
       <Line dim>{completedRoundsNote({ shortenedRounds: card.shortenedRounds })}</Line></>);
-    case "birdies": return (<><Eyebrow>BIRDIES</Eyebrow><Big>{card.grossBirdies}</Big><Line dim>birdies or better, club-wide, on members&apos; own cards.</Line>
+    case "birdies": return (<><Eyebrow>{card.inGames ? "BIRDIES IN CLUB GAMES" : "BIRDIES"}</Eyebrow><Big>{card.grossBirdies}</Big><Line dim>birdies or better{card.inGames ? " in club games" : ", club-wide"}, on members&apos; own cards.</Line>
       {card.mostNetBirdies && <Row label="MOST NET BIRDIES" value={`${card.mostNetBirdies.count} · ${card.mostNetBirdies.name}`} sub={card.mostNetBirdies.rounds ? `in ${plural(card.mostNetBirdies.rounds, "round")}` : null} />}
       {card.mostBirdiedHole && <Row label="FRIENDLIEST HOLE" value={`${card.mostBirdiedHole.course} · hole ${card.mostBirdiedHole.hole}`} sub={`${plural(card.mostBirdiedHole.birdies, "birdie")}${card.mostBirdiedHole.rounds ? ` in ${plural(card.mostBirdiedHole.rounds, "round")}` : ""}`} />}
       {card.nemesisHole && <Row label="NEMESIS HOLE" value={`${card.nemesisHole.course} · hole ${card.nemesisHole.hole}, par ${card.nemesisHole.par}`} sub={`+${card.nemesisHole.vsPar.toFixed(1)} against par on average${card.nemesisHole.rounds ? ` · ${plural(card.nemesisHole.rounds, "round")}` : ""}`} />}</>);
@@ -85,6 +131,46 @@ export function ClubStoryCardView({ card }: { card: ClubStoryCard }) {
         ))}
       </div><Line dim>Players with five or more games.</Line></>);
     case "quiet": return (<><Eyebrow>THE CLUB&apos;S YEAR</Eyebrow><Big>{card.year}</Big><Line>{card.club}</Line><Line dim>{card.games < 0 ? "This edition has no year summary." : card.games === 0 ? "No finished games this year." : `${plural(card.games, "game")} — the full story starts at five.`}</Line></>);
+    // 212.169 — the club's year in rounds
+    case "golf": { const x = card.rounds; return (<><Eyebrow>HOW MUCH GOLF WE PLAYED</Eyebrow><Big>{plural(x.rounds, "round")}</Big>
+      <Line dim>{x.holes.toLocaleString()} holes, by {plural(x.members, "member")}.</Line>
+      <Ladder rows={[[x.ladder.atLeast1, "played a round"], [x.ladder.atLeast2, "played 2 or more"], [x.ladder.atLeast10, "played 10 or more"], [x.ladder.atLeast50, "played 50 or more"]]} />
+      {card.games > 0 && <Row label="CLUB GAMES" value={`${plural(card.games, "game")} · ${plural(card.gameRounds, "round")}`} sub="the rest were rounds members logged on their own" />}
+      {x.perMember != null && <Line dim>Averaging {x.perMember} rounds each{x.perMember >= 2 ? ` — about one every ${Math.max(1, Math.round(365 / x.perMember))} days` : ""}.</Line>}</>); }
+    case "strokes": { const x = card.rounds, st = x.stats; const per = x.holes > 0 ? (x.strokes / x.holes).toFixed(2) : null; return (<><Eyebrow>EVERY STROKE WE TOOK</Eyebrow><Big>{x.strokes.toLocaleString()}</Big>
+      <Line dim>strokes, club-wide{per ? ` — ${per} per hole` : ""}.</Line>
+      <Tiles items={[
+        st.putts.holes > 0 ? ["PUTTS", st.putts.total.toLocaleString(), `${(st.putts.total / st.putts.holes).toFixed(2)} per hole`] : null,
+        st.penalties.holes > 0 ? ["PENALTIES", st.penalties.total.toLocaleString(), st.penalties.total === 0 ? "none recorded" : st.penalties.holes / st.penalties.total >= 2 ? `one every ${Math.round(st.penalties.holes / st.penalties.total)} holes` : "on the recorded holes"] : null,
+        st.sand.holes > 0 ? ["SAND", st.sand.total.toLocaleString(), "bunkers visited"] : null,
+        st.fairways.holes > 0 ? ["FAIRWAYS", `${Math.round((st.fairways.hit / st.fairways.holes) * 100)}%`, "of tee shots hit"] : null,
+      ]} />
+      <Line dim>{x.holes.toLocaleString()} holes are {plural(x.rounds, "trip")} around the course{x.rounds >= 365 ? ` — enough to play every day for ${(x.rounds / 365).toFixed(1)} years` : ""}.</Line>
+      {(st.putts.holes > 0 || st.penalties.holes > 0) && <Line dim><span style={{ fontSize: 11 }}>Putts, penalties, sand and fairways count only holes where they were recorded.</span></Line>}</>); }
+    case "gross": { const x = card.rounds, g = x.gross, b = g.bands; const u80 = x.rounds > 0 ? Math.round((b.under80 / x.rounds) * 100) : 0; return (<><Eyebrow>HOW WE SCORED — GROSS</Eyebrow><Big>{g.avg ?? "—"}</Big>
+      <Line dim>the club&apos;s average gross score{g.avgToPar != null ? `, ${g.avgToPar > 0 ? "+" : ""}${g.avgToPar} to par` : ""}.</Line>
+      <Bands rows={[["under 80", b.under80], ["80s", b.eighties], ["90s", b.nineties], ["100+", b.hundredPlus]]} />
+      <Tiles items={[g.best ? ["BEST", String(g.best.score), `${g.best.name}, ${day(g.best.date)}`] : null, g.median != null ? ["MEDIAN", String(g.median), "half the rounds beat it"] : null, ["UNDER 80", `${u80}%`, "of all rounds"]]} />
+      <Line dim><span style={{ fontSize: 11 }}>Completed 18-hole rounds only. The best round names its player; the rest is the club as a whole.</span></Line></>); }
+    case "net": { const x = card.rounds, n = x.net, b = n.bands; const up = x.rounds > 0 ? Math.round((b.underPar / x.rounds) * 100) : 0; const tp = (v: number) => (v > 0 ? `+${v}` : v === 0 ? "level" : `${v}`); return (<><Eyebrow>HOW WE SCORED — NET</Eyebrow><Big>{n.avgToPar == null ? "—" : n.avgToPar > 0 ? `+${n.avgToPar}` : n.avgToPar}</Big>
+      <Line dim>the club&apos;s average net score to par{n.avgToPar != null && Math.abs(n.avgToPar) <= 3 ? " — the handicaps are about right" : ""}.</Line>
+      <Bands rows={[["under par", b.underPar], ["level to +4", b.levelTo4], ["+5 to +9", b.five2nine], ["+10 or worse", b.tenPlus]]} wide />
+      <Tiles items={[n.best ? ["BEST NET", tp(n.best.toPar), `${n.best.name}, ${day(n.best.date)}`] : null, ["UNDER PAR", `${up}%`, "of all rounds"], ["NET BIRDIES", n.birdies.toLocaleString(), x.rounds > 0 ? `or better · ${(n.birdies / x.rounds).toFixed(1)} a round` : "or better"]]} />
+      <Line dim><span style={{ fontSize: 11 }}>Net off each round&apos;s course handicap, strokes allocated by stroke index — the same arithmetic as the Rounds tab.</span></Line></>); }
+    case "holes": { const x = card.rounds, h = x.holeResults; const bob = h.eagle + h.birdie; return (<><Eyebrow>{x.holes.toLocaleString()} HOLES, HOLE BY HOLE</Eyebrow><Big>{bob.toLocaleString()}</Big>
+      <Line dim>birdies or better{bob > 0 && x.holes / bob >= 2 ? ` — one every ${Math.round(x.holes / bob)} holes` : ""}.{h.eagle > 0 ? ` And ${plural(h.eagle, "eagle")}.` : ""}</Line>
+      <HoleBars results={h} />
+      {x.parOrBetterPct != null && <Row label="PAR OR BETTER" value={`${x.parOrBetterPct}% of all holes`} />}
+      {x.friendliest && <Row label="FRIENDLIEST HOLE" value={`${x.friendliest.course} · hole ${x.friendliest.hole}`} sub={`a birdie or better ${x.friendliest.pct}% of the time, club-wide`} />}
+      {x.nemesis && <Row label="NEMESIS HOLE" value={`${x.nemesis.course} · hole ${x.nemesis.hole}`} sub={`+${x.nemesis.vsPar.toFixed(1)} against par on average, club-wide`} />}</>); }
+    case "roundMonths": { const x = card.rounds; return (<><Eyebrow>MONTH BY MONTH</Eyebrow>
+      {x.busiestMonth ? <><Big>{monthName(x.busiestMonth.month)}</Big><Line dim>the busiest month — {plural(x.busiestMonth.rounds, "round")}, {plural(x.busiestMonth.members, "member")} out.</Line></> : <Big>The year</Big>}
+      <MonthBars gamesByMonth={x.roundsByMonth} busiest={x.busiestMonth ? { month: x.busiestMonth.month, games: x.busiestMonth.rounds } : null} />
+      <Tiles items={[x.busiestDay ? ["BUSIEST DAY", day(x.busiestDay.date), `${plural(x.busiestDay.rounds, "round")} in one day`] : null, ["WINTER GOLF", plural(x.winterRounds, "round"), "December to February"]]} />
+      <Line dim>We played on {x.daysPlayed} of {daysInYear(card.rounds.year)} days.</Line></>); }
+    case "games": return (<><Eyebrow>WHEN WE PLAYED TOGETHER</Eyebrow><Big>{plural(card.games, "club game")}</Big>
+      <Line dim>{plural(card.rounds, "round")} by {plural(card.members, "member")}{card.firstGame && card.lastGame ? `, ${day(card.firstGame)} to ${day(card.lastGame)}` : ""}.</Line>
+      {card.regulars > 0 && <Row label="REGULARS" value={plural(card.regulars, "member")} sub="five club rounds or more" />}</>);
     case "closing": return (<><Eyebrow>{card.year + 1}</Eyebrow><Big>See you out there</Big><Line>{card.club}</Line><Line dim>Same tee, same crew.</Line></>);
   }
 }
@@ -102,8 +188,9 @@ export function ClubStoryView({ story, autoplay = true, intervalMs = 6000 }: { s
     return () => { if (timer.current) clearInterval(timer.current); };
   }, [autoplay, paused, n, intervalMs]);
   const shell = (k: number, child: React.ReactNode) => (
-    <div key={k} data-club-card={story.cards[k].kind} style={{ background: C.green, color: C.cream, borderRadius: autoplay ? 0 : 14, padding: 16, minHeight: autoplay ? "100%" : 220, boxSizing: "border-box", display: "flex", flexDirection: "column", justifyContent: "center" }}>
-      {child}
+    // 212.169: the rounds cards can be taller than a short phone — the card scrolls (margin auto centres a short one, never clips a tall one)
+    <div key={k} data-club-card={story.cards[k].kind} style={{ background: C.green, color: C.cream, borderRadius: autoplay ? 0 : 14, padding: autoplay ? "28px 16px 16px" : 16, minHeight: autoplay ? "100%" : 220, height: autoplay ? "100%" : undefined, overflowY: autoplay ? "auto" : undefined, boxSizing: "border-box", display: "flex", flexDirection: "column" }}>
+      <div style={{ margin: "auto 0" }}>{child}</div>
     </div>
   );
   if (!autoplay) return <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>{story.cards.map((c, k) => shell(k, <ClubStoryCardView card={c} />))}</div>;
@@ -134,7 +221,9 @@ export function ClubShareCard({ story }: { story: Story }) {
       <div style={{ color: C.gold, fontSize: 11, letterSpacing: 2.4, fontWeight: 800 }}>{story.year} · THE CLUB&apos;S YEAR</div>
       <div style={{ fontFamily: "Georgia, serif", fontSize: 24, fontWeight: 800, marginTop: 2 }}>{story.club}</div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 12 }}>
-        {stat("GAMES", s.games)}{stat("ROUNDS", s.rounds)}{stat("MEMBERS", s.members)}{stat("COURSES", s.courses)}{stat("BIRDIES", s.birdies)}
+        {s.holes > 0
+          ? <>{stat("ROUNDS", s.rounds)}{stat("HOLES", s.holes.toLocaleString())}{stat("STROKES", s.strokes.toLocaleString())}{stat("MEMBERS", s.members)}{stat("CLUB GAMES", s.games)}{stat("BIRDIES", s.birdies.toLocaleString())}</>
+          : <>{stat("GAMES", s.games)}{stat("ROUNDS", s.rounds)}{stat("MEMBERS", s.members)}{stat("COURSES", s.courses)}{stat("BIRDIES", s.birdies)}</>}
         {s.busiestMonth ? stat("BUSIEST", s.busiestMonth) : null}
       </div>
       {s.mostPlayedCourse && <div style={{ color: C.sage, fontSize: 12, marginTop: 12 }}>Home course: <b style={{ color: C.cream }}>{s.mostPlayedCourse}</b></div>}

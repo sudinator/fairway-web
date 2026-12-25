@@ -1,3 +1,18 @@
+## 212.169.261225 — the club's year in ROUNDS: "how much golf we played collectively"
+
+**Owner (Dec 24, after seeing 212.168):** the story focused on club games; he wants the club to see how much golf it played collectively — games *and* every individual round: members who played at least one round, 2+, holes played, a gross and net scoring breakdown for the club, how many strokes we all took "to make it more fun and engaging". Mockup approved Dec 24 (Design canvas "Club 2026 story — mockup v2 (all rounds)"). Supersedes 212.168 before it ships: deploy THIS build; **migration 0256 is unchanged** (run it if not yet run; nothing new).
+
+**What changed**
+- `lib/club-year-rounds.ts` — `buildClubRounds(rounds, holes)`: every 18-hole round logged this year by club members who share rounds with the club (profiles.share_rounds_with_club, on by default — the Season standings › Rounds rule), club games and solo rounds alike; same-member/course/day duplicates collapse to one; net off the round's course handicap by stroke index (allocateStrokes); putts, penalties, sand and fairways over the holes where stats were recorded (holeStatsRecorded). Members ladder (1 / 2+ / 10+ / 50+), strokes, gross bands (under 80 / 80s / 90s / 100+) with best, median, average; net bands (under par / level–+4 / +5–+9 / +10+) with best, average to par, net birdies; six hole results; par-or-better %; friendliest and nemesis hole (≥ 20 plays); rounds by month, busiest month and day, winter rounds, days played.
+- `lib/club-rounds-load.ts` — loads the members' rounds and holes for a year (server client when publishing; the admin preview works because admins read all rounds and holes).
+- `buildClubReport(club, period, games, yearRounds?)` — the year extras gain `rounds`; the tick and the admin preview build it for the `<year>-YEAR` period.
+- `lib/club-story.ts` — with rounds behind it (and ≥ 5 rounds) the story runs: cover (members who teed it up, first to last round) → how much golf → every stroke → gross → net → hole by hole → month by month (rounds) → the club games as one card → the people cards as before (courses, regulars, birdies in club games, on the way up, rivalry, standings) → closing. A snapshot without rounds (built by 212.168) still renders the old story. Share card and share text: rounds, holes, strokes, members, club games, birdies — no names.
+- Names: only the best gross and best net rounds name their player; every other number is the club as a whole. No 2025 comparison this year (owner, Dec 24).
+
+**Deploy:** 0256 on staging if not yet → this build → Admin → Club reports → period "2026" → "Open as the club's story" (the preview now reads every member round, ~1–3 s) → PR → 0256 on production if not yet → merge by Dec 28. Fallback and known edges as in 212.168 below; two more edges: a member who turned off "share rounds with club" is not in any club-wide number, including the members count; and the story is only queued for a club with a finished club game this year (0256), so a club whose members log only solo rounds gets none.
+
+**Tests:** lib/club-year-rounds.test.ts (32, hand-checked fixture incl. duplicates, incomplete rounds, stats rule, friendliest/nemesis), lib/club-story-render.test.tsx (41: the rounds story rendered with the real components; .testout-screens/club-story-rounds.html), club-report tests unchanged.
+
 ## 212.168.261224 — "Club 2026": the club's year as a story, December 31 at noon
 
 **Migration 0256** (`0256_club_year_story.sql`): staging first (or the nightly mirror), then production BEFORE the code, and before December 31. It recreates `save_club_report` and `due_club_report_emails` and adds the `club-year-story` pg_cron job (Dec 31, 17:00 UTC = noon Eastern). No data change.

@@ -8,6 +8,7 @@ import * as React from "react";
 import { buildClubReport, reportPeriods, yearPeriod, isYearPeriod } from "@/lib/club-report";
 import { buildClubStory, clubStoryShareText, MIN_GAMES_FOR_STORY } from "@/lib/club-story";
 import { ClubStoryView, ClubShareCard } from "@/components/club-story";
+import { buildClubRounds, type YearRoundRow, type YearHoleRow } from "@/lib/club-year-rounds";
 import { writeFileSync, mkdirSync } from "node:fs";
 
 const H18 = Array.from({ length: 18 }, (_, i) => ({ n: i + 1, par: [4, 4, 3, 5, 4, 3, 4, 5, 4, 4, 3, 5, 4, 4, 3, 4, 5, 4][i], si: i + 1 }));
@@ -70,4 +71,44 @@ ok((s.el.querySelector("[data-club-share]")?.textContent || "").includes("GAMES"
 ok(!s.text.includes("undefined") && !s.text.includes("NaN"), "no undefined/NaN on screen");
 mkdirSync(".testout-screens", { recursive: true });
 writeFileSync(".testout-screens/club-story.html", `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Club 2026 story — real components (212.168)</title><body style="margin:0;background:#0d2a1f">${s.html}</body>`);
+
+// 212.169 — the story in rounds: the same year with every member round (club games and solo rounds) behind it.
+const PAR = H18.map((h) => h.par);
+const yrRounds: YearRoundRow[] = []; const yrHoles: YearHoleRow[] = [];
+const people = ["Ann", "Bob", "Cy", "Dee", "Ed", "Flo", "Gus", "Hal", "Ivy", "Jo", "Kim", "Lou", "Mo", "Ned", "Ola", "Pat"];
+let k = 0;
+for (let i = 0; i < people.length; i++) {
+  const n = i < 4 ? 60 : i < 10 ? 14 : i < 14 ? 3 : 1;   // a ladder: 16 played, 15 twice+, 10 ten+, 4 fifty+
+  for (let j = 0; j < n; j++) {
+    const id = `yr${k++}`; const month = 1 + Math.floor(rnd() * 12); const dayN = 1 + Math.floor(rnd() * 28);
+    yrRounds.push({ id, user_id: `u${i}`, display_name: people[i], played_at: `2026-${String(month).padStart(2, "0")}-${String(dayN).padStart(2, "0")}T14:00:00Z`, course: ["Pinch Brook", "Bowling Green", "Francis Byrne"][Math.floor(rnd() * 3)], course_handicap: 4 + i });
+    const stats = rnd() < 0.5;
+    yrHoles.push(...PAR.map((p, h) => { const d = rnd(); const strokes = p + (d < 0.02 ? -2 : d < 0.12 ? -1 : d < 0.5 ? 0 : d < 0.82 ? 1 : d < 0.95 ? 2 : 3);
+      return { round_id: id, hole_number: h + 1, par: p, stroke_index: h + 1, strokes, putts: stats ? 1 + Math.floor(rnd() * 3) : null, penalties: stats && rnd() < 0.1 ? 1 : null, sand: stats ? rnd() < 0.1 : null, fairway: stats && p >= 4 ? (rnd() < 0.5 ? "hit" : "miss") : null }; }));
+  }
+}
+const rr = buildClubRounds(2026, yrRounds, yrHoles);
+ok(rr.rounds <= yrRounds.length && rr.rounds > yrRounds.length - 10 && rr.ladder.atLeast1 === 16 && rr.ladder.atLeast2 >= 14 && rr.ladder.atLeast10 === 10 && rr.ladder.atLeast50 === 4, `the ladder from the fixture, same-day duplicates collapsed (${JSON.stringify(rr.ladder)})`);
+const r2 = buildClubReport("Livingston Early Morning Golfers", yearPeriod(2026), input, rr);
+ok(r2.year?.rounds?.rounds === rr.rounds, "the year extras carry the rounds");
+const story2 = buildClubStory(r2);
+const kinds2 = story2.cards.map((c) => c.kind);
+ok(kinds2.slice(0, 7).join(",") === "cover,golf,strokes,gross,net,holes,roundMonths", `the rounds cards lead (${kinds2.join(",")})`);
+ok(kinds2.includes("games") && !kinds2.includes("numbers") && kinds2[kinds2.length - 1] === "closing", "club games as one card, the old numbers card gone, closing last");
+const s2 = renderScreen(<div><ClubStoryView story={story2} autoplay={false} /><div style={{ height: 20 }} /><ClubShareCard story={story2} /></div>);
+ok(s2.el.querySelectorAll("[data-club-card]").length === story2.cards.length, "every rounds card rendered");
+ok(s2.text.includes("16 members teed it up this year") && s2.text.includes("HOW MUCH GOLF WE PLAYED") && s2.text.includes(`${rr.rounds} rounds`), "cover and how-much-golf on screen");
+ok(s2.el.querySelector("[data-club-ladder]") != null && s2.text.includes("4 played 50 or more") && s2.text.includes("CLUB GAMES"), "the ladder and the club-games line");
+ok(s2.text.includes("EVERY STROKE WE TOOK") && s2.text.includes(rr.strokes.toLocaleString()) && s2.text.includes("PUTTS") && s2.text.includes("FAIRWAYS"), "strokes card with the recorded stats");
+ok(s2.text.includes("HOW WE SCORED — GROSS") && s2.el.querySelectorAll("[data-club-bands]").length === 2 && s2.text.includes("MEDIAN") && s2.text.includes("HOW WE SCORED — NET") && s2.text.includes("NET BIRDIES"), "gross and net cards with bands");
+ok(s2.el.querySelector("[data-club-holes]") != null && s2.text.includes("PAR OR BETTER") && s2.text.includes("FRIENDLIEST HOLE") && s2.text.includes("of the time, club-wide"), "hole-by-hole card");
+ok(s2.text.includes("WINTER GOLF") && s2.text.includes("of 365 days") && s2.text.includes("WHEN WE PLAYED TOGETHER"), "months-in-rounds and club-games cards");
+const share2 = s2.el.querySelector("[data-club-share]")?.textContent || "";
+ok(share2.includes("HOLES") && share2.includes("STROKES") && !share2.includes("$") && !share2.includes("Ann"), "share card: holes and strokes, no money, no names");
+ok(clubStoryShareText(story2).includes("holes") && clubStoryShareText(story2).includes("strokes"), "share text in rounds");
+ok(!s2.text.includes("undefined") && !s2.text.includes("NaN") && !s2.text.includes("Infinity"), "no undefined/NaN/Infinity on screen");
+// fewer than five rounds and fewer than five games → quiet
+const few = buildClubStory(buildClubReport("X", yearPeriod(2026), [], buildClubRounds(2026, yrRounds.slice(0, 3), yrHoles)));
+ok(few.cards[0].kind === "quiet", "under five rounds and no games → quiet year");
+writeFileSync(".testout-screens/club-story-rounds.html", `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Club 2026 story in rounds</title><body style="margin:0;background:#0d2a1f;padding:12px;max-width:420px">${s2.html}</body>`);
 report("club story");

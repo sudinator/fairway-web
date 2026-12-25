@@ -38,6 +38,7 @@
     "lib/cup-recap-render.test.tsx",
     "lib/match-outcomes.test.ts",
     "lib/club-report.test.ts",
+    "lib/club-year-rounds.test.ts",
     "lib/club-report-render.test.tsx",
     "lib/fetch-all.test.ts",
     "lib/head-to-head-render.test.tsx",

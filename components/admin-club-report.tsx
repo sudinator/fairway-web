@@ -7,6 +7,8 @@ import { inputStyle } from "@/components/ui";
 import { createClient } from "@/lib/supabase";
 import { buildClubReport, reportPeriods, type ClubReport } from "@/lib/club-report";
 import { loadClubGames } from "@/lib/club-report-load";
+import { loadClubRounds } from "@/lib/club-rounds-load";
+import { buildClubRounds } from "@/lib/club-year-rounds";
 import { ClubReportView } from "@/components/club-report-view";
 import { ClubStoryModal } from "@/components/club-story";
 import { isYearPeriod } from "@/lib/club-report";
@@ -26,7 +28,8 @@ export function AdminClubReport() {
     const p = periods.find((x) => x.key === periodKey), c = clubs.find((x) => x.id === club);
     if (!p || !c) return;
     let live = true; setBusy(true); setErr(null);
-    loadClubGames(supabase, c.id, p).then((games) => { if (live) setReport(buildClubReport(c.name, p, games)); })
+    Promise.all([loadClubGames(supabase, c.id, p), isYearPeriod(p) ? loadClubRounds(supabase, c.id, Number(p.key.slice(0, 4))).then((x) => buildClubRounds(Number(p.key.slice(0, 4)), x.rounds, x.holes)) : Promise.resolve(undefined)])
+      .then(([games, rounds]) => { if (live) setReport(buildClubReport(c.name, p, games, rounds)); })
       .catch((e) => { if (live) setErr(e instanceof Error ? e.message : String(e)); }).finally(() => { if (live) setBusy(false); });
     return () => { live = false; };
   }, [supabase, club, periodKey, clubs, periods]);

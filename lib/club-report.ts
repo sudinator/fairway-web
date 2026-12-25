@@ -7,6 +7,7 @@
 // streaks, rivalries, most net birdies) are members only.
 import type { Game, Player } from "@/lib/game-types";
 import type { AltShotScoreRow } from "@/lib/alt-shot-side-scores";
+import type { ClubRoundsExtras } from "@/lib/club-year-rounds";
 import { allocateStrokes } from "@/lib/golf";
 import { clubIndividualHandicap } from "./club-net-scoring";
 import { pkey } from "@/lib/game-shape";
@@ -54,6 +55,7 @@ export type ClubYearExtras = {
   holesPlayed: number;                                      // holes with a score, club-wide
   busiestMonth: { month: number; games: number } | null;    // 1–12
   firstGame: string | null; lastGame: string | null;       // dates YYYY-MM-DD
+  rounds?: ClubRoundsExtras;                                // 212.169: every member round of the year (lib/club-year-rounds)
 };
 
 /** The two report periods (owner): January–June (sent July 1) and July–September (sent October 1) — and, third,
@@ -80,7 +82,7 @@ const weekOf = (d: string) => Math.floor((Date.parse(d + "T12:00:00Z") / 8640000
 /** Minimum samples before an award appears (owner-approved, Oct 20 2026). */
 export const MIN = { rivalryMatches: 3, improvedReadings: 3, toughestGames: 3, holeRounds: 8, streakWeeks: 3 };
 
-export function buildClubReport(club: string, period: ReportPeriod, input: ReportGame[]): ClubReport {
+export function buildClubReport(club: string, period: ReportPeriod, input: ReportGame[], yearRounds?: ClubRoundsExtras): ClubReport {
   const games = input.filter(({ game }) => { const d = String((game as { played_at?: string }).played_at || "").slice(0, 10); return d >= period.from && d <= period.to; });
   let rounds = 0, shortenedRounds = 0;
   const members = new Set<string>();
@@ -219,7 +221,7 @@ export function buildClubReport(club: string, period: ReportPeriod, input: Repor
     yr.busiestMonth = bm.games > 0 ? bm : null;
   }
   return {
-    ...(yr ? { year: yr } : {}),
+    ...(yr ? { year: yearRounds ? { ...yr, rounds: yearRounds } : yr } : {}),
     club, period, games: games.length, rounds, members: members.size, bestGross, bestNet, shortenedRounds,
     standouts: { count: standoutCount, best: bestStandout },
     mostNetBirdies: top(netBirdies), mostRounds: top(roundsBy),

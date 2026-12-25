@@ -38,6 +38,7 @@ EXEMPT = {
     "components/manage.tsx": "round list/editor: writes the raw columns; scoring reads go through roundCh -> chBasis",
     "lib/game-list-summary.ts": "212.126: the Games list shows the viewer's line from their POSTED round for the game — the recorded round's stored course_handicap (rounds table), the same snapshot the Rounds tab uses",
     "lib/my-data-export.ts": "212.133: the member's data export reads a RECORDED round's stored course_handicap (the rounds table) through chBasis / courseHandicapOf — the same snapshot the Rounds tab and lib/season-rounds use; no live game player is read",
+    "lib/club-year-rounds.ts": "212.169: the club's year in rounds allocates strokes from a RECORDED round's stored course_handicap (the rounds table) — the same snapshot and arithmetic as lib/season-rounds.ts, whose fixtures it shares",
     "lib/season-rounds.ts": "212.117: the Rounds standings tab allocates strokes from a RECORDED round's stored course_handicap (the rounds table, not a live game player) — the same snapshot lib/round-prep.ts and the Rounds tab use",
     "lib/round-prep.ts": "POSTED-round preparation moved verbatim from components/home.tsx (205.0): allocates strokes from the round's stored course_handicap, exactly as the Dashboard always has; the Season Wrapped index was verified equal to the Dashboard's on real data. home.tsx left the baseline in the same release",
 }
