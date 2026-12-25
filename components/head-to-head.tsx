@@ -62,7 +62,7 @@ export function HeadToHead({ user, onOpenGame }: { user: { id: string }; onOpenG
 
   if (err && !rec) return (
     <div data-head-to-head-error style={{ marginTop: 22, paddingTop: 18, borderTop: `1px solid ${C.borderGreen}` }}>
-      <Eyebrow>HEAD-TO-HEAD & PARTNERS</Eyebrow>
+      <Eyebrow>⚔️ HEAD-TO-HEAD & PARTNERS</Eyebrow>
       <div style={{ color: C.sage, fontSize: 13, marginTop: 6 }}>Couldn&apos;t load your match history.{" "}
         <button type="button" onClick={() => setAttempt((a) => a + 1)} style={{ minHeight: 24, background: "transparent", border: "none", padding: 0, color: C.gold, fontWeight: 800, cursor: "pointer", fontSize: 13 }}>Retry</button>
       </div>
@@ -77,7 +77,7 @@ export function HeadToHead({ user, onOpenGame }: { user: { id: string }; onOpenG
   const tdName: React.CSSProperties = { ...td, textAlign: "left", fontSize: 13, fontWeight: 700 };
   return (
     <div data-head-to-head style={{ marginTop: 22, paddingTop: 18, borderTop: `1px solid ${C.borderGreen}` }}>
-      <Eyebrow>HEAD-TO-HEAD & PARTNERS</Eyebrow>
+      <Eyebrow>⚔️ HEAD-TO-HEAD & PARTNERS</Eyebrow>
       <div style={{ color: C.sage, fontSize: 12, marginTop: 4 }}>Your record in finished games — only you see this.</div>
       {rec.headToHead.length ? (
         <table style={{ width: "100%", borderCollapse: "collapse", marginTop: 10 }} data-h2h>

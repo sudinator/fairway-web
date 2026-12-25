@@ -74,7 +74,7 @@ export function GameRecapCard({ game, players, altShotScores, userId, betStale, 
     <div data-game-recap style={{ background: C.greenLight, borderRadius: 14, padding: 16, marginBottom: 12 }}>
       {newBests.length ? (
         <div data-recap-personal-bests style={{ border: `1px solid ${C.gold}`, background: C.greenMid, borderRadius: 12, padding: "8px 12px", marginBottom: 10 }}>
-          <div style={{ color: C.gold, fontSize: 11, fontWeight: 800, letterSpacing: 1.2 }}>🏆 NEW PERSONAL {newBests.length === 1 ? "BEST" : "BESTS"}</div>
+          <div style={{ color: C.gold, fontSize: 11, fontWeight: 800, letterSpacing: 1.2 }}>⭐ NEW PERSONAL {newBests.length === 1 ? "BEST" : "BESTS"}</div>
           {newBests.map((b) => <div key={b.key} style={{ color: C.cream, fontSize: 13, marginTop: 4 }}><b>{bestLabelBesideGame(b, game.allowance_pct)}</b> · {b.display} — {beatLine(b)}</div>)}
         </div>
       ) : null}

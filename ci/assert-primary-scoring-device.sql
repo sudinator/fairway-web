@@ -21,9 +21,15 @@ declare
  denied boolean;
 begin
  if public.claim_scoring_device(b)->>'active' <> 'false' then raise exception 'FAIL: passive second device took over'; end if;
+ -- 0257: the holder says what it is; a viewer is told that, and when it was last seen
+ if public.claim_scoring_device(a,null,false,'iPhone - home-screen app · 3F9A')->>'active' <> 'true' then raise exception 'FAIL: holder check-in with a label'; end if;
+ if public.claim_scoring_device(b,null,false,'Windows PC - Chrome · A1B2')->'holder'->>'label' is distinct from 'iPhone - home-screen app · 3F9A' then raise exception 'FAIL: viewer not told the holder label'; end if;
+ if (public.claim_scoring_device(b)->'holder'->>'last_seen_at') is null then raise exception 'FAIL: viewer not told when the holder was last seen'; end if;
+ if public.claim_scoring_device(b)->'holder'->>'label' is distinct from 'iPhone - home-screen app · 3F9A' then raise exception 'FAIL: a viewer must not overwrite the holder label'; end if;
  perform public.save_personal_round(rid,payload,false,false);
  perform public.save_alt_shot_score_fenced(gid,0,'device-group','a',0,5);
  if public.claim_scoring_device(b,null,true)->>'active' <> 'true' then raise exception 'FAIL: explicit transfer failed'; end if;
+ if public.claim_scoring_device(a)->'holder'->>'label' is not null then raise exception 'FAIL: a takeover without a label kept the old holder label'; end if;
  -- The old header cannot save, finish, discard, write stats, or score a side.
  denied:=false;
  begin perform public.save_personal_round(rid,payload || '{"holes":[{"hole_number":1,"par":4,"stroke_index":1,"strokes":9}]}',false,false);
@@ -77,7 +83,7 @@ begin
 end $$;
 reset role;
 do $$ begin
- if has_function_privilege('anon','public.claim_scoring_device(uuid,uuid,boolean)','execute') then raise exception 'FAIL: anonymous device claim grant'; end if;
+ if has_function_privilege('anon','public.claim_scoring_device(uuid,uuid,boolean,text)','execute') then raise exception 'FAIL: anonymous device claim grant'; end if;
  if has_table_privilege('authenticated','public.scoring_devices','update') or has_table_privilege('authenticated','public.scoring_devices','select') then raise exception 'FAIL: device token table exposed'; end if;
 end $$;
 rollback;

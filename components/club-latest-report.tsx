@@ -35,7 +35,7 @@ export function ClubLatestReport({ groupId, showEmpty = false }: { groupId: stri
     {error && <button type="button" style={{ ...btn(false), marginTop: 10, fontSize: 12 }} onClick={() => setAttempt((a) => a + 1)}>Retry</button>}
   </div>;
   return <div data-club-latest-report style={{ marginTop: 14, marginBottom: 14 }}>
-    <Eyebrow>CLUB REPORT · {r.period.label.toUpperCase()}</Eyebrow>
+    <Eyebrow>📋 CLUB REPORT · {r.period.label.toUpperCase()}</Eyebrow>
     {open ? <div style={{ marginTop: 8 }}><ClubReportView r={r} /></div> : <button type="button" onClick={() => setOpen(true)} style={{ marginTop: 8, background: C.greenLight, border: "none", borderRadius: 12, padding: "13px 16px", width: "100%", textAlign: "left", color: C.cream, fontSize: 14, cursor: "pointer" }}>
       {r.games} games · {r.rounds} rounds · {r.members} members played — <span style={{ color: C.gold, fontWeight: 800 }}>See the report →</span>
     </button>}

@@ -60,10 +60,10 @@ export const validUnsubscribe = (userId: string, token: string, kind: EmailKind 
 };
 
 
-/** "🏆 New personal best" — the recipient's own, at the top of the email; nothing when none. */
+/** "⭐ New personal best" (212.175: the trophy means games) — the recipient's own, at the top of the email; nothing when none. */
 export function pbEmailHtml(bests: Best[], allowancePct?: number | null): string {
   if (!bests.length) return "";
   const esc = (x: string) => x.replace(/&/g, "&amp;").replace(/</g, "&lt;");
-  return `<div style="border:1px solid #C9A227;background:#FBF6E6;border-radius:10px;padding:10px 12px;margin:0 0 12px"><div style="font-size:11px;letter-spacing:1px;font-weight:700;color:#8a6d1f">🏆 NEW PERSONAL ${bests.length === 1 ? "BEST" : "BESTS"}</div>`
+  return `<div style="border:1px solid #C9A227;background:#FBF6E6;border-radius:10px;padding:10px 12px;margin:0 0 12px"><div style="font-size:11px;letter-spacing:1px;font-weight:700;color:#8a6d1f">⭐ NEW PERSONAL ${bests.length === 1 ? "BEST" : "BESTS"}</div>`
     + bests.map((b) => `<div style="font-size:13px;color:#33433b;margin-top:4px"><b>${esc(bestLabelBesideGame(b, allowancePct))}</b> · ${esc(b.display)} — ${esc(beatLine(b))}</div>`).join("") + `</div>`;
 }

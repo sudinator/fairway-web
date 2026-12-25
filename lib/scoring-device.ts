@@ -1,10 +1,41 @@
 "use client";
+import { deviceId, deviceName } from "./device-identity";
 
 // One runtime token per tab. Resume rotates the previous token, fencing duplicate tabs.
 // A known primary can work offline; the server always decides whether its writes land.
 export type DeviceState = "checking" | "primary" | "viewer";
 let deviceError = "";
 export const scoringDeviceError = () => deviceError;
+// 212.176 (owner, Dec 25): a viewer is told WHICH device holds scoring and when it was last seen (0257).
+export type ScoringHolder = { label: string | null; lastSeenAt: string | null; claimedAt: string | null };
+let holder: ScoringHolder | null = null;
+export const scoringDeviceHolder = () => holder;
+function setHolder(next: ScoringHolder | null) {
+  if ((next?.label ?? null) === (holder?.label ?? null) && (next?.lastSeenAt ?? null) === (holder?.lastSeenAt ?? null) && (next?.claimedAt ?? null) === (holder?.claimedAt ?? null) && !!next === !!holder) return;
+  holder = next; listeners.forEach(f => f());
+}
+/** 212.176 (owner): the device's own identity, the one 212.135 already mints per installation and sends with every request
+ *  (lib/device-identity): its name as the browser says it ("iPhone - home-screen app", "Windows PC - Chrome") and a 4-character
+ *  CODE from its id, so two iPhones are told apart — Profile shows this device's code, the other device's banner names it. */
+export function installCode(): string { const id = deviceId(); return id ? id.slice(0, 4).toUpperCase() : ""; }
+export function describeThisDevice(): string { return deviceName(); }
+/** The label a device sends with its claim: "iPhone - home-screen app · 4F2A". */
+export function deviceLabel(): string { const code = installCode(); return `${describeThisDevice()}${code ? ` · ${code}` : ""}`; }
+/** "your iPhone (installed app)" for a banner; "your primary device" when the holder never said. */
+export function holderPhrase(h: ScoringHolder | null): string {
+  if (!h?.label) return "your primary device";
+  const [name, code] = h.label.split(" · ");
+  const [device, how] = name.split(" - ");
+  return `your ${device}${how ? ` (${how})` : ""}${code ? `, code ${code}` : ""}`;
+}
+export function lastSeenPhrase(h: ScoringHolder | null, now = Date.now()): string {
+  const at = h?.lastSeenAt ? Date.parse(h.lastSeenAt) : NaN;
+  if (!Number.isFinite(at)) return "";
+  const m = Math.max(0, Math.round((now - at) / 60000));
+  if (m < 1) return "active just now"; if (m < 60) return `last active ${m} min ago`;
+  const hrs = Math.round(m / 60); if (hrs < 48) return `last active ${hrs} hour${hrs === 1 ? "" : "s"} ago`;
+  return `last active ${Math.round(hrs / 24)} days ago`;
+}
 function setDeviceError(message: string) { deviceError = message; listeners.forEach(f => f()); }
 let state: DeviceState = "checking";
 let token = "";
@@ -128,7 +159,7 @@ export async function checkScoringDevice(client: Client, uid: string, takeover =
   if (!uid || typeof window === "undefined") return;
   if (request) { await request; if (!takeover) return; }
   if (userId !== uid) {
-    userId = uid; initialized = false; publish("checking");
+    userId = uid; initialized = false; setHolder(null); publish("checking");
     try { previous = window.sessionStorage.getItem(`bnn_primary_tab_${uid}`); } catch { previous = null; }
     // A fully closed mobile app loses sessionStorage (iOS discards it for a standalone PWA on
     // every cold launch). The installation's identity survives in localStorage: the token of its
@@ -153,13 +184,14 @@ export async function checkScoringDevice(client: Client, uid: string, takeover =
     try {
       const resumeToken = takeover && owner()?.user === uid ? owner()!.token : previous;
       const { data, error } = await client.rpc("claim_scoring_device", {
-        p_token: token, p_previous: takeover ? resumeToken : initialized ? null : previous, p_takeover: takeover,
+        p_token: token, p_previous: takeover ? resumeToken : initialized ? null : previous, p_takeover: takeover, p_label: deviceLabel(),
       });
       if (error || !data) { setDeviceError("Could not confirm your primary device. Your saved scores are still available; reconnect and try again."); return; } // Never interpret a failed read as a transfer.
       setDeviceError("");
       const wasInitialized = initialized;
       initialized = true;
-      if (!data.active) { publish("viewer"); return; }
+      if (!data.active) { setHolder(data.holder ? { label: data.holder.label ?? null, lastSeenAt: data.holder.last_seen_at ?? null, claimedAt: data.holder.claimed_at ?? null } : null); publish("viewer"); return; }
+      setHolder(null);
       const oldOwner = owner();
       // The server superseded a holder that had been silent for its idle window (0166). This device
       // did not resume anything; it starts from the server's scores like a takeover, so any outbox

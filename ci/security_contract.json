@@ -76,7 +76,7 @@
   "claim_game_recap(uuid,text)": "",
   "claim_group_marker(uuid)": "authenticated",
   "claim_marker(uuid)": "authenticated",
-  "claim_scoring_device(uuid,uuid,boolean)": "authenticated",
+  "claim_scoring_device(uuid,uuid,boolean,text)": "authenticated",
   "club_pending_signups(uuid)": "authenticated",
   "club_round_standings_data(uuid,integer)": "authenticated",
   "course_api_status(text[])": "authenticated",

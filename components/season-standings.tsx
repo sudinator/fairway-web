@@ -105,7 +105,7 @@ export function SeasonStandings({ groupId, userId, year = new Date().getFullYear
   return (
     <div data-season-standings style={{ background: C.greenLight, borderRadius: 14, padding: 18, marginTop: 14, color: C.cream }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10 }}>
-        <Eyebrow style={{ marginTop: 0 }}>SEASON STANDINGS · {year}</Eyebrow>
+        <Eyebrow style={{ marginTop: 0 }}>📈 SEASON STANDINGS · {year}</Eyebrow>
         <span style={{ color: C.sage, fontSize: 11, whiteSpace: "nowrap" }}>{tab === "games" ? (games ? `${games.games} game${games.games === 1 ? "" : "s"}` : "") : "members who share their rounds"}</span>
       </div>
       <div role="tablist" aria-label="Standings" style={{ display: "flex", marginTop: 12, borderBottom: `1px solid ${C.borderGreen}` }}>

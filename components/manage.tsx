@@ -46,6 +46,7 @@ import { loadFormDraft, saveFormDraft, clearFormDraft, draftAgeLabel } from "@/l
 import { saveActiveCourseEdit, loadActiveCourseEdit, clearActiveCourseEdit } from "@/lib/draft";
 import { SignOutRow } from "@/components/sign-out-row";
 import { YourData } from "@/components/your-data";
+import { ThisDeviceCard } from "@/components/scoring-device";
 import { HelpSearch } from "@/components/help-search";
 import { FeedbackForm, type FeedbackPrefill } from "@/components/feedback";
 
@@ -592,6 +593,8 @@ export function ProfilePanel({ profile, user, onSaved, badgeRefresh = 0, rounds 
       <HeadToHead user={user} onOpenGame={onOpenGame} />
 
       <PushToggle user={user} profile={profile} />
+
+      <ThisDeviceCard />   {/* 212.176: this installation's description + code, primary or viewing */}
 
       <YourData />
 
@@ -1998,7 +2001,7 @@ export function NotificationBell({ user, onSeeAll, onNavigate }: { user: any; on
               style={{ padding: "11px 8px", borderBottom: "1px solid rgba(255,255,255,0.07)", display: "flex", gap: 9, cursor: (n.link || !n.read) ? "pointer" : "default" }}>
               <span style={{ width: 7, height: 7, borderRadius: 6, background: n.read ? "transparent" : C.gold, marginTop: 5, flexShrink: 0 }} />
               <div style={{ minWidth: 0, flex: 1 }}>
-                <div style={{ color: n.read ? "#CFC9B4" : C.cream, fontSize: 13, lineHeight: 1.4, fontWeight: n.read ? 500 : 800 }}>{n.message}</div>
+                <div style={{ color: n.read ? "#CFC9B4" : C.cream, fontSize: 13, lineHeight: 1.4, fontWeight: n.read ? 500 : 800 }}>{(() => { const k = notifMark(n); return k ? <span aria-hidden style={{ marginRight: 6 }}>{k}</span> : null; })()}{n.message}</div>
                 {n.detail ? <div style={{ color: "#CFC9B4", fontSize: 12, lineHeight: 1.4, marginTop: 3, whiteSpace: "pre-line", display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{n.detail}</div> : null}
                 <div style={{ color: C.sage, fontSize: 11, marginTop: 3 }}>{fmtNotifTime(n.created_at)}</div>
               </div>
@@ -2020,6 +2023,27 @@ export { notify };
 // ================= Notifications screen (full history) =================
 // A user's complete notification history, paginated. The bell shows the recent 30 as a quick
 // peek; this is the durable record so nothing sent to a user is ever out of reach.
+/** 212.175 (owner): one coloured mark per kind of notification — by the row's `type` first (the push sender's vocabulary,
+ *  app/api/push/route.ts), then the link, then a few whole-word cues; nothing when the kind isn't clear.
+ *  game 🏆 · money 💵 · tee time ⏰ · a story or report 📖 · a warning ⚠️ · sign-ups and club requests 📨 · course data 🗺️ */
+export function notifMark(n: { type?: string | null; link?: string | null; message?: string | null }): string {
+  const t = String(n.type || "");
+  if (/^(game_|cup_)/.test(t)) return "🏆";
+  if (/^(money_|bet_)/.test(t)) return "💵";
+  if (/^tee_/.test(t)) return "⏰";
+  if (/^(season_wrapped|club_story|club_report)$/.test(t)) return "📖";
+  if (/^(friction|ops_alert|backup)/.test(t)) return "⚠️";
+  if (/^(signup_|club_decision|club_request)/.test(t)) return "📨";
+  if (t === "course_change") return "🗺️";
+  const l = String(n.link || ""), m = String(n.message || "").toLowerCase();
+  if (/[?&](wrapped|clubstory|club-story)=/.test(l)) return "📖";
+  if (/[?&]tt=/.test(l) || /\btee time\b|\brsvp\b/.test(m)) return "⏰";
+  if (/[?&]tab=money\b/.test(l) || /\byou owe\b|\bpaid you\b|\bsettled\b/.test(m)) return "💵";
+  if (/\bfailed\b|\bwarning\b/.test(m)) return "⚠️";
+  if (/[?&](game|tab=games)\b/.test(l) || /\bgame\b|\bthe cup\b/.test(m)) return "🏆";
+  return "";
+}
+
 export function NotificationsScreen({ user, onNavigate }: { user: any; onNavigate?: (link?: string | null) => void }) {
   const [items, setItems] = useState<any[]>([]);
   const [limit, setLimit] = useState(30);
@@ -2064,7 +2088,7 @@ export function NotificationsScreen({ user, onNavigate }: { user: any; onNavigat
               style={{ background: C.greenLight, borderRadius: 12, padding: "13px 16px", marginTop: 10, display: "flex", gap: 11, cursor: (n.link || !n.read) ? "pointer" : "default" }}>
               <span style={{ width: 8, height: 8, borderRadius: 6, background: n.read ? "transparent" : C.gold, marginTop: 6, flexShrink: 0 }} />
               <div style={{ minWidth: 0, flex: 1 }}>
-                <div style={{ color: n.read ? C.sage : C.cream, fontSize: 14, lineHeight: 1.4, fontWeight: n.read ? 500 : 800 }}>{n.message}</div>
+                <div style={{ color: n.read ? C.sage : C.cream, fontSize: 14, lineHeight: 1.4, fontWeight: n.read ? 500 : 800 }}>{(() => { const k = notifMark(n); return k ? <span aria-hidden style={{ marginRight: 6 }}>{k}</span> : null; })()}{n.message}</div>
                 {n.detail ? <div style={{ color: C.sage, fontSize: 12.5, lineHeight: 1.45, marginTop: 4, whiteSpace: "pre-line" }}>{n.detail}</div> : null}
                 <div style={{ color: C.sage, fontSize: 11, marginTop: 3 }}>{notifWhen(n.created_at)}</div>
               </div>
@@ -2839,17 +2863,41 @@ export function AdminHome({ user, profile, activeGroupName, activeGroupRole, onG
   }, [isMaster]);
 
   const Card = ({ icon, name, cap, onClick, badge }: { icon: string; name: string; cap: string; onClick: () => void; badge?: number }) => (
-    <button onClick={onClick} style={{ textAlign: "left", background: C.greenLight, border: `1px solid #2c6b54`, borderRadius: 14, padding: "13px 13px 14px", cursor: "pointer", position: "relative" }}>
+    <button type="button" data-admin-tile={name.replace(/ \(\d+\)$/, "")} onClick={onClick} style={{ textAlign: "left", background: C.greenLight, border: `1px solid #2c6b54`, borderRadius: 14, padding: "13px 13px 14px", cursor: "pointer", position: "relative" }}>
       {badge && badge > 0
         ? <span style={{ position: "absolute", top: 10, right: 10, minWidth: 20, height: 20, padding: "0 6px", borderRadius: 999, background: C.gold, color: "#0e3a2c", fontSize: 11.5, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center" }}>{badge}</span>
         : <span style={{ position: "absolute", top: 12, right: 12, color: C.sage, fontSize: 14 }}>›</span>}
-      <div style={{ fontSize: 20, lineHeight: 1 }}>{icon}</div>
+      {/* 212.175 (owner): the coloured emoji sits on a pale round pad so it pops on the green */}
+      <span aria-hidden style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 36, height: 36, borderRadius: 999, background: "rgba(255,255,255,0.14)", fontSize: 20, lineHeight: 1 }}>{icon}</span>
       <div style={{ color: C.cream, fontWeight: 800, fontSize: 13.5, marginTop: 8 }}>{name}</div>
       <div style={{ color: C.sage, fontSize: 11, marginTop: 3, lineHeight: 1.35 }}>{cap}</div>
     </button>
   );
   const grid = (children: React.ReactNode) => (
     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 10 }}>{children}</div>
+  );
+  // 212.175 (owner, Dec 25: "group like functions together"): the system tiles under four job headings, and one gold
+  // strip at the top of System gathering everything waiting — a chip per kind, each opening its panel; gone when nothing waits.
+  const groupHead = (label: string) => <div data-admin-group={label} style={{ color: C.gold, fontSize: 11, letterSpacing: 1.2, fontWeight: 800, marginTop: 18 }}>{label}</div>;
+  const waiting: { icon: string; n: number; label: string; view: string }[] = [
+    { icon: "🧭", n: Number(todos.stale_ready || 0), label: (n: number) => `${n} stale round${n === 1 ? "" : "s"}`, view: "operations" },
+    { icon: "⚠️", n: Number(todos.friction_open || 0), label: (n: number) => `${n} flag${n === 1 ? "" : "s"}`, view: "friction" },
+    { icon: "🏟️", n: Number(todos.pending_clubs || 0), label: (n: number) => `${n} club${n === 1 ? "" : "s"} to approve`, view: "oversight" },
+    { icon: "📨", n: clubReqCount, label: (n: number) => `${n} club request${n === 1 ? "" : "s"}`, view: "clubrequests" },
+    { icon: "💬", n: Number(todos.new_feedback || 0), label: (n: number) => `${n} feedback`, view: "feedback" },
+  ].filter((w) => w.n > 0).map((w) => ({ ...w, label: w.label(w.n) }));
+  const attention = waiting.length > 0 && (
+    <div data-admin-attention style={{ marginTop: 12, background: C.greenLight, border: `1px solid ${C.gold}`, borderRadius: 12, padding: "12px 14px" }}>
+      <div style={{ color: C.gold, fontSize: 11, letterSpacing: 1.2, fontWeight: 800 }}>NEEDS ATTENTION · {waiting.reduce((a, w) => a + w.n, 0)}</div>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 8 }}>
+        {waiting.map((w) => (
+          <button key={w.view} type="button" data-admin-attention-chip={w.view} onClick={() => setView(w.view)}
+            style={{ display: "inline-flex", alignItems: "center", gap: 6, background: "rgba(255,255,255,0.1)", border: "1px solid rgba(255,255,255,0.18)", borderRadius: 999, padding: "6px 12px", minHeight: 44, color: C.cream, fontSize: 12, fontWeight: 800, cursor: "pointer" }}>
+            <span aria-hidden>{w.icon}</span>{w.label}
+          </button>
+        ))}
+      </div>
+    </div>
   );
   const tierHead = (title: string, badge: string, badgeSuper: boolean, desc: string) => (
     <>
@@ -2901,28 +2949,39 @@ export function AdminHome({ user, profile, activeGroupName, activeGroupRole, onG
           {tierHead("Club admin", (activeGroupName || "This club").toUpperCase(), false, "Scoped to the club you're in. Any admin of this club sees this.")}
           {grid(<>
             <Card icon="👥" name="Members" cap="Handicaps, roles, add / remove players" onClick={() => onGoto("players")} />
-            <Card icon="⚙︎" name="Club settings" cap="Name, default club, invite links" onClick={() => onGoto("groups")} />
+            <Card icon="⚙️" name="Club settings" cap="Name, default club, invite links" onClick={() => onGoto("groups")} />
           </>)}
         </>
       )}
 
       {isMaster && (
         <>
+          {attention}
           {tierHead("System", "SYSTEM ADMIN", true, "Cross-club and system-wide. System admins only.")}
+          {groupHead("PEOPLE & CLUBS")}
+          {grid(<>
+            <Card icon="🌐" name="Users" cap="Global roster, suspend, merge" onClick={() => setView("users")} />
+            <Card icon="🏟️" name="Clubs oversight" cap="Approve clubs, support sessions" onClick={() => setView("oversight")} badge={todos.pending_clubs} />
+            <Card icon="📨" name={`Club requests${clubReqCount ? ` (${clubReqCount})` : ""}`} cap={clubReqCount ? "New clubs waiting for your approval" : "New clubs waiting for approval — none right now"} onClick={() => setView("clubrequests")} />
+            <Card icon="🪪" name="Player admin" cap="Handicaps, scores, memberships, courses" onClick={() => setView("players")} />
+          </>)}
+          {groupHead("GAMES & COURSES")}
+          {grid(<>
+            <Card icon="🏆" name="Games oversight" cap="Find, inspect and repair any Game" onClick={() => setView("games")} />
+            <Card icon="🗺️" name="Course data" cap="API verification, pending updates, corrections awaiting approval" onClick={() => setView("coursedata")} />
+            <Card icon="🚩" name="Sandbaggers" cap="Entered index vs scoring (18+ rounds)" onClick={() => setView("sandbaggers")} />
+          </>)}
+          {groupHead("REPORTS & INSIGHT")}
           {grid(<>
             <Card icon="📊" name="Analytics" cap="Usage, engagement & golf cadence" onClick={() => setView("analytics")} />
-            <Card icon="🧭" name="Operations" cap="System health, nudge funnel, auto-finish, stale rounds & games" onClick={() => setView("operations")} badge={todos.stale_ready} />
-            <Card icon="⛳" name="Games oversight" cap="Find, inspect and repair any Game" onClick={() => setView("games")} />
-            <Card icon="⚠︎" name="Friction review" cap="Data-integrity flags to review & clear" onClick={() => setView("friction")} badge={todos.friction_open} />
-            <Card icon="📜" name="Activity log" cap="Audit trail across all clubs" onClick={() => setView("activity")} />
-            <Card icon="🏟" name="Clubs oversight" cap="Approve clubs, support sessions" onClick={() => setView("oversight")} badge={todos.pending_clubs} />
-            <Card icon="🧑‍🤝‍🧑" name="Users" cap="Global roster, suspend, merge" onClick={() => setView("users")} />
-            <Card icon="🏳️" name={`Club requests${clubReqCount ? ` (${clubReqCount})` : ""}`} cap={clubReqCount ? "New clubs waiting for your approval" : "New clubs waiting for approval — none right now"} onClick={() => setView("clubrequests")} />
-            <Card icon="🗂" name="Player admin" cap="Handicaps, scores, memberships, courses" onClick={() => setView("players")} />
-            <Card icon="💬" name="Feedback" cap="User-submitted feedback" onClick={() => setView("feedback")} badge={todos.new_feedback} />
-            <Card icon="⛳" name="Course data" cap="API verification, pending updates, corrections awaiting approval" onClick={() => setView("coursedata")} />
-            <Card icon="🚩" name="Sandbaggers" cap="Entered index vs scoring (18+ rounds)" onClick={() => setView("sandbaggers")} />
             <Card icon="📋" name="Club reports" cap="Preview a club's report for any period" onClick={() => setView("clubreports")} />
+            <Card icon="💬" name="Feedback" cap="User-submitted feedback" onClick={() => setView("feedback")} badge={todos.new_feedback} />
+          </>)}
+          {groupHead("OPERATIONS")}
+          {grid(<>
+            <Card icon="🧭" name="Operations" cap="System health, nudge funnel, auto-finish, stale rounds & games" onClick={() => setView("operations")} badge={todos.stale_ready} />
+            <Card icon="⚠️" name="Friction review" cap="Data-integrity flags to review & clear" onClick={() => setView("friction")} badge={todos.friction_open} />
+            <Card icon="📜" name="Activity log" cap="Audit trail across all clubs" onClick={() => setView("activity")} />
             <Card icon="🩺" name="Diagnostics" cap="Phone storage, score-save trace, round-save log" onClick={() => setView("diagnostics")} />
             <Card icon="🔧" name="System tools" cap="Test account, yardage backfill" onClick={() => setView("systools")} />
           </>)}
