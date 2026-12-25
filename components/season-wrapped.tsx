@@ -15,6 +15,8 @@ import { buildSeasonSummary, type SeasonSummary } from "@/lib/season-summary";
 import { fetchTestClubIds, withoutTestClubs } from "@/lib/test-clubs";
 import { seasonMatches, wrappedYearOn, lookbackYears, type SeasonGame } from "@/lib/season-matches";
 import { SeasonStory } from "@/components/season-story";
+import { SeasonDrillPanel } from "@/components/season-drill";
+import type { SeasonDrill } from "@/lib/season-summary";
 import { SeasonShareCard } from "@/components/season-share-card";
 import { useCardExport } from "@/components/share-card";
 import { isStagingClient } from "@/lib/auto-score";
@@ -49,12 +51,12 @@ async function loadSeason(year: number, rounds: Round[], userId: string, name: s
     clubs = ((data || []) as any[]).map((c) => {
       const list = (c.rounds_by_member || []) as { user_id: string; rounds: number }[];
       const mine = list.find((m) => m.user_id === userId)?.rounds ?? 0;
-      return { name: c.name, totalRounds: c.total_rounds, members: c.members, myRounds: mine, myRank: mine > 0 ? 1 + list.filter((m) => m.rounds > mine).length : null };
+      return { id: c.id as string | undefined, name: c.name, totalRounds: c.total_rounds, members: c.members, myRounds: mine, myRank: mine > 0 ? 1 + list.filter((m) => m.rounds > mine).length : null };
     });
   } catch { /* the club card is optional */ }
-  const playedWithMost = playedWith[0] ? { name: playedWith[0].name, rounds: playedWith[0].games } : null;
+  const playedWithMost = playedWith[0] ? { name: playedWith[0].name, rounds: playedWith[0].games, gameIds: playedWith[0].gameIds } : null;
   // 212.7: scramble / alternate-shot rounds count as played (lib/team-rounds)
-  let teamRounds: { date: string; course: string; holes: number }[] = [];
+  let teamRounds: { date: string; course: string; holes: number; gameId?: string }[] = [];
   try { teamRounds = await loadTeamRounds(supabase, userId, { excludeTestClubs: true }); } catch { /* optional — the season still builds */ }
   // 212.151 (owner): the GHIN index the golfer entered in their profile, shown beside BNN's calculated one
   let ghinIndex: number | null = null;
@@ -65,8 +67,9 @@ async function loadSeason(year: number, rounds: Round[], userId: string, name: s
   return buildSeasonSummary({ year, name: names[userId] ?? name, rounds, matches, clubs, playedWithMost, teamRounds, ghinIndex });
 }
 
-export function SeasonWrappedModal({ year, rounds, userId, name, onClose }: { year: number; rounds: Round[]; userId: string; name: string; onClose: () => void }) {
+export function SeasonWrappedModal({ year, rounds, userId, name, onClose, onOpenRound, onOpenGame }: { year: number; rounds: Round[]; userId: string; name: string; onClose: () => void; onOpenRound?: (r: Round) => void; onOpenGame?: (gameId: string) => void }) {
   const [summary, setSummary] = useState<SeasonSummary | null>(null);
+  const [drill, setDrill] = useState<SeasonDrill | null>(null);   // 212.171: the rounds behind a tapped figure
   const [err, setErr] = useState<string | null>(null);
   const [mode, setMode] = useState<"story" | "all">("story");
   const shareRef = useRef<HTMLDivElement>(null);
@@ -87,8 +90,9 @@ export function SeasonWrappedModal({ year, rounds, userId, name, onClose }: { ye
       <div data-season-wrapped style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
         {!summary && !err && <div style={{ color: C.sage, textAlign: "center", marginTop: "30vh" }}>Putting your season together…</div>}
         {err && <div style={{ color: C.gold, textAlign: "center", marginTop: "30vh", padding: 16 }}>{err}</div>}
-        {summary && mode === "story" && <div style={{ flex: 1, minHeight: 0 }}><SeasonStory summary={summary} /></div>}
-        {summary && mode === "all" && <div style={{ padding: 16, paddingTop: 44 }}><SeasonStory summary={summary} autoplay={false} /></div>}
+        {summary && mode === "story" && <div style={{ flex: 1, minHeight: 0 }}><SeasonStory summary={summary} onDrill={setDrill} hold={!!drill} /></div>}
+        {summary && mode === "all" && <div style={{ padding: 16, paddingTop: 44 }}><SeasonStory summary={summary} autoplay={false} onDrill={setDrill} /></div>}
+        {drill && <SeasonDrillPanel drill={drill} rounds={rounds} onBack={() => setDrill(null)} onOpenRound={onOpenRound ? (r) => { setDrill(null); onClose(); onOpenRound(r); } : undefined} onOpenGame={onOpenGame ? (id) => { setDrill(null); onClose(); onOpenGame(id); } : undefined} />}
         {msg && <div style={{ textAlign: "center", color: C.sage, fontSize: 12, padding: 4 }}>{msg}</div>}
         {summary && actions}
       </div>
@@ -99,8 +103,10 @@ export function SeasonWrappedModal({ year, rounds, userId, name, onClose }: { ye
 }
 
 /** Dashboard card (Dec 31 – Jan 31; always on staging) and Rounds rows (every finished season). */
-export function SeasonWrappedEntry({ rounds, userId, name, variant, openYear, onOpened, seenYears = [] }: {
+export function SeasonWrappedEntry({ rounds, userId, name, variant, openYear, onOpened, seenYears = [], onOpenRound, onOpenGame }: {
   rounds: Round[]; userId: string; name: string; variant: "dashboard" | "rounds"; openYear?: number | null; onOpened?: () => void;
+  /** 212.171: a tapped figure opens the round (RoundDetail) or the game */
+  onOpenRound?: (r: Round) => void; onOpenGame?: (gameId: string) => void;
   /** Years whose summary this ACCOUNT has opened (profiles.season_wrapped_seen): the banner hides. */
   seenYears?: number[];
 }) {
@@ -124,7 +130,7 @@ export function SeasonWrappedEntry({ rounds, userId, name, variant, openYear, on
   const live = wrappedYearOn(now);
   const years = lookbackYears(rounds.map((r) => r.played_at), now);
   const previewYear = staging && live == null ? now.getFullYear() : null;
-  const modal = open != null ? <SeasonWrappedModal year={open} rounds={rounds} userId={userId} name={name} onClose={() => setOpen(null)} /> : null;
+  const modal = open != null ? <SeasonWrappedModal year={open} rounds={rounds} userId={userId} name={name} onClose={() => setOpen(null)} onOpenRound={onOpenRound} onOpenGame={onOpenGame} /> : null;
   if (variant === "dashboard") {
     const y = live ?? previewYear;
     if (y == null || !rounds.some((r) => (r.played_at || "").startsWith(String(y)))) return modal;

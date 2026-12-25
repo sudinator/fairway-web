@@ -31,4 +31,32 @@ eq(s.cards.some((c) => (c as any).kind === "money"), false, "no money card");
   eq((early.cards.find((c) => c.kind === "index") as any).ghin, null, "no GHIN entered: none shown");
   eq((s.cards.find((c) => c.kind === "headline") as any).scoredInBnn, 20, "all hole by hole: scored in BNN = rounds");
 }
+// 212.171 (owner, Dec 25): every figure keeps the rounds behind it
+{
+  const hd = s.cards.find((c) => c.kind === "headline") as any;
+  eq(hd.drills.rounds.roundIds.length, 20, "headline rounds drill: every season round");
+  eq(hd.drills.courses.courses[0].course, "Test CC", "courses drill groups by course");
+  eq(hd.drills.courses.courses[0].roundIds.length, 20, "…with the rounds at it");
+  const ix = s.cards.find((c) => c.kind === "index") as any;
+  eq(ix.diffs.every((d: any) => typeof d.roundId === "string"), true, "every differential carries its round");
+  eq(ix.drills.diffs.roundIds.length, 20, "diffs drill: every round with a differential");
+  const best = s.cards.find((c) => c.kind === "best") as any;
+  eq(typeof best.roundId, "string", "best day carries its round");
+  const bd = s.cards.find((c) => c.kind === "badges") as any;
+  eq(bd.earned.every((b: any) => typeof b.roundId === "string"), true, "every badge names the round that earned it");
+  // clubs with ids get a rounds drill from the rounds' group_id; matches with gameIds get a games drill
+  const clubRounds = rounds.map((r, i) => ({ ...r, group_id: i % 2 ? "g1" : "g2" } as Round));
+  const s3 = buildSeasonSummary({ year: 2026, name: "T", rounds: clubRounds, clubs: [{ id: "g1", name: "A", totalRounds: 50, members: 9, myRounds: 10, myRank: 1 }, { name: "B (no id)", totalRounds: 5, members: 3, myRounds: 1, myRank: null }],
+    matches: [{ opponent: "X", result: "won", played_at: "2026-05-01", gameId: "game1" }, { opponent: "X", result: "lost", played_at: "2026-06-01", gameId: "game2" }, { opponent: "Y", result: "halved", played_at: "2026-07-01" }],
+    playedWithMost: { name: "X", rounds: 2, gameIds: ["game1", "game2"] } });
+  const cl = s3.cards.find((c) => c.kind === "club") as any;
+  eq(cl.clubs[0].drill.roundIds.length, 10, "club rounds drill: the rounds with that group_id");
+  eq(cl.clubs[1].drill, undefined, "a club without an id has no drill");
+  eq(cl.playedWithMost.drill.games.length, 2, "played-with-most drill: the games together");
+  const h2h = s3.cards.find((c) => c.kind === "headToHead") as any;
+  eq(h2h.drills.won.games.length, 1, "won drill: the game"); eq(h2h.drills.halved.games.length, 0, "a match without a gameId is not in the drill");
+  eq(h2h.drills.rival.games.length, 2, "rival drill: both matches");
+  const short = buildSeasonSummary({ year: 2026, name: "T", rounds: rounds.slice(0, 3) }).cards[0] as any;
+  eq(short.kind === "short" && short.drill.roundIds.length, 3, "a short season's rounds are still behind the number");
+}
 console.log("season-summary tests passed");

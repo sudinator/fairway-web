@@ -1,3 +1,21 @@
+## 212.171.261225 — Season Wrapped: every number opens the rounds behind it; one story player for both stories
+
+**Owner (Dec 25):** "it shows I played 13 rounds in the club The 19th hole — but I cannot tell which rounds these were. I want to redo this such that every data point can be clickable and shows the underlying data" and "make the scrolling the same as the club summary". Deploy THIS build (stacks on 212.168–170); **no migration** (0256 from 212.168 still applies if not yet run).
+
+**What changed**
+- `components/story-player.tsx` — ONE player for Season Wrapped and the club's story: 20 s a card with a countdown, ‹ › arrows, PAUSE / PLAY, tap right/left, hold to pause, last card stops, tall cards scroll. `Tap` is the tappable figure (dotted gold underline + ›); the player ignores taps on it.
+- `lib/season-summary.ts` — every card keeps the rounds behind its figures as `SeasonDrill`s (rounds by id · holes · games · courses): headline rounds / holes / courses / scored-in-BNN / team rounds; index low, the rounds that moved the index, every round behind the chart; best day → its round; birdies (all, eagles, favourite hole, each recent one); the grind (first five, last five with putts, fairway rounds, first half → second half); head to head (won, lost, halved, rival — by game); badges (the round that earned each); clubs ("you played N of the club's rounds" → those rounds, by the rounds' group_id); played-with-most (games together); the short season. `lib/season-matches.ts` adds `gameId` to each match and `gameIds` per partner.
+- `components/season-drill.tsx` — "BEHIND THE NUMBER" panel over the story: a row per round (course · tee · date · gross · to par · differential), per hole or per game; a row opens the round (RoundDetail on the Rounds tab) or the game. Rounds no longer in the list are counted but not shown.
+- `components/season-wrapped.tsx` / `home.tsx` — the modal takes `onOpenRound` / `onOpenGame`; opening one closes the story.
+- The club's story (212.170) now uses the shared player; nothing else there changed.
+- Season Wrapped is computed on open from the rounds the app already has (205.0), so a 2026 story opened on Jan 3 drills just the same — nothing is stored.
+
+**Cold review:** no P1. Fixed: the story's clock stops while a drill panel is open; the club drill says how many team rounds the figure also counts (and lib/team-rounds now carries the game's club); the index low is found by round id (two rounds on one day); scored-in-BNN note; played-with-most labels for scramble games; the panel sits under the sheet's ×; a tap that starts on a figure never flips the card.
+
+**Tests:** lib/season-summary.test.ts (+16 drill assertions), lib/season-render.test.tsx (23: taps, the drill panel, the shared player; .testout-screens/season-drill.html), club story tests unchanged (48).
+
+**Staging:** Rounds → "2026 season summary" (or the Dashboard card) → tap "26 rounds", a badge, "You played N of the club's rounds", won/lost, best day → the panel lists them → tap a row → the round opens. ‹ › and PAUSE as in the club story.
+
 ## 212.170.261225 — club story polish (owner, Dec 25, after seeing 212.169 on the phone) + "so far" link under Clubs
 
 Deploy THIS build instead of 212.168/212.169; **migration 0256 unchanged**, nothing new to run.

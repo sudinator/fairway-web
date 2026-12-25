@@ -19,7 +19,8 @@ async function main() {
  const saved = Array.from({ length: 10 }, (_, n) => make(n));
  const copies = saved.map((g) => ({ ...g, players: reportPlayerNames(g.players, profileNames) }));
  const sm = seasonMatches(copies, "me");
- assert.deepEqual(sm.playedWith, [{ name: "James Watt", games: 10 }]);
+ assert.deepEqual(sm.playedWith.map((p) => ({ name: p.name, games: p.games })), [{ name: "James Watt", games: 10 }]);
+ assert.equal(sm.playedWith[0].gameIds.length, 10, "212.171: the games together travel with the partner");
  assert.equal(saved[0].players[1].display_name, "JJ Watt");
  const summary = buildSeasonSummary({ year: 2026, name: "Me", rounds: Array.from({length:5},(_,i) => ({ id: `r${i}`, status:"final", course:"Oak", played_at:`2026-07-${10+i}`, rating:72, slope:113, course_par:72, course_handicap:0, holes:Array.from({length:18},(_,n)=>({hole_number:n+1,par:4,stroke_index:n+1,strokes:5,putts:2})) })) as never, matches: sm.matches });
  const h = summary.cards.find((c) => c.kind === "headToHead");

@@ -723,6 +723,9 @@ export function Home({ session }: { session: any }) {
     await loadGroups();
   };
 
+  // 212.171: Season Wrapped's drill-down opens a round (the Rounds tab's detail) or a game
+  const openSeasonRound = (r: Round) => { setStage(null); setMoreOpen(false); setReturnTab(null); setViewing(r); setTab("rounds"); };
+  const openSeasonGame = (id: string) => { setStage(null); setViewing(null); setMoreOpen(false); setReturnTab(null); setGameSeed(null); setOpenGameReturnTab(null); setOpenGameId(id); setTab("games"); };
   const inFlow = stage || viewing;
   const [moreOpen, setMoreOpen] = useState(false);
   const activeGroup = groups.find((g) => g.id === activeGroupId) || groups[0] || null;
@@ -1030,14 +1033,14 @@ export function Home({ session }: { session: any }) {
           <div style={{ color: C.sage, textAlign: "center", padding: 40 }}>Loading your rounds…</div>
         ) : tab === "dashboard" ? (
           <>
-          <SeasonWrappedEntry rounds={rounds} userId={user.id} name={displayName} variant="dashboard" openYear={wrappedYear} onOpened={clearWrappedYear} seenYears={(profile?.season_wrapped_seen as number[] | undefined) || []} />
+          <SeasonWrappedEntry rounds={rounds} userId={user.id} name={displayName} variant="dashboard" openYear={wrappedYear} onOpened={clearWrappedYear} seenYears={(profile?.season_wrapped_seen as number[] | undefined) || []} onOpenRound={openSeasonRound} onOpenGame={openSeasonGame} />
           <Dashboard rounds={rounds} name={displayName} onOpen={setViewing} currentIndex={index} saveIndex={saveIndex}
             userEmail={user?.email || null} userId={user.id} savedCoach={profile?.dashboard_ai || null} onCoachSaved={loadProfile}
             onViewAchievements={() => { setTab("profile"); setTimeout(() => document.getElementById("achievements-wall")?.scrollIntoView({ behavior: "smooth", block: "start" }), 140); }} />
           </>
         ) : (
           <>
-          <SeasonWrappedEntry rounds={rounds} userId={user.id} name={displayName} variant="rounds" />
+          <SeasonWrappedEntry rounds={rounds} userId={user.id} name={displayName} variant="rounds" onOpenRound={openSeasonRound} onOpenGame={openSeasonGame} />
           <RoundsList rounds={rounds} onOpen={setViewing} />
           <TeamRoundsList items={teamRounds} onOpenGame={(gid) => { setGameSeed(null); setOpenGameId(gid); setTab("games"); }} />
           </>

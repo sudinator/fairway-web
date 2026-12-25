@@ -7,6 +7,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { C } from "@/lib/golf";
 import { btn, BottomSheet } from "@/components/ui";
+import { StoryPlayer } from "@/components/story-player";
 import { createClient } from "@/lib/supabase";
 import { failureMessage } from "@/lib/errors";
 import { useCardExport } from "@/components/share-card";
@@ -198,55 +199,8 @@ export function ClubStoryCardView({ card }: { card: ClubStoryCard }) {
 }
 
 export function ClubStoryView({ story, autoplay = true, intervalMs = 20000 }: { story: Story; autoplay?: boolean; intervalMs?: number }) {
-  // 212.170 (owner): 20 s a card, a countdown on the current segment, ‹ › arrows, a pause/play button; hold still pauses.
-  const [i, setI] = useState(0);
-  const [held, setHeld] = useState(false);       // finger down
-  const [stopped, setStopped] = useState(false); // the pause button
-  const [progress, setProgress] = useState(0);   // 0–1 of the current card's time
-  const n = story.cards.length;
-  const paused = held || stopped;
-  const startRef = useRef<number>(Date.now());
-  const doneRef = useRef<number>(0);             // ms already spent on this card when paused
-  useEffect(() => { startRef.current = Date.now(); doneRef.current = 0; setProgress(0); }, [i]);
-  useEffect(() => {
-    if (!autoplay) return;
-    if (paused) { doneRef.current += Date.now() - startRef.current; return; }
-    startRef.current = Date.now();
-    const t = setInterval(() => {
-      const spent = doneRef.current + (Date.now() - startRef.current);
-      if (spent >= intervalMs) { if (i + 1 >= n) { setProgress(1); setStopped(true); } else setI((x) => x + 1); }
-      else setProgress(spent / intervalMs);
-    }, 100);
-    return () => clearInterval(t);
-  }, [autoplay, paused, n, intervalMs, i]);
-  const go = (d: number) => { setStopped(false); setI((v) => Math.max(0, Math.min(n - 1, v + d))); };
-  const shell = (k: number, child: React.ReactNode) => (
-    // 212.169: the rounds cards can be taller than a short phone — the card scrolls (margin auto centres a short one, never clips a tall one)
-    <div key={k} data-club-card={story.cards[k].kind} style={{ background: C.green, color: C.cream, borderRadius: autoplay ? 0 : 14, padding: autoplay ? "40px 16px 56px" : 16, minHeight: autoplay ? "100%" : 220, height: autoplay ? "100%" : undefined, overflowY: autoplay ? "auto" : undefined, boxSizing: "border-box", display: "flex", flexDirection: "column" }}>
-      <div style={{ margin: "auto 0" }}>{child}</div>
-    </div>
-  );
-  if (!autoplay) return <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>{story.cards.map((c, k) => shell(k, <ClubStoryCardView card={c} />))}</div>;
-  const ctl: React.CSSProperties = { background: "rgba(255,255,255,0.1)", color: C.cream, border: "1px solid rgba(255,255,255,0.18)", borderRadius: 999, width: 44, height: 44, fontSize: 20, fontWeight: 800, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" };
-  return (
-    <div data-club-story style={{ position: "relative", height: "100%", minHeight: 420, background: C.green, overflow: "hidden", userSelect: "none", touchAction: "manipulation" }}
-      onPointerDown={() => setHeld(true)}
-      onPointerCancel={() => setHeld(false)}
-      onPointerUp={(e) => { setHeld(false); const box = (e.currentTarget as HTMLElement).getBoundingClientRect(); const x = (e.clientX - box.left) / Math.max(1, box.width); go(x < 0.35 ? -1 : 1); }}>
-      <div data-club-progress style={{ position: "absolute", top: 10, left: 12, right: 52, display: "flex", gap: 4 }}>
-        {story.cards.map((_, k) => (<div key={k} style={{ flex: 1, height: 3, borderRadius: 999, background: C.greenMid, overflow: "hidden" }}>
-          <div style={{ width: k < i ? "100%" : k === i ? `${Math.round(progress * 100)}%` : "0%", height: "100%", background: C.gold }} />
-        </div>))}
-      </div>
-      {shell(i, <ClubStoryCardView card={story.cards[i]} />)}
-      <div data-club-controls style={{ position: "absolute", left: 12, right: 12, bottom: 10, display: "flex", alignItems: "center", justifyContent: "space-between" }}
-        onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()}>
-        <button type="button" aria-label="Previous" onClick={() => go(-1)} disabled={i === 0} style={{ ...ctl, opacity: i === 0 ? 0.35 : 1 }}>‹</button>
-        <button type="button" aria-label={stopped ? "Play" : "Pause"} aria-pressed={stopped} onClick={() => setStopped((v) => !v)} style={{ ...ctl, width: "auto", padding: "6px 12px", fontSize: 13, letterSpacing: 1.2 }}>{stopped ? "▶ PLAY" : "❚❚ PAUSE"}</button>
-        <button type="button" aria-label="Next" onClick={() => go(1)} disabled={i === n - 1} style={{ ...ctl, opacity: i === n - 1 ? 0.35 : 1 }}>›</button>
-      </div>
-    </div>
-  );
+  // 212.171: the mechanics live in components/story-player (shared with Season Wrapped)
+  return <StoryPlayer cards={story.cards.map((c) => <ClubStoryCardView key={c.kind} card={c} />)} autoplay={autoplay} intervalMs={intervalMs} kindOf={(k) => story.cards[k].kind} dataAttr="data-club-card" />;
 }
 
 /** The one shareable card: the club's headline numbers. Never a member's score, never rank, never money. */

@@ -105,8 +105,8 @@ ok(s2.text.includes("THE REGULARS") && s2.text.includes("LONGEST STREAKS"), "reg
 ok(/BEST NET[\s\S]{0,40}\(\d+\)/.test(s2.text), "best net shows the gross in brackets");
 ok(s2.text.includes(" · ") && /BEST[\s\S]{0,80}(Pinch Brook|Bowling Green|Francis Byrne)/.test(s2.text), "best rounds name the course");
 const player = renderScreen(<ClubStoryView story={story2} />);
-ok(player.el.querySelector("[data-club-controls]") != null && player.el.querySelector("[aria-label=Pause]") != null && player.el.querySelector("[aria-label=Previous]") != null && player.el.querySelector("[aria-label=Next]") != null, "player: pause, previous and next controls");
-ok(player.el.querySelector("[data-club-progress]") != null, "player: a progress bar per card");
+ok(player.el.querySelector("[data-story-controls]") != null && player.el.querySelector("[aria-label=Pause]") != null && player.el.querySelector("[aria-label=Previous]") != null && player.el.querySelector("[aria-label=Next]") != null, "player: pause, previous and next controls");
+ok(player.el.querySelector("[data-story-progress]") != null, "player: a progress bar per card");
 ok(s2.text.includes("EVERY STROKE WE TOOK") && s2.text.includes(rr.strokes.toLocaleString()) && s2.text.includes("PUTTS") && s2.text.includes("FAIRWAYS"), "strokes card with the recorded stats");
 ok(s2.text.includes("HOW WE SCORED — GROSS") && s2.el.querySelectorAll("[data-club-bands]").length === 2 && s2.text.includes("MEDIAN") && s2.text.includes("HOW WE SCORED — NET") && s2.text.includes("NET BIRDIES"), "gross and net cards with bands");
 ok(s2.el.querySelector("[data-club-holes]") != null && s2.text.includes("PAR OR BETTER") && s2.text.includes("FRIENDLIEST HOLES") && s2.text.includes("of the time"), "hole-by-hole card");
