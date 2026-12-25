@@ -335,7 +335,7 @@ export function ClubStoryEntry({ groupId, openYear, onOpened, today, staging }: 
   const modal = open != null ? <ClubStoryModal groupId={groupId} year={open} livePreview={!published.has(open)} onClose={() => setOpen(null)} /> : null;
   const row = (y: number) => (
     <button key={y} type="button" data-club-story-entry={y} data-club-story-live={published.has(y) ? undefined : "1"} onClick={() => setOpen(y)} style={{ ...btn(true), width: "100%", marginTop: 12, padding: "13px 16px", fontSize: 15, textAlign: "left", display: "flex", alignItems: "center", gap: 10 }}>
-      <span style={{ fontSize: 22 }}>🏆</span><span style={{ flex: 1 }}>The club&apos;s {y} story{published.has(y) ? "" : " — so far"}</span><span>▶</span>
+      <span style={{ fontSize: 22 }}>📖</span><span style={{ flex: 1 }}>The club&apos;s {y} story{published.has(y) ? "" : " — so far"}</span><span>▶</span>
     </button>
   );
   return (

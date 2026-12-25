@@ -1,3 +1,24 @@
+## 212.175.261225 — Admin tab regrouped (option B) + one coloured emoji set
+
+Stacks on 212.174; **no migration**, no data change. Mockups approved Dec 25 (canvas "Admin tab regrouping and emoji set — options").
+
+**Admin tab (owner: "group like functions together")**
+- The fifteen system tiles sit under four job headings: **PEOPLE & CLUBS** (Users, Clubs oversight, Club requests, Player admin) · **GAMES & COURSES** (Games oversight, Course data, Sandbaggers) · **REPORTS & INSIGHT** (Analytics, Club reports, Feedback) · **OPERATIONS** (Operations, Friction review, Activity log, Diagnostics, System tools). Club admin (Members, Club settings) unchanged.
+- **NEEDS ATTENTION** strip at the top of System: a chip per kind of thing waiting (stale rounds, flags, clubs to approve, club requests, feedback), each opening its panel; the strip is gone when nothing waits. Tiles keep their badges.
+- Every tile's emoji sits on a pale round pad so the colour pops on the green.
+
+**One coloured emoji set — one glyph per meaning, the same glyph wherever it appears**
+- Admin: 🌐 Users (👥 stays the club's Members), 📨 Club requests (was 🏳️), 🪪 Player admin (was 🗂), 🏆 Games oversight and 🗺️ Course data (were both ⛳ — ⛳ is left to Rounds), 🏟️ ⚠️ ⚙️ in their coloured forms.
+- The trophy means games and winning only: personal best → ⭐ (recap card, round email); the club's story → 📖 (Clubs page row).
+- Clubs page matched set: 📖 story · 📈 Season standings · 📋 Club report · ⚔️ Head-to-head & partners.
+- Badges: Broke 85 🎿 → 🥇, Birdie on a par 3 🎽 → 🪶 (the only change members see on their own screens).
+- Notifications (the bell and the Notifications screen): one mark per kind in front of the message, keyed off the row's `type` (the push sender's vocabulary) with the link and whole-word cues as fallback — 🏆 game, 💵 money, ⏰ tee time, 📖 story / report, ⚠️ warning, 📨 sign-ups and club requests, 🗺️ course data; none when the kind isn't clear (`notifMark`, components/manage.tsx).
+- 🪶 and 🪪 are Emoji 13 (iOS 14.2+ / Android 11+); older phones show a box for those two.
+
+**Cold review:** no P1. Fixed: notifMark keyed on `type` (a member called Owen no longer turns a game into 💵; tee reminders use the real `tt=` link), the Club requests tile keeps a fixed key, bell rows get the mark too, `type="button"` on tiles.
+
+**Tests:** ci/test-admin-home.cjs (actual AdminHome, modelled RPC: four groups in order, 17 tiles with no duplicate emoji, the strip shown/hidden, chips open their panel, singular/plural chips; notifMark by type, link and wording) — in ci:app after test-stale-ops.
+
 ## 212.174.261225 — the club's story under Clubs: published year-end stories only, two on show
 
 Stacks on 212.173; **no migration**.
