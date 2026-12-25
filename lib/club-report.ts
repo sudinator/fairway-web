@@ -8,6 +8,7 @@
 import type { Game, Player } from "@/lib/game-types";
 import type { AltShotScoreRow } from "@/lib/alt-shot-side-scores";
 import type { ClubRoundsExtras } from "@/lib/club-year-rounds";
+import { gameTypeLabel } from "@/lib/game-create";
 import { allocateStrokes } from "@/lib/golf";
 import { clubIndividualHandicap } from "./club-net-scoring";
 import { pkey } from "@/lib/game-shape";
@@ -59,7 +60,8 @@ export type ClubYearExtras = {
   // 212.170 (owner, Dec 25): the story lists runners-up — top five by club rounds and by streak, top three improvers and rivalries
   topRounds?: { name: string; count: number }[];
   topStreaks?: { name: string; weeks: number }[];
-  topImproved?: { name: string; from: number; to: number; readings: number }[];
+  topImproved?: { name: string; from: number; to: number; readings: number; pct: number }[];   // pct: 212.172, % of the starting index
+  formats?: { format: string; games: number }[];                                              // 212.172: "6 Stableford, 4 Trifecta…"
   topRivalries?: { a: string; b: string; aWins: number; bWins: number; halved: number; matches: number }[];
 };
 
@@ -85,7 +87,7 @@ const indexOf = (p: Player): number | null => handicapReading((p as { handicap_i
 const weekOf = (d: string) => Math.floor((Date.parse(d + "T12:00:00Z") / 86400000 + 3) / 7);   // Monday-based week number
 
 /** Minimum samples before an award appears (owner-approved, Oct 20 2026). */
-export const MIN = { rivalryMatches: 3, improvedReadings: 3, toughestGames: 3, holeRounds: 8, streakWeeks: 3 };
+export const MIN = { rivalryMatches: 3, improvedReadings: 4, toughestGames: 3, holeRounds: 8, streakWeeks: 3 };
 
 export function buildClubReport(club: string, period: ReportPeriod, input: ReportGame[], yearRounds?: ClubRoundsExtras): ClubReport {
   const games = input.filter(({ game }) => { const d = String((game as { played_at?: string }).played_at || "").slice(0, 10); return d >= period.from && d <= period.to; });
@@ -94,7 +96,7 @@ export function buildClubReport(club: string, period: ReportPeriod, input: Repor
   let bestGross: ClubReport["bestGross"] = null, bestNet: ClubReport["bestNet"] = null;
   let standoutCount = 0; let bestStandout: ClubReport["standouts"]["best"] = null;
   const netBirdies = new Map<string, Who & { count: number; rounds?: number }>(), roundsBy = new Map<string, Who & { count: number }>();
-  const indexBy = new Map<string, Who & { first: { d: string; v: number }; last: { d: string; v: number }; readings: number }>();
+  const indexBy = new Map<string, Who & { first: { d: string; v: number }; last: { d: string; v: number }; readings: number; all: { d: string; v: number }[] }>();
   const weeksBy = new Map<string, Who & { weeks: Set<number> }>();
   const courseGaps = new Map<string, number[]>();
   const holeStats = new Map<string, { course: string; hole: number; par: number; over: number; n: number; birdies: number }>();
@@ -169,8 +171,8 @@ export function buildClubReport(club: string, period: ReportPeriod, input: Repor
       const r = roundsBy.get(uid) || { ...who, count: 0 }; r.count++; roundsBy.set(uid, r);
       const hi = indexOf(p);
       if (hi != null) {
-        const x = indexBy.get(uid) || { ...who, first: { d: date, v: hi }, last: { d: date, v: hi }, readings: 0 };
-        x.readings++;
+        const x = indexBy.get(uid) || { ...who, first: { d: date, v: hi }, last: { d: date, v: hi }, readings: 0, all: [] };
+        x.readings++; x.all.push({ d: date, v: hi });
         if (date < x.first.d) x.first = { d: date, v: hi }; if (date >= x.last.d) x.last = { d: date, v: hi };
         indexBy.set(uid, x);
       }
@@ -200,9 +202,15 @@ export function buildClubReport(club: string, period: ReportPeriod, input: Repor
   }
 
   const top = <T extends { count: number; name: string }>(m: Map<string, T>) => [...m.values()].filter((x) => x.count > 0).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))[0] ?? null;
-  const improvers = [...indexBy.values()].filter((x) => x.first.d < x.last.d && x.last.v < x.first.v - 0.05);
-  const improvedAll = improvers.filter((x) => x.readings >= MIN.improvedReadings)
-    .sort((a, b) => (b.first.v - b.last.v) - (a.first.v - a.last.v) || a.name.localeCompare(b.name));
+  // 212.172 (owner, Dec 25): improvement is the PERCENTAGE drop between the average index over a member's first half of
+  // club rounds and their second half — three strokes off an 8 is a bigger feat than off a 24, and two averages are
+  // steadier than two single readings. A 3.0 floor on the first-half average keeps a scratch golfer's half a stroke from
+  // reading as 50%. `first`/`last` on the card are those two averages.
+  const halfAvg = (xs: { d: string; v: number }[]): [number, number] => { const s = xs.slice().sort((a, b) => a.d.localeCompare(b.d)); /* same-day readings keep load order (by game id) */ const m = Math.floor(s.length / 2); const avg = (y: typeof s) => y.reduce((t, z) => t + z.v, 0) / y.length; return [Math.round(avg(s.slice(0, m)) * 10) / 10, Math.round(avg(s.slice(m)) * 10) / 10]; };
+  const improvers = [...indexBy.values()].filter((x) => x.readings >= MIN.improvedReadings).map((x) => { const [a, b] = halfAvg(x.all); return { ...x, first: { d: x.first.d, v: a }, last: { d: x.last.d, v: b } }; })
+    .filter((x) => x.last.v < x.first.v - 0.05 && x.first.v >= 3);
+  const pctOf = (x: { first: { v: number }; last: { v: number } }) => (x.first.v - x.last.v) / x.first.v;
+  const improvedAll = improvers.sort((a, b) => pctOf(b) - pctOf(a) || (b.first.v - b.last.v) - (a.first.v - a.last.v) || a.name.localeCompare(b.name));
   const improved = improvedAll[0];
   const toughest = [...courseGaps.entries()].filter(([, g]) => g.length >= MIN.toughestGames)
     .map(([course, g]) => ({ course, fieldGap: Math.round((g.reduce((a, b) => a + b, 0) / g.length) * 10) / 10, games: g.length }))
@@ -227,7 +235,9 @@ export function buildClubReport(club: string, period: ReportPeriod, input: Repor
     yr.regulars = [...roundsBy.values()].filter((r) => r.count >= 5).length;
     yr.topRounds = [...roundsBy.values()].filter((r) => r.count > 0).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)).slice(0, 5).map((r) => ({ name: r.name, count: r.count }));
     yr.topStreaks = streakAll.slice(0, 5).map((s) => ({ name: s.name, weeks: s.weeks }));
-    yr.topImproved = improvedAll.slice(0, 3).map((x) => ({ name: x.name, from: x.first.v, to: x.last.v, readings: x.readings }));
+    yr.topImproved = improvedAll.slice(0, 3).map((x) => ({ name: x.name, from: x.first.v, to: x.last.v, readings: x.readings, pct: Math.round(pctOf(x) * 100) }));
+    const fmt = new Map<string, number>(); for (const { game } of games) { const l = gameTypeLabel(game.game_type as never); fmt.set(l, (fmt.get(l) || 0) + 1); }
+    yr.formats = [...fmt.entries()].map(([format, games]) => ({ format, games })).sort((a, b) => b.games - a.games || a.format.localeCompare(b.format));
     yr.topRivalries = rivalryAll.slice(0, 3).map((r) => ({ a: r.a, b: r.b, aWins: r.aWins, bWins: r.bWins, halved: r.halved, matches: r.played }));
     const bm = yr.gamesByMonth.reduce((best, n, i) => (n > best.games ? { month: i + 1, games: n } : best), { month: 0, games: 0 });
     yr.busiestMonth = bm.games > 0 ? bm : null;
@@ -241,7 +251,7 @@ export function buildClubReport(club: string, period: ReportPeriod, input: Repor
     toughestCourse: toughest, nemesisHole: nemesis,
     mostBirdiedHole: birdied ? { course: birdied.course, hole: birdied.hole, birdies: birdied.birdies, rounds: birdied.n } : null,
     closestRivalry: rivalry ? { a: rivalry.a, b: rivalry.b, aWins: rivalry.aWins, bWins: rivalry.bWins, halved: rivalry.halved, matches: rivalry.played } : null,
-    waiting: { rivalry: !rivalry && pairs.length > 0, improved: !improved && improvers.length > 0, toughest: !toughest && courseGaps.size > 0 },
+    waiting: { rivalry: !rivalry && pairs.length > 0, improved: !improved && [...indexBy.values()].some((x) => x.readings > 0 && x.readings < MIN.improvedReadings), toughest: !toughest && courseGaps.size > 0 },
     longestStreak: streak,
     standings: rankBy(seasonStandings(input.map((x) => x.game), Object.fromEntries(input.map((x) => [x.game.id, x.players]))), "wins")
       .filter((x) => x.place != null).slice(0, 5).map(({ row }) => ({ name: row.name, wins: row.wins, games: row.games, avgPts: row.avgPts, matchRecord: `${row.matchW}–${row.matchL}–${row.matchH}` })),

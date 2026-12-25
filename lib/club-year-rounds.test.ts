@@ -30,6 +30,7 @@ const holes: YearHoleRow[] = [
   ...card("r6", PAR.map((p) => p + 2)),                                // 108
   ...card("r7", even).slice(0, 9),
 ];
+rounds[0].game_id = "game-a"; rounds[2].game_id = "game-b";   // two of the counted rounds were club games
 const x = buildClubRounds(2026, rounds, holes);
 
 eq(x.rounds, 5, "complete rounds, one per member/course/day");
@@ -38,6 +39,7 @@ eq(x.members, 3, "members");
 eq(x.ladder, { atLeast1: 3, atLeast2: 2, atLeast10: 0, atLeast50: 0 }, "ladder: Ann 1, Bob 2, Cy 2");
 eq(x.perMember, 1.7, "rounds per member");
 eq(x.rungs, [{ atLeast: 1, members: 3 }, { atLeast: 2, members: 2 }], "rungs: only rungs this club fills, never a zero row");
+eq(x.solo, { rounds: 3, members: 2 }, "212.172: rounds outside club games (r4 Bob, r5 and r6 Cy) and who logged them");
 eq([x.firstRound, x.lastRound], ["2026-03-14", "2026-12-20"], "first and last");
 eq(x.roundsByMonth, [0, 0, 1, 0, 0, 0, 3, 0, 0, 0, 0, 1], "rounds by month");
 eq(x.busiestMonth, { month: 7, rounds: 3, members: 2 }, "busiest month: July, Bob and Cy");

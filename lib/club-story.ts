@@ -13,13 +13,13 @@ export type ClubStoryCard =
   | { kind: "regular"; mostRounds: ClubReport["mostRounds"]; streak: ClubReport["longestStreak"]; topRounds?: { name: string; count: number }[]; topStreaks?: { name: string; weeks: number }[] }
   | { kind: "scores"; bestGross: ClubReport["bestGross"]; bestNet: ClubReport["bestNet"]; shortenedRounds: number }
   | { kind: "birdies"; grossBirdies: number; inGames?: boolean; mostNetBirdies: ClubReport["mostNetBirdies"]; mostBirdiedHole: ClubReport["mostBirdiedHole"]; nemesisHole: ClubReport["nemesisHole"] }
-  | { kind: "improved"; mostImproved: ClubReport["mostImproved"]; standouts: ClubReport["standouts"]; topImproved?: { name: string; from: number; to: number; readings: number }[] }
+  | { kind: "improved"; mostImproved: ClubReport["mostImproved"]; standouts: ClubReport["standouts"]; topImproved?: { name: string; from: number; to: number; readings: number; pct?: number }[] }
   | { kind: "rivalry"; rivalry: ClubReport["closestRivalry"]; topRivalries?: { a: string; b: string; aWins: number; bWins: number; halved: number; matches: number }[] }
   | { kind: "standings"; rows: NonNullable<ClubReport["standings"]> }
   | { kind: "closing"; year: number; club: string }
   | { kind: "quiet"; club: string; year: number; games: number }
   // 212.169 — the club's year in rounds (every member round, club games and solo rounds alike)
-  | { kind: "golf"; rounds: ClubRoundsExtras; games: number; gameRounds: number }
+  | { kind: "golf"; rounds: ClubRoundsExtras; games: number; gameRounds: number; gameMembers?: number; formats?: { format: string; games: number }[] }
   | { kind: "strokes"; rounds: ClubRoundsExtras }
   | { kind: "gross"; rounds: ClubRoundsExtras }
   | { kind: "net"; rounds: ClubRoundsExtras }
@@ -52,7 +52,7 @@ export function buildClubStory(r: ClubReport): ClubStory {
     // the story in rounds: how much golf we played, then the club games and the people cards as before
     const cards: ClubStoryCard[] = [
       { kind: "cover", club: r.club, year, games: r.games, members: rr.members, firstGame: rr.firstRound, lastGame: rr.lastRound },
-      { kind: "golf", rounds: rr, games: r.games, gameRounds: r.rounds },
+      { kind: "golf", rounds: rr, games: r.games, gameRounds: r.rounds, gameMembers: r.members, formats: y.formats },
       { kind: "strokes", rounds: rr },
       { kind: "gross", rounds: rr },
       { kind: "net", rounds: rr },

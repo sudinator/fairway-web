@@ -43,6 +43,19 @@ function SeasonForm({ points, label, lowerBetter = true }: { points: { date: str
   );
 }
 
+/** 212.172 (owner): rounds in the club's games, and solo rounds filed under the club, told apart — a solo round is filed
+ *  under whatever club was selected when it was logged, so it never reads as a club round. */
+/** the split is shown only when it accounts for every filed round (a game not yet ended, or a game that failed to load,
+ *  would otherwise go missing from both numbers); else the plain line */
+const splitAddsUp = (c: { myRounds: number; gameRounds?: number; soloRounds?: number }) => c.gameRounds != null && c.soloRounds != null && c.gameRounds + c.soloRounds > 0 && c.gameRounds + c.soloRounds >= c.myRounds;
+function ClubSplit({ c, go }: { c: { name: string; gameRounds?: number; soloRounds?: number; gameDrill?: SeasonDrill; soloDrill?: SeasonDrill }; go: (d?: SeasonDrill | null) => (() => void) | undefined }) {
+  const parts: React.ReactNode[] = [];
+  if (c.gameRounds) parts.push(<Tap key="g" onTap={go(c.gameDrill)}>{c.gameRounds} round{c.gameRounds === 1 ? "" : "s"} in {c.name} games</Tap>);
+  if (c.soloRounds) parts.push(<Tap key="s" onTap={go(c.soloDrill)}>{c.soloRounds} on your own, filed here</Tap>);
+  if (!parts.length) return <>No rounds here this year</>;
+  return <>You played {parts.map((p, i) => <React.Fragment key={i}>{i ? " · " : ""}{p}</React.Fragment>)}</>;
+}
+
 export function SeasonCardView({ card, name, year, onDrill }: { card: SeasonCard; name: string; year: number; onDrill?: (d: SeasonDrill) => void }) {
   // 212.171 (owner): every data point opens the rounds behind it. `go(drill)` is undefined when there is nothing to open.
   const go = (d?: SeasonDrill | null) => (onDrill && d && ((d.kind === "rounds" && d.roundIds.length) || (d.kind === "holes" && d.holes.length) || (d.kind === "games" && d.games.length) || (d.kind === "courses" && d.courses.length)) ? () => onDrill(d) : undefined);
@@ -86,12 +99,12 @@ export function SeasonCardView({ card, name, year, onDrill }: { card: SeasonCard
     case "headToHead": return (<><Eyebrow>HEAD TO HEAD</Eyebrow><Big><Tap onTap={go(card.drills?.won)} label="Matches won">{card.won}</Tap>–<Tap onTap={go(card.drills?.lost)} label="Matches lost">{card.lost}</Tap>{card.halved ? <>–<Tap onTap={go(card.drills?.halved)} label="Matches halved">{card.halved}</Tap></> : ""}</Big><Line dim>won–lost{card.halved ? "–halved" : ""} in match play</Line>{card.rival && <Line><Tap onTap={go(card.drills?.rival)}>Your most-played rival: <b>{card.rival.name}</b> — you {card.rival.won > card.rival.lost ? "lead" : card.rival.won < card.rival.lost ? "trail" : "are level"} {card.rival.won}–{card.rival.lost}{card.rival.halved ? `–${card.rival.halved}` : ""}</Tap></Line>}</>);
     case "badges": return (<><Eyebrow>BADGES EARNED</Eyebrow><Big>{card.earned.length}</Big><div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 14 }}>{card.earned.slice(0, 8).map((b) => <span key={b.key} style={{ background: "rgba(255,255,255,0.08)", borderRadius: 999, padding: "4px 10px", color: C.cream, fontSize: 13 }}><Tap onTap={go(one(`${b.label} — the round that earned it`, b.roundId))}>{b.icon} {b.label}</Tap></span>)}</div>{card.rarest && <Line dim><Tap onTap={go(one(`${card.rarest.label} — the round that earned it`, card.rarest.roundId))}>Rarest: {card.rarest.icon} {card.rarest.label}</Tap></Line>}</>);
     case "club": return (<><Eyebrow>{card.clubs.length === 1 ? card.clubs[0].name.toUpperCase() : "YOUR CLUBS"}</Eyebrow>
-      {card.clubs.length === 1 ? (<><Big>{card.clubs[0].totalRounds.toLocaleString()} rounds</Big><Line dim>played by the club this year — {card.clubs[0].members} members</Line><Line><Tap onTap={go(card.clubs[0].drill)}>{card.clubs[0].myRounds} of them yours</Tap></Line>{card.clubs[0].topThree && <Line>You were <b style={{ color: C.gold }}>#{card.clubs[0].topThree}</b> in the club for rounds played</Line>}</>) : (
+      {card.clubs.length === 1 ? (<><Big>{card.clubs[0].totalRounds.toLocaleString()} rounds</Big><Line dim>played by the club this year — {card.clubs[0].members} members</Line>{splitAddsUp(card.clubs[0]) ? <Line><ClubSplit c={card.clubs[0]} go={go} /></Line> : <Line><Tap onTap={go(card.clubs[0].drill)}>{card.clubs[0].myRounds} of them yours</Tap></Line>}{card.clubs[0].topThree && <Line>You were <b style={{ color: C.gold }}>#{card.clubs[0].topThree}</b> in the club for rounds played</Line>}</>) : (
         <div data-season-clubs style={{ marginTop: 6 }}>
           {card.clubs.map((c) => (
             <div key={c.name} style={{ paddingTop: 8, paddingBottom: 8, borderTop: "1px solid rgba(255,255,255,0.08)" }}>
               <div style={{ color: C.cream, fontSize: 16, fontWeight: 800 }}>{c.name}</div>
-              <div style={{ color: C.sage, fontSize: 13, marginTop: 2 }}><Tap onTap={go(c.drill)}>You played {c.myRounds} of the club's {c.totalRounds} rounds</Tap>{c.topThree ? <> · <b style={{ color: C.gold }}>#{c.topThree}</b> in the club</> : null}</div>
+              <div style={{ color: C.sage, fontSize: 13, marginTop: 2 }}>{splitAddsUp(c) ? <ClubSplit c={c} go={go} /> : <Tap onTap={go(c.drill)}>You played {c.myRounds} of the club's {c.totalRounds} rounds</Tap>}{c.topThree ? <> · <b style={{ color: C.gold }}>#{c.topThree}</b> in the club</> : null}</div>
             </div>
           ))}
         </div>

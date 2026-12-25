@@ -28,7 +28,7 @@ function round(i: number, date: string, idx: number, diffTarget: number): Round 
   let sum = holes.reduce((n, h) => n + h.strokes!, 0);
   let k = 0; while (sum > gross && k < 200) { const h = holes[k % 18]; if (h.strokes! > h.par - 1) { h.strokes!--; sum--; } k++; }
   k = 0; while (sum < gross && k < 200) { const h = holes[(k * 5) % 18]; h.strokes!++; sum++; k++; }
-  return { id: `r${i}`, course, tee_name: "Blue", rating, slope, course_par: 72, handicap_index: idx, course_handicap: ch, played_at: date, holes, status: "final" };
+  return { id: `r${i}`, course, tee_name: "Blue", rating, slope, course_par: 72, handicap_index: idx, course_handicap: ch, played_at: date, holes, status: "final", group_id: "lemg", game_id: i < 6 ? `g${i + 1}` : null } as Round;
 }
 // 26 rounds Apr–Oct 2026, differentials drifting from ~9 up to ~15 with a best of 8.9 on Aug 2
 const dates = ["2026-04-11","2026-04-18","2026-04-25","2026-05-02","2026-05-09","2026-05-16","2026-05-23","2026-05-30","2026-06-06","2026-06-13","2026-06-20","2026-06-27","2026-07-04","2026-07-11","2026-07-18","2026-07-25","2026-08-02","2026-08-09","2026-08-16","2026-08-23","2026-08-30","2026-09-06","2026-09-13","2026-09-20","2026-09-27","2026-10-04"];
@@ -41,8 +41,9 @@ const summary = buildSeasonSummary({
     { opponent: "Ashutosh Rathore", result: "won", played_at: "2026-10-10" , gameId: "g1" }, { opponent: "Ashutosh Rathore", result: "lost", played_at: "2026-08-15" , gameId: "g2" }, { opponent: "Ashutosh Rathore", result: "won", played_at: "2026-06-20" , gameId: "g3" },
     { opponent: "Bob Jones", result: "halved", played_at: "2026-07-04" , gameId: "g4" }, { opponent: "Sudhir Sirohy", result: "won", played_at: "2026-09-12" , gameId: "g5" }, { opponent: "Karan Sarin", result: "lost", played_at: "2026-05-30" , gameId: "g6" },
   ],
+  gameClubs: Object.fromEntries(Array.from({ length: 6 }, (_, i) => [`g${i + 1}`, "lemg"])),
   clubs: [
-    { name: "Livingston Early Morning Golfers", totalRounds: 412, members: 23, myRounds: 26, myRank: 2 },
+    { id: "lemg", name: "Livingston Early Morning Golfers", totalRounds: 412, members: 23, myRounds: 26, myRank: 2 },
     { name: "The 19th Hole", totalRounds: 41, members: 11, myRounds: 6, myRank: 9 },
   ],
   playedWithMost: { name: "Ashutosh Rathore", rounds: 6 },
@@ -64,6 +65,7 @@ const s = renderScreen(<div><SeasonStory summary={summary} autoplay={false} /><d
 ok(s.el.querySelectorAll("[data-season-card]").length === summary.cards.length, "every card rendered");
 ok(s.text.includes("26 rounds") && s.text.includes("Francis Byrne"), "headline and best day on screen");
 ok(s.text.includes("The 19th Hole") && s.text.includes("YOUR CLUBS"), "both clubs listed");
+ok(/You played .*in Livingston Early Morning Golfers games.*on your own, filed here/.test(s.text), "212.172: the club line tells game rounds from solo rounds filed here");
 ok(!(s.el.querySelector("[data-season-share]")?.textContent || "").includes("$"), "share card shows no money");
 // 212.151 (owner, Dec 13): "BNN calculated handicap: x and GHIN: y" on the index card; both on the share card
 ok((s.el.querySelector("[data-season-ghin]")?.textContent || "").includes("GHIN: 14.6") && (s.el.querySelector("[data-season-ghin]")?.textContent || "").includes("BNN calculated handicap"), "index card: BNN and GHIN side by side");

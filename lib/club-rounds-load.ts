@@ -16,11 +16,15 @@ export async function loadClubRounds(db: SupabaseClient, groupId: string, year: 
   const names = new Map(sharing.map((p) => [p.id, p.display_name?.trim() || "A member"]));
   const rounds: YearRoundRow[] = [];
   for (let i = 0; i < sharing.length; i += 100) {
-    const rows = await fetchAll<Omit<YearRoundRow, "display_name">>((from, to) => db.from("rounds").select("id,user_id,played_at,course,course_handicap")
+    const rows = await fetchAll<Omit<YearRoundRow, "display_name">>((from, to) => db.from("rounds").select("id,user_id,played_at,course,course_handicap,game_id,group_id")
       .in("user_id", sharing.slice(i, i + 100).map((p) => p.id)).eq("status", "final").is("deleted_at", null)
       .gte("played_at", `${year}-01-01T00:00:00Z`).lt("played_at", `${year + 1}-01-01T00:00:00Z`).order("id").range(from, to));   // the UTC calendar year, whatever the session zone (0238)
     rounds.push(...rows.map((r) => ({ ...r, display_name: names.get(r.user_id) || "A member" })));
   }
-  const holes = await fetchAllIn<YearHoleRow>(db, "holes", "round_id", rounds.map((r) => r.id));
-  return { rounds, holes };
+  // 212.172 (owner, Dec 25): a round counts for THIS club only if it was played in one of this club's games, or is a solo
+  // round filed under this club — a member's rounds in another club's games are that club's story, not this one's
+  const clubGames = new Set((await fetchAll<{ id: string }>((from, to) => db.from("games").select("id").eq("group_id", groupId).order("id").range(from, to))).map((g) => g.id));
+  const mine = rounds.filter((r) => (r.game_id ? clubGames.has(r.game_id) : r.group_id === groupId));
+  const holes = await fetchAllIn<YearHoleRow>(db, "holes", "round_id", mine.map((r) => r.id));
+  return { rounds: mine, holes };
 }

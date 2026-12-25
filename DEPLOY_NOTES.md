@@ -1,3 +1,24 @@
+## 212.172.261225 — club story polish II (owner's Dec 25 list) + Season Wrapped club rounds told from solo rounds
+
+Stacks on 212.171; **no migration**. One-off data repair (owner's own misfiled game round), staging then production:
+first `select count(*) from rounds r join games g on g.id = r.game_id join profiles p on p.id = r.user_id where p.email = 'amitsud@gmail.com' and r.deleted_at is null and r.group_id is distinct from g.group_id and not public.is_test_group(g.group_id);` (expect 1), then the same as `update rounds r set group_id = g.group_id from games g, profiles p where …` with that `where`. (The test-club guard keeps 0251's trigger from aborting the statement; the SQL editor runs as postgres, so the account/device triggers don't object.)
+
+**Club story (mockups approved Dec 25)**
+- Player: a gold **timer bar** runs left → right along the bottom of the card as the 20 s go by (the segment at the top still fills).
+- How much golf: "28 games · 8 members" with the **formats** underneath ("14 Match Play · 14 Stroke Play"); then **ON THEIR OWN** — "N individual rounds · M members, rounds logged outside any club game" (lib/club-year-rounds `solo`; loader now reads rounds.game_id).
+- Hole by hole: friendliest and nemesis **side by side in small type**, three each — fits a phone without scrolling.
+- The regulars: **ties share the rank** ("1, 1, 3") and everyone tied for first is gold (List takes a sort value).
+- On the way up: **percentage** improvement — the average index over a member's first half of club rounds vs the second half, ranked by the share taken off ("9.2 → 8.3 · −10%"); four readings minimum (MIN.improvedReadings 3 → 4), 3.0 floor on the starting average. Fewer members qualify on a small club.
+
+**Club story — the same rule (cold review):** a member's round counts for THIS club's story only if it was played in one of this club's games, or is a solo round filed under this club (lib/club-rounds-load). Before, a member of two clubs had their other club's game rounds in both stories. Single-club members: no change.
+
+**Season Wrapped club card (owner, Dec 25: "13 rounds in The 19th Hole but the underlying rounds are under LEMG")**
+- A solo round is filed under whichever club was selected when it was logged, so it could read as a club round. Now a **game round counts for the game's club**, and solo rounds are their own figure: "You played 14 rounds in LEMG games · 12 on your own, filed here · #2 in the club", each tappable to its rounds (`gameClubs` from the season's games; `gameDrill` / `soloDrill`). The RPC and rank are unchanged (by filing). Two members belong to more than one club (owner + one); checked both with the SQL in the chat — only the owner's one game round was misfiled (the update above).
+
+**Cold review:** no P1. Fixed: the club-story club rule above; hole columns show the hole number in the value ("#14 · 19%") so a long course name can't hide it; the club card falls back to the plain line when the game/solo split doesn't account for every filed round (a game not yet ended); MIN.improvedReadings used directly; formats from the period's games; timer bar inside the card's padding; wording.
+
+**Tests:** club-year-rounds 42 (solo), club story render 51 (formats, solo line, columns, ties, timer), club-report (percentage + halves: Ann 11.6 → 9.8, 16%), season-summary (+4: game vs solo per club), season-render 24.
+
 ## 212.171.261225 — Season Wrapped: every number opens the rounds behind it; one story player for both stories
 
 **Owner (Dec 25):** "it shows I played 13 rounds in the club The 19th hole — but I cannot tell which rounds these were. I want to redo this such that every data point can be clickable and shows the underlying data" and "make the scrolling the same as the club summary". Deploy THIS build (stacks on 212.168–170); **no migration** (0256 from 212.168 still applies if not yet run).

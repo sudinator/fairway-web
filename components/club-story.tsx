@@ -18,15 +18,36 @@ const Big = ({ children }: { children: React.ReactNode }) => <div style={{ fontF
 const Eyebrow = ({ children }: { children: React.ReactNode }) => <div style={{ color: C.gold, fontSize: 11, letterSpacing: 2.4, fontWeight: 800 }}>{children}</div>;
 const Line = ({ children, dim }: { children: React.ReactNode; dim?: boolean }) => <div style={{ color: dim ? C.sage : C.cream, fontSize: 15, lineHeight: 1.45, marginTop: 10 }}>{children}</div>;
 /** 212.170: a short ranked list — name on the left, figure on the right; the first row in gold. */
-const List = ({ rows }: { rows: [string, string][] }) => (
+const List = ({ rows }: { rows: ([string, string] | [string, string, number])[] }) => {
+  // 212.172 (owner): a tie shares the rank — "1, 1, 3" — and everyone tied for first is in gold
+  const rank = rows.map((r, i) => (r[2] == null ? i + 1 : rows.findIndex((o) => o[2] === r[2]) + 1));
+  return (
   <div data-club-list style={{ marginTop: 6 }}>
-    {rows.map(([a, b], i) => (<div key={`${a}${i}`} style={{ display: "flex", alignItems: "baseline", gap: 10, padding: "8px 0", borderTop: i ? "1px solid rgba(255,255,255,0.06)" : undefined }}>
-      <div style={{ color: C.sage, fontSize: 12, width: 16 }}>{i + 1}</div>
-      <div style={{ flex: 1, color: i === 0 ? C.gold : C.cream, fontSize: 15, fontWeight: 800, minWidth: 0, overflowWrap: "anywhere" }}>{a}</div>
+    {rows.map(([a, b], i) => (<div key={`${a}${i}`} data-rank={rank[i]} style={{ display: "flex", alignItems: "baseline", gap: 10, padding: "8px 0", borderTop: i ? "1px solid rgba(255,255,255,0.06)" : undefined }}>
+      <div style={{ color: C.sage, fontSize: 12, width: 16 }}>{rank[i]}</div>
+      <div style={{ flex: 1, color: rank[i] === 1 ? C.gold : C.cream, fontSize: 15, fontWeight: 800, minWidth: 0, overflowWrap: "anywhere" }}>{a}</div>
       <div style={{ color: C.cream, fontSize: 13, whiteSpace: "nowrap" }}>{b}</div>
     </div>))}
-  </div>
-);
+  </div>);
+};
+/** 212.172 (owner): friendliest and nemesis holes side by side, small enough to fit the card without scrolling */
+function HoleColumns({ friendliest, nemesis }: { friendliest: { course: string; hole: number; pct: number }[]; nemesis: { course: string; hole: number; vsPar: number }[] }) {
+  if (!friendliest.length && !nemesis.length) return null;
+  const col = (label: string, sub: string, rows: [string, string][]) => (
+    <div style={{ flex: 1, minWidth: 0 }}>
+      <div style={{ color: C.sage, fontSize: 11, letterSpacing: 1.2, fontWeight: 800 }}>{label}</div>
+      <div style={{ color: C.sage, fontSize: 11 }}>{sub}</div>
+      {rows.map(([a, b], i) => (<div key={a + i} style={{ display: "flex", alignItems: "baseline", gap: 6, marginTop: 6 }}>
+        <span style={{ color: C.sage, fontSize: 11, width: 10 }}>{i + 1}</span>
+        <span style={{ flex: 1, color: i === 0 ? C.gold : C.cream, fontSize: 12, fontWeight: 800, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={a}>{a}</span>
+        <span style={{ color: C.cream, fontSize: 12, whiteSpace: "nowrap" }}>{b}</span>
+      </div>))}
+    </div>);
+  return (<div data-club-holes-cols style={{ display: "flex", gap: 14, marginTop: 14, paddingTop: 8, borderTop: "1px solid rgba(255,255,255,0.08)" }}>
+    {friendliest.length > 0 && col("FRIENDLIEST", "birdie or better", friendliest.map((f) => [f.course, `#${f.hole} · ${f.pct}%`]))}
+    {nemesis.length > 0 && col("NEMESIS", "over par on average", nemesis.map((n) => [n.course, `#${n.hole} · +${n.vsPar.toFixed(1)}`]))}
+  </div>);
+}
 const Row = ({ label, value, sub }: { label: string; value: React.ReactNode; sub?: string | null }) => (
   <div style={{ paddingTop: 8, paddingBottom: value ? 8 : 0, borderTop: "1px solid rgba(255,255,255,0.08)" }}>
     <div style={{ color: C.sage, fontSize: 11, letterSpacing: 1.2, fontWeight: 800 }}>{label}</div>
@@ -123,8 +144,8 @@ export function ClubStoryCardView({ card }: { card: ClubStoryCard }) {
       {card.toughest && <Line dim>Toughest: {card.toughest.course}, the field averaged {card.toughest.fieldGap.toFixed(1)} over its handicap{card.toughest.games ? ` (${plural(card.toughest.games, "game")})` : ""}.</Line>}</>);
     case "regular": return card.topRounds && card.topRounds.length > 0 ? (<><Eyebrow>THE REGULARS</Eyebrow>
       <Line dim>Most club rounds this year.</Line>
-      <List rows={card.topRounds.map((r) => [r.name, plural(r.count, "round")])} />
-      {card.topStreaks && card.topStreaks.length > 0 && <><Row label="LONGEST STREAKS" value="" /><List rows={card.topStreaks.map((s) => [s.name, `${plural(s.weeks, "week")} in a row`])} /></>}</>)
+      <List rows={card.topRounds.map((r) => [r.name, plural(r.count, "round"), r.count])} />
+      {card.topStreaks && card.topStreaks.length > 0 && <><Row label="LONGEST STREAKS" value="" /><List rows={card.topStreaks.map((s) => [s.name, `${plural(s.weeks, "week")} in a row`, s.weeks])} /></>}</>)
       : (<><Eyebrow>THE REGULARS</Eyebrow>
       {card.mostRounds ? <><Big>{card.mostRounds.count}</Big><Line>rounds for <b>{card.mostRounds.name}</b> — the most in the club.</Line></> : <Big>Every week</Big>}
       {card.streak && <Line dim>Longest streak: {card.streak.name}, {plural(card.streak.weeks, "week")} in a row.</Line>}</>);
@@ -137,8 +158,8 @@ export function ClubStoryCardView({ card }: { card: ClubStoryCard }) {
       {card.mostBirdiedHole && <Row label="FRIENDLIEST HOLE" value={`${card.mostBirdiedHole.course} · hole ${card.mostBirdiedHole.hole}`} sub={`${plural(card.mostBirdiedHole.birdies, "birdie")}${card.mostBirdiedHole.rounds ? ` in ${plural(card.mostBirdiedHole.rounds, "round")}` : ""}`} />}
       {card.nemesisHole && <Row label="NEMESIS HOLE" value={`${card.nemesisHole.course} · hole ${card.nemesisHole.hole}, par ${card.nemesisHole.par}`} sub={`+${card.nemesisHole.vsPar.toFixed(1)} against par on average${card.nemesisHole.rounds ? ` · ${plural(card.nemesisHole.rounds, "round")}` : ""}`} />}</>);
     case "improved": return (<><Eyebrow>ON THE WAY UP</Eyebrow>
-      {card.topImproved && card.topImproved.length > 1 && <><Line dim>Handicap index, first reading to last.</Line><List rows={card.topImproved.map((x) => [x.name, `${x.from.toFixed(1)} → ${x.to.toFixed(1)}`])} /></>}
-      {card.topImproved && card.topImproved.length > 1 ? null : card.mostImproved ? <><Big>{card.mostImproved.from.toFixed(1)} → {card.mostImproved.to.toFixed(1)}</Big><Line>Most improved: <b>{card.mostImproved.name}</b>{card.mostImproved.readings ? ` — over ${plural(card.mostImproved.readings, "round")}` : ""}.</Line></> : <Big>{card.standouts.count}</Big>}
+      {card.topImproved && card.topImproved.length > 1 && <><Line dim>Average handicap index over each member&apos;s first half of club rounds, then the second — ranked by the share taken off.</Line><List rows={card.topImproved.map((x) => [x.name, `${x.from.toFixed(1)} → ${x.to.toFixed(1)}${x.pct != null ? ` · −${x.pct}%` : ""}`, x.pct ?? x.from - x.to])} /></>}
+      {card.topImproved && card.topImproved.length > 1 ? null : card.mostImproved ? <><Big>{card.mostImproved.from.toFixed(1)} → {card.mostImproved.to.toFixed(1)}</Big><Line>Most improved: <b>{card.mostImproved.name}</b>{card.mostImproved.readings ? ` — average index, first half to second, over ${plural(card.mostImproved.readings, "round")}` : ""}.</Line></> : <Big>{card.standouts.count}</Big>}
       {card.standouts.count > 0 && <Line dim>{plural(card.standouts.count, "standout round")} this year{card.standouts.best ? ` — the best, ${card.standouts.best.name}, ${card.standouts.best.better.toFixed(1)} better than their handicap on ${day(card.standouts.best.date)}` : ""}.</Line>}</>);
     case "rivalry": return card.topRivalries && card.topRivalries.length > 1 ? (<><Eyebrow>CLOSEST RIVALRIES</Eyebrow>
       <List rows={card.topRivalries.map((r) => [`${r.a} v ${r.b}`, `${r.aWins}–${r.bWins}${r.halved ? `–${r.halved}` : ""} · ${plural(r.matches, "match", "matches")}`])} /></>)
@@ -159,7 +180,8 @@ export function ClubStoryCardView({ card }: { card: ClubStoryCard }) {
     case "golf": { const x = card.rounds; return (<><Eyebrow>HOW MUCH GOLF WE PLAYED</Eyebrow><Big>{plural(x.rounds, "round")}</Big>
       <Line dim>{x.holes.toLocaleString()} holes, by {plural(x.members, "member")}.</Line>
       <Ladder rows={(x.rungs && x.rungs.length > 0 ? x.rungs : ladderFallback(x.ladder)).map((r) => [r.members, r.atLeast === 1 ? "played a round" : `played ${r.atLeast} or more`])} />
-      {card.games > 0 && <Row label="CLUB GAMES" value={plural(card.games, "game")} sub={`${plural(x.rounds, "individual round")} recorded by ${plural(x.members, "member")}`} />}</>); }
+      {card.games > 0 && <Row label="CLUB GAMES" value={`${plural(card.games, "game")}${card.gameMembers ? ` · ${plural(card.gameMembers, "member")}` : ""}`} sub={card.formats && card.formats.length ? card.formats.map((f) => `${f.games} ${f.format}`).join(" · ") : undefined} />}
+      {(x.solo?.rounds ?? 0) > 0 && <Row label="ON THEIR OWN" value={`${plural(x.solo.rounds, "individual round")} · ${plural(x.solo.members, "member")}`} sub="rounds logged outside any club game" />}</>); }
     case "strokes": { const x = card.rounds, st = x.stats; const per = x.holes > 0 ? (x.strokes / x.holes).toFixed(2) : null; return (<><Eyebrow>EVERY STROKE WE TOOK</Eyebrow><Big>{x.strokes.toLocaleString()}</Big>
       <Line dim>strokes, club-wide{per ? ` — ${per} per hole` : ""}.</Line>
       <Tiles items={[
@@ -184,8 +206,7 @@ export function ClubStoryCardView({ card }: { card: ClubStoryCard }) {
       <Line dim>birdies or better{bob > 0 && x.holes / bob >= 2 ? ` — one every ${Math.round(x.holes / bob)} holes` : ""}.{h.eagle > 0 ? ` And ${plural(h.eagle, "eagle")}.` : ""}</Line>
       <HoleBars results={h} />
       {x.parOrBetterPct != null && <Row label="PAR OR BETTER" value={`${x.parOrBetterPct}% of all holes`} />}
-      {(x.friendliestHoles ?? (x.friendliest ? [x.friendliest] : [])).length > 0 && <><Row label="FRIENDLIEST HOLES" value="" sub="birdie or better, club-wide" /><List rows={(x.friendliestHoles ?? [x.friendliest!]).map((f) => [`${f.course} · hole ${f.hole}`, `${f.pct}% of the time`])} /></>}
-      {(x.nemesisHoles ?? (x.nemesis ? [x.nemesis] : [])).length > 0 && <><Row label="NEMESIS HOLES" value="" sub="against par on average, club-wide" /><List rows={(x.nemesisHoles ?? [x.nemesis!]).map((n) => [`${n.course} · hole ${n.hole}`, `+${n.vsPar.toFixed(1)}`])} /></>}</>); }
+      <HoleColumns friendliest={x.friendliestHoles ?? (x.friendliest ? [x.friendliest] : [])} nemesis={x.nemesisHoles ?? (x.nemesis ? [x.nemesis] : [])} /></>); }
     case "roundMonths": { const x = card.rounds; return (<><Eyebrow>MONTH BY MONTH</Eyebrow>
       {x.busiestMonth ? <><Big>{monthName(x.busiestMonth.month)}</Big><Line dim>the busiest month — {plural(x.busiestMonth.rounds, "round")}, {plural(x.busiestMonth.members, "member")} out.</Line></> : <Big>The year</Big>}
       <MonthBars gamesByMonth={x.roundsByMonth} busiest={x.busiestMonth ? { month: x.busiestMonth.month, games: x.busiestMonth.rounds } : null} />

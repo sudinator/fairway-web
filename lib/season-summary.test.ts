@@ -51,6 +51,13 @@ eq(s.cards.some((c) => (c as any).kind === "money"), false, "no money card");
     playedWithMost: { name: "X", rounds: 2, gameIds: ["game1", "game2"] } });
   const cl = s3.cards.find((c) => c.kind === "club") as any;
   eq(cl.clubs[0].drill.roundIds.length, 10, "club rounds drill: the rounds with that group_id");
+  // 212.172: a game round counts for the GAME's club; a solo round filed here is "on your own"
+  const mixed = rounds.map((r, i) => ({ ...r, group_id: i % 2 ? "g1" : "g2", game_id: i < 4 ? `gm${i}` : null } as Round));
+  const s4 = buildSeasonSummary({ year: 2026, name: "T", rounds: mixed, clubs: [{ id: "g1", name: "A", totalRounds: 50, members: 9, myRounds: 10, myRank: 1 }], gameClubs: { gm0: "g1", gm1: "g1", gm2: "g1", gm3: "g2" } });
+  const c4 = (s4.cards.find((c) => c.kind === "club") as any).clubs[0];
+  eq(c4.gameRounds, 3, "three of the four game rounds were in club A's games (one was filed under A but played in a B game → not counted for A)");
+  eq(c4.soloRounds, 8, "solo rounds filed under A: the odd-indexed rounds without a game (i=5,7,…,19)");
+  eq(c4.gameDrill.roundIds.length, 3, "game drill lists those three"); eq(c4.soloDrill.roundIds.length, 8, "solo drill lists those eight");
   eq(cl.clubs[1].drill, undefined, "a club without an id has no drill");
   eq(cl.playedWithMost.drill.games.length, 2, "played-with-most drill: the games together");
   const h2h = s3.cards.find((c) => c.kind === "headToHead") as any;

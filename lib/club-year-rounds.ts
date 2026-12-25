@@ -10,7 +10,7 @@
  */
 import { allocateStrokes, holeStatsRecorded } from "@/lib/golf";
 
-export type YearRoundRow = { id: string; user_id: string; display_name: string; played_at: string; course: string | null; course_handicap: number | null };
+export type YearRoundRow = { id: string; user_id: string; display_name: string; played_at: string; course: string | null; course_handicap: number | null; game_id?: string | null; group_id?: string | null };
 export type YearHoleRow = {
   round_id: string; hole_number: number; par: number | null; stroke_index: number | null; strokes: number | null;
   putts: number | null; penalties: number | null; sand: boolean | null; fairway: string | null;
@@ -24,6 +24,7 @@ export type ClubRoundsExtras = {
    *  are all non-zero and each smaller than the last, picked from 2/3/5/10/20/30/50/100 to best describe the club. */
   rungs: { atLeast: number; members: number }[];
   perMember: number | null;                                    // rounds per member, one decimal
+  solo: { rounds: number; members: number };                   // 212.172: rounds outside any club game, and who logged them
   firstRound: string | null; lastRound: string | null;        // YYYY-MM-DD
   roundsByMonth: number[];                                     // 12 entries, January first
   busiestMonth: { month: number; rounds: number; members: number } | null;
@@ -73,7 +74,7 @@ export function buildClubRounds(year: number, rounds: YearRoundRow[], holes: Yea
     kept.push({ r, hs, par: hs.reduce((t, h) => t + (h.par || 0), 0), gross: hs.reduce((t, h) => t + (h.strokes || 0), 0), ch: Math.round(Number(r.course_handicap ?? 0)) });
   }
   const out: ClubRoundsExtras = {
-    year, rounds: kept.length, holes: kept.length * 18, strokes: 0, members: 0, ladder: { atLeast1: 0, atLeast2: 0, atLeast10: 0, atLeast50: 0 }, rungs: [], perMember: null,
+    year, rounds: kept.length, holes: kept.length * 18, strokes: 0, members: 0, ladder: { atLeast1: 0, atLeast2: 0, atLeast10: 0, atLeast50: 0 }, rungs: [], perMember: null, solo: { rounds: 0, members: 0 },
     firstRound: null, lastRound: null, roundsByMonth: Array(12).fill(0), busiestMonth: null, busiestDay: null, winterRounds: 0, daysPlayed: 0,
     stats: { putts: { total: 0, holes: 0 }, penalties: { total: 0, holes: 0 }, sand: { total: 0, holes: 0 }, fairways: { hit: 0, holes: 0 } },
     gross: { avg: null, avgToPar: null, median: null, bands: { under80: 0, eighties: 0, nineties: 0, hundredPlus: 0 }, best: null },
@@ -120,6 +121,7 @@ export function buildClubRounds(year: number, rounds: YearRoundRow[], holes: Yea
     }
   }
   out.members = perUser.size;
+  const soloUsers = new Set<string>(); for (const { r } of kept) if (!r.game_id) { out.solo.rounds++; soloUsers.add(r.user_id); } out.solo.members = soloUsers.size;
   for (const n of perUser.values()) { out.ladder.atLeast1++; if (n >= 2) out.ladder.atLeast2++; if (n >= 10) out.ladder.atLeast10++; if (n >= 50) out.ladder.atLeast50++; }
   out.perMember = r1(kept.length / perUser.size);
   // rungs for this club: walk the candidate thresholds, keep those with a strictly smaller non-zero count than the rung before

@@ -25,11 +25,18 @@ eq(r.bestGross && [r.bestGross.name, r.bestGross.score], ["Gus", 54], "best gros
 eq(r.bestNet && [r.bestNet.name, r.bestNet.score], ["Gus", 54], "best net");
 eq(r.mostRounds && [r.mostRounds.name, r.mostRounds.count], ["Ann", 3], "most rounds");
 ok(r.mostNetBirdies && r.mostNetBirdies.name === "Ann" || r.mostNetBirdies?.name === "Cal", "most net birdies is a member");
-eq(r.mostImproved && [r.mostImproved.name, r.mostImproved.from, r.mostImproved.to, basis.improved(r)], ["Ann", 12, 10.5, "over 3 rounds"], "most improved: Ann, index 12 → 10.5, over 3 rounds (3 readings — the minimum)");
+// 212.172 (owner): most improved = % drop between the average index of the first half of a member's club rounds and the
+// second half, four readings minimum. Ann has 3 in Q3 → not yet; over the year (g4 adds a 9) her halves are 11.6 → 9.8.
+eq(r.mostImproved, null, "three readings aren't enough for most improved (212.172: four)");
+{
+  const yr = buildClubReport("Test Club", yearPeriod(2026), input);
+  eq(yr.mostImproved && [yr.mostImproved.name, yr.mostImproved.from, yr.mostImproved.to, basis.improved(yr)], ["Ann", 11.6, 9.8, "over 4 rounds"], "most improved over the year: Ann, average index 11.6 → 9.8 (first half (12, 11.2) → second half (10.5, 9))");
+  eq(yr.year?.topImproved?.[0]?.pct, 16, "…ranked by the share taken off: (11.6 − 9.8) / 11.6 = 16%");
+}
 {
   const two = buildClubReport("Test Club", period, input.slice(0, 2));   // only 2 readings for Ann
   eq(two.mostImproved, null, "two handicap readings aren't enough for most improved");
-  eq(waitingNote(two), "Most improved needs 3 handicap readings in the period.", "…and the report says what it's waiting for");
+  eq(waitingNote(two), "Most improved needs 4 handicap readings in the period.", "…and the report says what it's waiting for");
 }
 // 210.7 (owner): a rivalry needs 3 matches — Ann v Bob's 2 don't qualify; the report says it's waiting.
 eq(r.closestRivalry, null, "two matches aren't a rivalry yet");

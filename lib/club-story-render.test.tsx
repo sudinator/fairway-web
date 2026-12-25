@@ -7,7 +7,7 @@ import { renderScreen, ok, report } from "./screen-harness";
 import * as React from "react";
 import { buildClubReport, reportPeriods, yearPeriod, isYearPeriod } from "@/lib/club-report";
 import { buildClubStory, clubStoryShareText, MIN_GAMES_FOR_STORY } from "@/lib/club-story";
-import { ClubStoryView, ClubShareCard } from "@/components/club-story";
+import { ClubStoryView, ClubShareCard, ClubStoryCardView } from "@/components/club-story";
 import { buildClubRounds, type YearRoundRow, type YearHoleRow } from "@/lib/club-year-rounds";
 import { writeFileSync, mkdirSync } from "node:fs";
 
@@ -81,7 +81,7 @@ for (let i = 0; i < people.length; i++) {
   const n = i < 4 ? 60 : i < 10 ? 14 : i < 14 ? 3 : 1;   // a ladder: 16 played, 15 twice+, 10 ten+, 4 fifty+
   for (let j = 0; j < n; j++) {
     const id = `yr${k++}`; const month = 1 + Math.floor(rnd() * 12); const dayN = 1 + Math.floor(rnd() * 28);
-    yrRounds.push({ id, user_id: `u${i}`, display_name: people[i], played_at: `2026-${String(month).padStart(2, "0")}-${String(dayN).padStart(2, "0")}T14:00:00Z`, course: ["Pinch Brook", "Bowling Green", "Francis Byrne"][Math.floor(rnd() * 3)], course_handicap: 4 + i });
+    yrRounds.push({ id, user_id: `u${i}`, display_name: people[i], game_id: j % 3 === 0 ? `game${k}` : null, played_at: `2026-${String(month).padStart(2, "0")}-${String(dayN).padStart(2, "0")}T14:00:00Z`, course: ["Pinch Brook", "Bowling Green", "Francis Byrne"][Math.floor(rnd() * 3)], course_handicap: 4 + i });
     const stats = rnd() < 0.5;
     yrHoles.push(...PAR.map((p, h) => { const d = rnd(); const strokes = p + (d < 0.02 ? -2 : d < 0.12 ? -1 : d < 0.5 ? 0 : d < 0.82 ? 1 : d < 0.95 ? 2 : 3);
       return { round_id: id, hole_number: h + 1, par: p, stroke_index: h + 1, strokes, putts: stats ? 1 + Math.floor(rnd() * 3) : null, penalties: stats && rnd() < 0.1 ? 1 : null, sand: stats ? rnd() < 0.1 : null, fairway: stats && p >= 4 ? (rnd() < 0.5 ? "hit" : "miss") : null }; }));
@@ -98,18 +98,23 @@ ok(kinds2.includes("games") && !kinds2.includes("numbers") && kinds2[kinds2.leng
 const s2 = renderScreen(<div><ClubStoryView story={story2} autoplay={false} /><div style={{ height: 20 }} /><ClubShareCard story={story2} /></div>);
 ok(s2.el.querySelectorAll("[data-club-card]").length === story2.cards.length, "every rounds card rendered");
 ok(s2.text.includes("16 members teed it up this year") && s2.text.includes("HOW MUCH GOLF WE PLAYED") && s2.text.includes(`${rr.rounds} rounds`), "cover and how-much-golf on screen");
-ok(s2.el.querySelector("[data-club-ladder]") != null && s2.text.includes("16 played a round") && /4 played \d+ or more/.test(s2.text) && s2.text.includes("CLUB GAMES") && s2.text.includes("individual rounds recorded by 16 members"), "the ladder (rungs this club fills) and the club-games line");
+ok(s2.el.querySelector("[data-club-ladder]") != null && s2.text.includes("16 played a round") && /4 played \d+ or more/.test(s2.text) && s2.text.includes("CLUB GAMES") && s2.text.includes("individual round"), "the ladder (rungs this club fills) and the club-games line");
 ok(!/(^|[^\d])0 played/.test(s2.text) && !s2.text.includes("Averaging"), "212.170: no empty rung, no averaging line");
-ok(s2.text.includes("FRIENDLIEST HOLES") && s2.el.querySelectorAll("[data-club-list]").length >= 2, "friendliest and nemesis holes as lists");
+ok(s2.el.querySelector("[data-club-holes-cols]") != null && s2.text.includes("FRIENDLIEST") && s2.text.includes("NEMESIS"), "friendliest and nemesis holes side by side");
+ok(s2.text.includes("ON THEIR OWN") && /\d+ (Stableford|Stroke Play|Match Play|Trifecta|Four-Ball|Skins)/.test(s2.text), "212.172: solo rounds line and the game formats under the games line");
+ok(s2.el.querySelector("[data-story-timer]") == null, "no timer bar in the all-cards view");
 ok(s2.text.includes("THE REGULARS") && s2.text.includes("LONGEST STREAKS"), "regulars: top rounds and top streaks lists");
 ok(/BEST NET[\s\S]{0,40}\(\d+\)/.test(s2.text), "best net shows the gross in brackets");
 ok(s2.text.includes(" · ") && /BEST[\s\S]{0,80}(Pinch Brook|Bowling Green|Francis Byrne)/.test(s2.text), "best rounds name the course");
 const player = renderScreen(<ClubStoryView story={story2} />);
 ok(player.el.querySelector("[data-story-controls]") != null && player.el.querySelector("[aria-label=Pause]") != null && player.el.querySelector("[aria-label=Previous]") != null && player.el.querySelector("[aria-label=Next]") != null, "player: pause, previous and next controls");
-ok(player.el.querySelector("[data-story-progress]") != null, "player: a progress bar per card");
+ok(player.el.querySelector("[data-story-progress]") != null && player.el.querySelector("[data-story-timer]") != null, "player: a progress bar per card and the timer bar");
+{ const tie = renderScreen(<ClubStoryCardView card={{ kind: "regular", mostRounds: null, streak: null, topRounds: [{ name: "A", count: 9 }, { name: "B", count: 9 }, { name: "C", count: 7 }], topStreaks: [] }} />);
+  const ranks = [...tie.el.querySelectorAll("[data-rank]")].map((e) => e.getAttribute("data-rank"));
+  ok(ranks.join(",") === "1,1,3", `a tie shares the rank (${ranks.join(",")})`); }
 ok(s2.text.includes("EVERY STROKE WE TOOK") && s2.text.includes(rr.strokes.toLocaleString()) && s2.text.includes("PUTTS") && s2.text.includes("FAIRWAYS"), "strokes card with the recorded stats");
 ok(s2.text.includes("HOW WE SCORED — GROSS") && s2.el.querySelectorAll("[data-club-bands]").length === 2 && s2.text.includes("MEDIAN") && s2.text.includes("HOW WE SCORED — NET") && s2.text.includes("NET BIRDIES"), "gross and net cards with bands");
-ok(s2.el.querySelector("[data-club-holes]") != null && s2.text.includes("PAR OR BETTER") && s2.text.includes("FRIENDLIEST HOLES") && s2.text.includes("of the time"), "hole-by-hole card");
+ok(s2.el.querySelector("[data-club-holes]") != null && s2.text.includes("PAR OR BETTER") && s2.text.includes("FRIENDLIEST") && s2.text.includes("NEMESIS"), "hole-by-hole card");
 ok(s2.text.includes("WINTER GOLF") && s2.text.includes("of 365 days") && s2.text.includes("WHEN WE PLAYED TOGETHER"), "months-in-rounds and club-games cards");
 const share2 = s2.el.querySelector("[data-club-share]")?.textContent || "";
 ok(share2.includes("HOLES") && share2.includes("STROKES") && !share2.includes("$") && !share2.includes("Ann"), "share card: holes and strokes, no money, no names");

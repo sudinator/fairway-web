@@ -31,7 +31,7 @@ ok(txt.includes("(field +5.1 over handicaps) · over 4 games") && txt.includes("
 t.unmount();
 const w = renderScreen(<ClubReportView r={{ ...r, closestRivalry: null, mostImproved: null, longestStreak: null, waiting: { rivalry: true, improved: true, toughest: false } }} />);
 ok((w.el.textContent || "").includes("Not enough matches yet for a rivalry — it needs 3 between the same two players."), "a rivalry that isn't there yet says why");
-ok((w.el.textContent || "").includes("Most improved needs 3 handicap readings in the period."), "…and so does most improved");
+ok((w.el.textContent || "").includes("Most improved needs 4 handicap readings in the period."), "…and so does most improved");
 w.unmount();
 const e = renderScreen(<ClubReportView r={{ ...r, games: 0, rounds: 0, members: 0, bestGross: null, bestNet: null, standouts: { count: 0, best: null }, mostNetBirdies: null, mostImproved: null, mostRounds: null, toughestCourse: null, nemesisHole: null, mostBirdiedHole: null, closestRivalry: null, longestStreak: null }} />);
 ok((e.el.textContent || "").includes("No finished games in this period."), "an empty period says so");

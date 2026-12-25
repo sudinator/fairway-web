@@ -19,6 +19,9 @@ export type SeasonInput = {
   /** Club-wide context (optional). */
   /** Every club the golfer belongs to, with the club's rounds that year and the golfer's own (205.2). */
   clubs?: { id?: string; name: string; totalRounds: number; members: number; myRounds: number; myRank: number | null }[];
+  /** 212.172 (owner, Dec 25): which club each of the golfer's GAMES belongs to — a game round counts for the game's club;
+   *  a solo round is "on your own", filed under whatever club was selected when it was logged, and says so. */
+  gameClubs?: Record<string, string>;
   playedWithMost?: { name: string; rounds: number; gameIds?: string[] } | null;
   /** 212.7: scramble / alternate-shot rounds (lib/team-rounds) — counted as PLAYED, never in a personal statistic. */
   teamRounds?: { date: string; course: string; holes: number; gameId?: string; groupId?: string | null }[];
@@ -62,7 +65,9 @@ export type SeasonCard =
   | { kind: "headToHead"; won: number; lost: number; halved: number; rival: { name: string; won: number; lost: number; halved: number } | null;
       drills?: { won: SeasonDrill; lost: SeasonDrill; halved: SeasonDrill; rival?: SeasonDrill } }
   | { kind: "badges"; earned: { key: string; label: string; icon: string; tier: string; roundId?: string }[]; rarest: { key: string; label: string; icon: string; tier: string; roundId?: string } | null }
-  | { kind: "club"; clubs: { name: string; totalRounds: number; members: number; myRounds: number; topThree: number | null; drill?: SeasonDrill }[]; playedWithMost: { name: string; rounds: number; drill?: SeasonDrill } | null }
+  | { kind: "club"; clubs: { name: string; totalRounds: number; members: number; myRounds: number; topThree: number | null; drill?: SeasonDrill;
+      /** 212.172: rounds in this club's games, and solo rounds filed here, told apart */
+      gameRounds?: number; soloRounds?: number; gameDrill?: SeasonDrill; soloDrill?: SeasonDrill }[]; playedWithMost: { name: string; rounds: number; drill?: SeasonDrill } | null }
   | { kind: "closing"; target: string }
   | { kind: "short"; rounds: number; drill?: SeasonDrill };
 
@@ -250,7 +255,19 @@ export function buildSeasonSummary(input: SeasonInput): SeasonSummary {
   // Clubs: every club the golfer played rounds in that year; the rank only when top three.
   const clubs = (input.clubs || []).filter((c) => c.myRounds > 0).sort((a, b) => b.myRounds - a.myRounds || b.totalRounds - a.totalRounds)
     .map((c) => ({ name: c.name, totalRounds: c.totalRounds, members: c.members, myRounds: c.myRounds, topThree: c.myRank != null && c.myRank <= 3 ? c.myRank : null,
-      ...(c.id ? { drill: roundsDrill(`Your rounds in ${c.name}`, season.filter((r) => r.group_id === c.id), (() => { const n = team.filter((t) => t.groupId === c.id).length; return n ? `plus ${n} team round${n === 1 ? "" : "s"} (scramble / alternate shot) in this club, opened from the game` : undefined; })()) } : {}) }));
+      ...(c.id ? (() => {
+        const gc = input.gameClubs || {};
+        const inGames = season.filter((r) => (r as any).game_id && gc[(r as any).game_id as string] === c.id);
+        const solo = season.filter((r) => !(r as any).game_id && r.group_id === c.id);
+        const teamHere = team.filter((t) => t.groupId === c.id).length;
+        const teamNoteHere = teamHere ? `plus ${teamHere} team round${teamHere === 1 ? "" : "s"} (scramble / alternate shot), opened from the game` : undefined;
+        return {
+          drill: roundsDrill(`Your rounds in ${c.name}`, season.filter((r) => r.group_id === c.id), teamNoteHere),
+          gameRounds: inGames.length + teamHere, soloRounds: solo.length,
+          gameDrill: roundsDrill(`Your rounds in ${c.name} games`, inGames, teamNoteHere),
+          soloDrill: roundsDrill(`On your own, filed under ${c.name}`, solo, "a solo round is filed under the club selected when it was logged"),
+        };
+      })() : {}) }));
   const pwm = input.playedWithMost ? { name: input.playedWithMost.name, rounds: input.playedWithMost.rounds,
     ...(input.playedWithMost.gameIds?.length ? { drill: { kind: "games", title: `Games with ${input.playedWithMost.name}`, games: input.playedWithMost.gameIds.map((id) => { const r = season.find((x) => (x as any).game_id === id); const t = r ? null : team.find((x) => x.gameId === id); return { gameId: id, date: r?.played_at || t?.date || "", label: r?.course || t?.course || "Game" }; }).sort((a, b) => b.date.localeCompare(a.date)) } as SeasonDrill } : {}) } : null;
   if (clubs.length || pwm) cards.push({ kind: "club", clubs, playedWithMost: pwm });

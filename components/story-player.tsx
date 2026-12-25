@@ -55,6 +55,10 @@ export function StoryPlayer({ cards, autoplay = true, intervalMs = 20000, kindOf
         </div>))}
       </div>
       {frame(i, cards[i])}
+      {/* 212.172 (owner): a timer bar that runs left to right across the card as the 20 s go by */}
+      <div data-story-timer aria-hidden style={{ position: "absolute", left: 0, right: 0, bottom: 56, height: 4, background: "rgba(255,255,255,0.1)" }}>
+        <div style={{ width: `${Math.round(progress * 100)}%`, height: "100%", background: C.gold }} />
+      </div>
       <div data-story-controls style={{ position: "absolute", left: 12, right: 12, bottom: 10, display: "flex", alignItems: "center", justifyContent: "space-between" }}
         onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()}>
         <button type="button" aria-label="Previous" onClick={() => go(-1)} disabled={i === 0} style={{ ...ctl, opacity: i === 0 ? 0.35 : 1 }}>‹</button>

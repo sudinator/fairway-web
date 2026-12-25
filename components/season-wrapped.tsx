@@ -55,6 +55,8 @@ async function loadSeason(year: number, rounds: Round[], userId: string, name: s
     });
   } catch { /* the club card is optional */ }
   const playedWithMost = playedWith[0] ? { name: playedWith[0].name, rounds: playedWith[0].games, gameIds: playedWith[0].gameIds } : null;
+  // 212.172: a game round counts for the GAME's club, whatever club the round was filed under
+  const gameClubs: Record<string, string> = {}; for (const g of games) if ((g as any).group_id) gameClubs[g.id] = (g as any).group_id as string;
   // 212.7: scramble / alternate-shot rounds count as played (lib/team-rounds)
   let teamRounds: { date: string; course: string; holes: number; gameId?: string }[] = [];
   try { teamRounds = await loadTeamRounds(supabase, userId, { excludeTestClubs: true }); } catch { /* optional — the season still builds */ }
@@ -64,7 +66,7 @@ async function loadSeason(year: number, rounds: Round[], userId: string, name: s
     const { data } = await supabase.from("profiles").select("handicap_index").eq("id", userId).maybeSingle();
     ghinIndex = data?.handicap_index != null && Number.isFinite(Number(data.handicap_index)) ? Number(data.handicap_index) : null;
   } catch { /* optional — the card shows BNN's index alone */ }
-  return buildSeasonSummary({ year, name: names[userId] ?? name, rounds, matches, clubs, playedWithMost, teamRounds, ghinIndex });
+  return buildSeasonSummary({ year, name: names[userId] ?? name, rounds, matches, clubs, playedWithMost, teamRounds, ghinIndex, gameClubs });
 }
 
 export function SeasonWrappedModal({ year, rounds, userId, name, onClose, onOpenRound, onOpenGame }: { year: number; rounds: Round[]; userId: string; name: string; onClose: () => void; onOpenRound?: (r: Round) => void; onOpenGame?: (gameId: string) => void }) {

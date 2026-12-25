@@ -1,5 +1,5 @@
 {
-  "total": 448120,
+  "total": 448124,
   "suites": {
     "(unnamed suites)": 522,
     "add player blocked": 4,
@@ -25,7 +25,7 @@
     "club engagement route": 45,
     "club net scoring": 334,
     "club report view": 11,
-    "club story": 48,
+    "club story": 51,
     "colosseum": 40,
     "colosseum render": 24,
     "combined club directory": 58,
@@ -116,7 +116,7 @@
     "season rounds": 10,
     "season standings": 15,
     "season standings screen": 18,
-    "season wrapped": 23,
+    "season wrapped": 24,
     "segment schemes": 8,
     "segments": 20,
     "setup draft lifecycle": 10,
