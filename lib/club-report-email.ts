@@ -10,7 +10,7 @@ export function clubReportEmail(r: ClubReport, o: { appUrl: string; unsubscribeU
   if (r.bestNet) tiles.push(["Best net", r.bestNet.name, `net ${r.bestNet.score} · ${day(r.bestNet.date)}`]);
   if (r.standouts.count) tiles.push(["Standout rounds", `${r.standouts.count} this period`, r.standouts.best ? `best: ${r.standouts.best.name}, ${r.standouts.best.better.toFixed(1)} better than the field` : ""]);
   if (r.mostNetBirdies) tiles.push(["Most net birdies", r.mostNetBirdies.name, String(r.mostNetBirdies.count), basis.netBirdies(r)]);
-  if (r.mostImproved) tiles.push(["Most improved", r.mostImproved.name, `index ${r.mostImproved.from.toFixed(1)} → ${r.mostImproved.to.toFixed(1)}`, basis.improved(r)]);
+  if (r.mostImproved) tiles.push(["Most improved", r.mostImproved.name, `avg index ${r.mostImproved.from.toFixed(1)} → ${r.mostImproved.to.toFixed(1)}`, basis.improved(r)]);
   if (r.mostRounds) tiles.push(["Most rounds", r.mostRounds.name, String(r.mostRounds.count)]);
   const tile = ([l, w, v, b]: [string, string, string, (string | null)?]) => `<td style="border:1px solid #e3e8e4;border-radius:10px;padding:8px 10px;width:50%;vertical-align:top"><div style="font-size:11px;color:#5d6f66;text-transform:uppercase;letter-spacing:.5px">${esc(l)}</div><div style="font-weight:700;font-size:14px">${esc(w)}</div>${v ? `<div style="color:#9A7A12;font-size:12px;font-weight:700">${esc(v)}</div>` : ""}${b ? `<div style="color:#5d6f66;font-size:11px">${esc(b)}</div>` : ""}</td>`;
   const grid = tiles.length ? `<table role="presentation" width="100%" cellspacing="6" cellpadding="0" style="border-collapse:separate">${Array.from({ length: Math.ceil(tiles.length / 2) }, (_, i) => `<tr>${tiles.slice(i * 2, i * 2 + 2).map(tile).join("")}</tr>`).join("")}</table>` : "";

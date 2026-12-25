@@ -1,3 +1,122 @@
+## 212.174.261225 — the club's story under Clubs: published year-end stories only, two on show
+
+Stacks on 212.173; **no migration**.
+
+**Owner, Dec 25: "the club summary should show up as a clickable link under the Clubs menu, just once a year"**
+- The gold row under Clubs now lists only **published** year-end stories (the Dec 31 send writes the snapshot), newest first — the **two most recent** on show, older ones behind **"Earlier years (n) ▾"**. In production there is no "— so far" row any more (the /api/club-story preview still answers for the share link).
+- Staging keeps the "The club's 2026 story — so far" row for testing; a deep link (`/?club-story=YYYY`) still opens the live preview for an unpublished year.
+- `clubStoryRows(published, thisYear, staging)` in components/club-story.tsx holds the rule (6 tests).
+
+**212.173's CI failure ("season entry 9 → 6, season wrapped 28 → 24")** — the commit carried 212.173's assertion baseline but the OLD `lib/season-render.test.tsx` and `lib/season-entry-render.test.tsx` (6 and 24 are exactly 212.172's counts): two files of the package never reached the repo. This package carries both again, plus **`ci/tree_manifest.json`** (sha256 of every packaged file, written last) and **`ci/check_tree_manifest.py`**, now the first step of `ci:app` (the application lane, and `npm run ci` locally): a checkout that is not the tested package fails at once and names every missing or differing file.
+
+## 212.173.261225 — Season Wrapped: one "SEE THE ROUNDS ›" row per card (option D) + a way back to where you started
+
+Stacks on 212.172; **no migration**, no data change.
+
+**Tap affordance (owner, Dec 25: "the underline doesn't look so great" — mockup D chosen)**
+- The figures on every Season Wrapped card are plain text again — no dotted underline, no chevrons in the prose.
+- One gold row at the foot of each card — **SEE THE ROUNDS ›** (headline, grind, badges, clubs, short season), **SEE THE ROUNDS BEHIND THE CHART ›** (index), **OPEN THIS ROUND ›** (best day), **SEE EVERY BIRDIE ›** (birdies), **SEE THE MATCHES ›** (head to head) — opens BEHIND THE NUMBER with a **section per figure** on that card (e.g. "YOUR ROUNDS THIS YEAR", "WHERE YOU PLAYED"); a card with one figure opens that list alone. The closing card has no row. (components/story-player `SeeRow`; lib/season-summary `sections` drill.)
+
+**Back navigation (owner: "there must be a way to click back all the way to where I started")**
+- The story's back button is a labelled pill, **‹ Story** (`BackPill`, components/season-drill) — one shape, always saying where it goes.
+- Opening a round or a game from the list no longer loses the story: the round's back button reads **‹ Back to the list** and returns to BEHIND THE NUMBER at the same list; ‹ Story returns to the **card you left** (the player resumes there, paused until you tap play or move). A game's back does the same via the Rounds tab. (components/home `seasonResume`; `SeasonWrappedEntry` `resume`; `StoryPlayer` `initialIndex`.) Tapping any nav tab drops the trail. × anywhere closes the lot.
+
+**Club story (owner, Dec 25: "Season standings are for club games — it's not clear")**
+- The standings card is headed **SEASON STANDINGS · CLUB GAMES** and says underneath: wins in the club's ended games this year (the formats listed), players with five or more club games, rounds played on their own don't count.
+
+**Tests:** season render (one row per card and nothing else tappable, row labels, sections panel with 26 rounds in the first section, back pill, player starts on the card it was left at); full bar green.
+
+## 212.172.261225 — club story polish II (owner's Dec 25 list) + Season Wrapped club rounds told from solo rounds
+
+Stacks on 212.171; **no migration**. One-off data repair (owner's own misfiled game round), staging then production:
+first `select count(*) from rounds r join games g on g.id = r.game_id join profiles p on p.id = r.user_id where p.email = 'amitsud@gmail.com' and r.deleted_at is null and r.group_id is distinct from g.group_id and not public.is_test_group(g.group_id);` (expect 1), then the same as `update rounds r set group_id = g.group_id from games g, profiles p where …` with that `where`. (The test-club guard keeps 0251's trigger from aborting the statement; the SQL editor runs as postgres, so the account/device triggers don't object.)
+
+**Club story (mockups approved Dec 25)**
+- Player: a gold **timer bar** runs left → right along the bottom of the card as the 20 s go by (the segment at the top still fills).
+- How much golf: "28 games · 8 members" with the **formats** underneath ("14 Match Play · 14 Stroke Play"); then **ON THEIR OWN** — "N individual rounds · M members, rounds logged outside any club game" (lib/club-year-rounds `solo`; loader now reads rounds.game_id).
+- Hole by hole: friendliest and nemesis **side by side in small type**, three each — fits a phone without scrolling.
+- The regulars: **ties share the rank** ("1, 1, 3") and everyone tied for first is gold (List takes a sort value).
+- On the way up: **percentage** improvement — the average index over a member's first half of club rounds vs the second half, ranked by the share taken off ("9.2 → 8.3 · −10%"); four readings minimum (MIN.improvedReadings 3 → 4), 3.0 floor on the starting average. Fewer members qualify on a small club.
+
+**Club story — the same rule (cold review):** a member's round counts for THIS club's story only if it was played in one of this club's games, or is a solo round filed under this club (lib/club-rounds-load). Before, a member of two clubs had their other club's game rounds in both stories. Single-club members: no change.
+
+**Season Wrapped club card (owner, Dec 25: "13 rounds in The 19th Hole but the underlying rounds are under LEMG")**
+- A solo round is filed under whichever club was selected when it was logged, so it could read as a club round. Now a **game round counts for the game's club**, and solo rounds are their own figure: "You played 14 rounds in LEMG games · 12 on your own, filed here · #2 in the club", each tappable to its rounds (`gameClubs` from the season's games; `gameDrill` / `soloDrill`). The RPC and rank are unchanged (by filing). Two members belong to more than one club (owner + one); checked both with the SQL in the chat — only the owner's one game round was misfiled (the update above).
+
+**Cold review:** no P1. Fixed: the club-story club rule above; hole columns show the hole number in the value ("#14 · 19%") so a long course name can't hide it; the club card falls back to the plain line when the game/solo split doesn't account for every filed round (a game not yet ended); MIN.improvedReadings used directly; formats from the period's games; timer bar inside the card's padding; wording.
+
+**Tests:** club-year-rounds 42 (solo), club story render 51 (formats, solo line, columns, ties, timer), club-report (percentage + halves: Ann 11.6 → 9.8, 16%), season-summary (+4: game vs solo per club), season-render 24.
+
+## 212.171.261225 — Season Wrapped: every number opens the rounds behind it; one story player for both stories
+
+**Owner (Dec 25):** "it shows I played 13 rounds in the club The 19th hole — but I cannot tell which rounds these were. I want to redo this such that every data point can be clickable and shows the underlying data" and "make the scrolling the same as the club summary". Deploy THIS build (stacks on 212.168–170); **no migration** (0256 from 212.168 still applies if not yet run).
+
+**What changed**
+- `components/story-player.tsx` — ONE player for Season Wrapped and the club's story: 20 s a card with a countdown, ‹ › arrows, PAUSE / PLAY, tap right/left, hold to pause, last card stops, tall cards scroll. `Tap` is the tappable figure (dotted gold underline + ›); the player ignores taps on it.
+- `lib/season-summary.ts` — every card keeps the rounds behind its figures as `SeasonDrill`s (rounds by id · holes · games · courses): headline rounds / holes / courses / scored-in-BNN / team rounds; index low, the rounds that moved the index, every round behind the chart; best day → its round; birdies (all, eagles, favourite hole, each recent one); the grind (first five, last five with putts, fairway rounds, first half → second half); head to head (won, lost, halved, rival — by game); badges (the round that earned each); clubs ("you played N of the club's rounds" → those rounds, by the rounds' group_id); played-with-most (games together); the short season. `lib/season-matches.ts` adds `gameId` to each match and `gameIds` per partner.
+- `components/season-drill.tsx` — "BEHIND THE NUMBER" panel over the story: a row per round (course · tee · date · gross · to par · differential), per hole or per game; a row opens the round (RoundDetail on the Rounds tab) or the game. Rounds no longer in the list are counted but not shown.
+- `components/season-wrapped.tsx` / `home.tsx` — the modal takes `onOpenRound` / `onOpenGame`; opening one closes the story.
+- The club's story (212.170) now uses the shared player; nothing else there changed.
+- Season Wrapped is computed on open from the rounds the app already has (205.0), so a 2026 story opened on Jan 3 drills just the same — nothing is stored.
+
+**Cold review:** no P1. Fixed: the story's clock stops while a drill panel is open; the club drill says how many team rounds the figure also counts (and lib/team-rounds now carries the game's club); the index low is found by round id (two rounds on one day); scored-in-BNN note; played-with-most labels for scramble games; the panel sits under the sheet's ×; a tap that starts on a figure never flips the card.
+
+**Tests:** lib/season-summary.test.ts (+16 drill assertions), lib/season-render.test.tsx (23: taps, the drill panel, the shared player; .testout-screens/season-drill.html), club story tests unchanged (48).
+
+**Staging:** Rounds → "2026 season summary" (or the Dashboard card) → tap "26 rounds", a badge, "You played N of the club's rounds", won/lost, best day → the panel lists them → tap a row → the round opens. ‹ › and PAUSE as in the club story.
+
+## 212.170.261225 — club story polish (owner, Dec 25, after seeing 212.169 on the phone) + "so far" link under Clubs
+
+Deploy THIS build instead of 212.168/212.169; **migration 0256 unchanged**, nothing new to run.
+
+**Owner's list, all done**
+- The story plays **20 s a card** with a countdown filling the current segment, **‹ › arrows** and a **PAUSE / PLAY** button at the bottom; hold still pauses; the last card stops.
+- Best gross: score · name · course · date. Best net the same, with the **gross in brackets**.
+- "How much golf": the members ladder now picks its rungs from the club's own numbers (from 2/3/5/10/20/30/50/100: only rungs with a smaller, non-zero count than the one before; more than four → the first, the last and two spread evenly between) — never a "0 played 50 or more". Under the club-games line: "N individual rounds recorded by M members". The "averaging N rounds each" line is gone (owner: not useful).
+- The regulars: **top five** by club rounds and **top five** streaks (names and figures); the single "most rounds" highlight is gone.
+- Friendliest and nemesis holes: **three each**, as ranked lists (by rate, ≥ 20 plays).
+- Most improved: **top three** (handicap index first → last reading); closest rivalry: **top three**. The report builder keeps the runners-up in `year.topRounds / topStreaks / topImproved / topRivalries`; a snapshot without them (212.169) still renders the single-winner cards.
+- **The link under Clubs, before Dec 31:** the club page card now shows "The club's 2026 story — so far" for the current year until the edition is published. It is built on request by `GET /api/club-story?club=&year=` (service role; only for an ACTIVE member of that club or a BNN admin; never a test club or an inactive club — every refusal is a 404 so nothing is learned from the status; nothing stored, nobody notified; `Cache-Control: private, no-store`). The club page never shows the card for a test club.. From Dec 31 the same card reads the published snapshot. The sheet says "SO FAR THIS YEAR · PUBLISHED DECEMBER 31" at the top while live.
+
+**Cold review:** no P1; fixed the status-code leak, inactive clubs, cache header, last-card progress, pause cleared on ‹ ›, progress bar clear of the ×, rung spread, rivalry tie-break, test-club card, and the ladder fallback for a 212.169 snapshot. On Jan 1 the card becomes "2027 — so far" beside 2026 (a quiet year until the first rounds) — by design.
+
+**Tests:** lib/club-year-rounds.test.ts (41: rungs incl. four-row cap and no zero rung, three friendliest/nemesis, gross on best net), lib/club-story-render.test.tsx (48: lists, brackets, controls, progress). The route has no unit test — it composes tested loaders; staging test below.
+
+**Staging:** Clubs → members pane → "The club's 2026 story — so far" (2–4 s to build) → read every card against the list above; ‹ › and PAUSE; let a card run its 20 s. Admin preview unchanged.
+
+## 212.169.261225 — the club's year in ROUNDS: "how much golf we played collectively"
+
+**Owner (Dec 24, after seeing 212.168):** the story focused on club games; he wants the club to see how much golf it played collectively — games *and* every individual round: members who played at least one round, 2+, holes played, a gross and net scoring breakdown for the club, how many strokes we all took "to make it more fun and engaging". Mockup approved Dec 24 (Design canvas "Club 2026 story — mockup v2 (all rounds)"). Supersedes 212.168 before it ships: deploy THIS build; **migration 0256 is unchanged** (run it if not yet run; nothing new).
+
+**What changed**
+- `lib/club-year-rounds.ts` — `buildClubRounds(rounds, holes)`: every 18-hole round logged this year by club members who share rounds with the club (profiles.share_rounds_with_club, on by default — the Season standings › Rounds rule), club games and solo rounds alike; same-member/course/day duplicates collapse to one; net off the round's course handicap by stroke index (allocateStrokes); putts, penalties, sand and fairways over the holes where stats were recorded (holeStatsRecorded). Members ladder (1 / 2+ / 10+ / 50+), strokes, gross bands (under 80 / 80s / 90s / 100+) with best, median, average; net bands (under par / level–+4 / +5–+9 / +10+) with best, average to par, net birdies; six hole results; par-or-better %; friendliest and nemesis hole (≥ 20 plays); rounds by month, busiest month and day, winter rounds, days played.
+- `lib/club-rounds-load.ts` — loads the members' rounds and holes for a year (server client when publishing; the admin preview works because admins read all rounds and holes).
+- `buildClubReport(club, period, games, yearRounds?)` — the year extras gain `rounds`; the tick and the admin preview build it for the `<year>-YEAR` period.
+- `lib/club-story.ts` — with rounds behind it (and ≥ 5 rounds) the story runs: cover (members who teed it up, first to last round) → how much golf → every stroke → gross → net → hole by hole → month by month (rounds) → the club games as one card → the people cards as before (courses, regulars, birdies in club games, on the way up, rivalry, standings) → closing. A snapshot without rounds (built by 212.168) still renders the old story. Share card and share text: rounds, holes, strokes, members, club games, birdies — no names.
+- Names: only the best gross and best net rounds name their player; every other number is the club as a whole. No 2025 comparison this year (owner, Dec 24).
+
+**Deploy:** 0256 on staging if not yet → this build → Admin → Club reports → period "2026" → "Open as the club's story" (the preview now reads every member round, ~1–3 s) → PR → 0256 on production if not yet → merge by Dec 28. Fallback and known edges as in 212.168 below; two more edges: a member who turned off "share rounds with club" is not in any club-wide number, including the members count; and the story is only queued for a club with a finished club game this year (0256), so a club whose members log only solo rounds gets none.
+
+**Tests:** lib/club-year-rounds.test.ts (32, hand-checked fixture incl. duplicates, incomplete rounds, stats rule, friendliest/nemesis), lib/club-story-render.test.tsx (41: the rounds story rendered with the real components; .testout-screens/club-story-rounds.html), club-report tests unchanged.
+
+## 212.168.261224 — "Club 2026": the club's year as a story, December 31 at noon
+
+**Migration 0256** (`0256_club_year_story.sql`): staging first (or the nightly mirror), then production BEFORE the code, and before December 31. It recreates `save_club_report` and `due_club_report_emails` and adds the `club-year-story` pg_cron job (Dec 31, 17:00 UTC = noon Eastern). No data change.
+
+**Owner (Dec 24):** "we should have a year end club summary — something like what the club did in 2026 … viewable on the app like a story … we should plan on sending Dec 31st as well." Season Wrapped (9 a.m.) is each member's year; this is the club's, three hours later.
+
+**How it works.** A third club-report period, `<year>-YEAR` (`yearPeriod()` in lib/club-report), through the existing pipeline: the cron job queues one report per club with games this year → the round-email tick builds the snapshot with `buildClubReport`, which for a year period also gathers the **year extras** (games per month, courses and the most-played one, members with 5+ rounds, gross birdies club-wide, holes scored, busiest month, first and last game) → `save_club_report` publishes it and notifies every active member once: "<Club>'s 2026 story is ready — tap to see what the club did this year." linking `/?clubstory=2026&club=<id>`. The year edition is **never emailed** (`due_club_report_emails` skips it) and the club page's "latest report" card ignores it; it has its own card.
+
+**The story** (components/club-story, cards from lib/club-story): cover → by the numbers → month by month (bars; busiest month in gold) → where we played (home course, toughest course) → the regulars (most rounds, longest streak) → the best rounds (best gross/net, the completed-18 rule stated) → birdies (club-wide count, most net birdies, friendliest and nemesis holes) → on the way up (most improved, standouts) → closest rivalry → season standings top five → closing. Cards with nothing to say are skipped; under five games the story is a "quiet year" card and the closing. Same mechanics as Season Wrapped (auto-advance, tap right/left, hold to pause, "see it all at once"), and a share card with the club's headline numbers only — never a member's score, never rank, never money. Entry points: the club page ("The club's 2026 story" card, every published year), the push's deep link (opens the club, then the story), and **Admin → Club reports → period "2026" → "Open as the club's story"** — the real 2026, from the real games, sends nothing. On staging that is production's data, so the owner can read the actual story before the 31st.
+
+**Known edges (by design):** the job runs at noon Eastern on the 31st and the tick builds the snapshot minutes later, so a game that ends later that afternoon is not in the story — a club whose only game of the year is a Dec 31 afternoon round gets no story at all. Months and first/last dates use the UTC calendar day (the quarterly report's convention), so a round that ends after 7 p.m. Eastern on the last day of a month lands in the next month's bar. Holes scored counts a shared card (scramble, alternate shot) once per side; birdies count members' own cards only. A club with fewer than five finished games gets the two-card "quiet year" and its members still get the push (the cold review flagged this for the owner's confirmation).
+
+**If 0256 lands after December 31** the cron has already passed for 2026. The fallback (the owner's "Jan 4") is one statement in the production SQL editor, which runs as `postgres` and so passes `round_email_server_session()`: `select public.queue_club_reports('2026-YEAR', '2026', '2026-01-01', '2026-12-31');` — the round-email tick then builds each club's snapshot and sends the pushes within ten minutes. Safe to re-run (on conflict do nothing).
+
+**Tests:** lib/club-story-render.test.tsx (in `npm test`): the year extras from the real engine on a season shaped like the owner's club (28 games April–October, three courses), a quarterly report has none, every card kind present, quiet-year and no-extras paths, share numbers equal the report, no money, every card rendered with the real components, no undefined/NaN; writes .testout-screens/club-story.html. ci/assert-club-reports.sql: the year edition queues, notifies once per member with the story text and link, and is never due for email in either recipients mode. assert-notification-links: the new link carries no tab. Full local chain 0001–0256.
+
+**Deploy:** 0256 on staging; push; open the staging app → Admin → Club reports → club "Livingston Early Morning Golfers", period "2026" → "Open as the club's story" and read it. PR. On production: 0256, then merge — **by December 28.** On the 31st: Wrapped at 9 a.m., the club story push at about 12:10 p.m. (the tick builds the snapshot within ten minutes of noon). Nothing to do by hand.
+
 ## 212.167.261224 — System health in Admin, and a push when a nightly job fails (fourth cut; the crash is found)
 
 **Migrations 0252, 0253, 0254, 0255** in that order (skip any already in the ledger): staging first (or let the nightly mirror apply them), then production BEFORE the code. 0252 adds `ops_runs`, `ops_record()`, `get_system_health()`; 0253 replaces both functions and adds two columns; 0254 replaces `get_system_health()`; 0255 moves the write function to the server-only `ops` schema as `ops.record()` (SCHEMA.md). No data change.

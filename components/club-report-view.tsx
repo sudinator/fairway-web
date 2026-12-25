@@ -12,7 +12,7 @@ export function ClubReportView({ r }: { r: ClubReport }) {
   if (r.bestNet) tiles.push({ l: "Best net", w: r.bestNet.name, v: `net ${r.bestNet.score} · ${day(r.bestNet.date)}` });
   if (r.standouts.count) tiles.push({ l: "Standout rounds", w: `${r.standouts.count} this period`, v: r.standouts.best ? `best: ${r.standouts.best.name}, ${r.standouts.best.better.toFixed(1)} better than the field` : "" });
   if (r.mostNetBirdies) tiles.push({ l: "Most net birdies", w: r.mostNetBirdies.name, v: String(r.mostNetBirdies.count), b: basis.netBirdies(r) });
-  if (r.mostImproved) tiles.push({ l: "Most improved", w: r.mostImproved.name, v: `index ${r.mostImproved.from.toFixed(1)} → ${r.mostImproved.to.toFixed(1)}`, b: basis.improved(r) });
+  if (r.mostImproved) tiles.push({ l: "Most improved", w: r.mostImproved.name, v: `avg index ${r.mostImproved.from.toFixed(1)} → ${r.mostImproved.to.toFixed(1)}`, b: basis.improved(r) });
   if (r.mostRounds) tiles.push({ l: "Most rounds", w: r.mostRounds.name, v: String(r.mostRounds.count) });
   const box: React.CSSProperties = { background: C.greenLight, borderRadius: 12, padding: "13px 16px", marginTop: 10 };
   const th: React.CSSProperties = { color: C.sage, fontSize: 11, fontWeight: 800, letterSpacing: 1, marginBottom: 4 };

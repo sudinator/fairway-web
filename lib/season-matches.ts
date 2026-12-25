@@ -17,11 +17,11 @@ export type SeasonGame = {
   players: { id?: string; user_id: string | null; display_name: string; scores: (number | null)[] | null; course_handicap?: number | null;
     handicap_index?: number | null; slope?: number | null; rating?: number | null; course_handicap_source?: string | null }[];
 };
-export type SeasonMatch = { opponent: string; opponentId?: string; result: "won" | "lost" | "halved"; played_at: string };
+export type SeasonMatch = { opponent: string; opponentId?: string; result: "won" | "lost" | "halved"; played_at: string; gameId?: string };   // gameId: 212.171, the drill-down
 
-export function seasonMatches(games: SeasonGame[], me: string): { matches: SeasonMatch[]; playedWith: { name: string; games: number }[] } {
+export function seasonMatches(games: SeasonGame[], me: string): { matches: SeasonMatch[]; playedWith: { name: string; games: number; gameIds: string[] }[] } {
   const matches: SeasonMatch[] = [];
-  const shared = new Map<string, { name: string; games: number }>();
+  const shared = new Map<string, { name: string; games: number; gameIds: string[] }>();
   const outcome = (lead: number): SeasonMatch["result"] => (lead > 0 ? "won" : lead < 0 ? "lost" : "halved");
   for (const g of games) {
     const players = g.players || [];
@@ -34,7 +34,7 @@ export function seasonMatches(games: SeasonGame[], me: string): { matches: Seaso
     const seen = new Set<string>();
     for (const p of players) if (key(p) && p.user_id !== me && !seen.has(identity(p))) {
       const id = identity(p); seen.add(id);
-      shared.set(id, { name: p.display_name, games: (shared.get(id)?.games || 0) + 1 });
+      shared.set(id, { name: p.display_name, games: (shared.get(id)?.games || 0) + 1, gameIds: [...(shared.get(id)?.gameIds || []), g.id] });
     }
     const pOf = (k: string) => players.find((p) => key(p) === k);
     const ch = (p: any) => chBasis(p, g.course_par ?? undefined, g.holes_meta?.length);
@@ -44,14 +44,14 @@ export function seasonMatches(games: SeasonGame[], me: string): { matches: Seaso
         const a = pOf(pr.a), b = pOf(pr.b); if (!a || !b) continue;
         const st = matchStatus(resultHoles(g as never, [a, b]) as never, a.scores || [], b.scores || [], ch(a), ch(b), g.allowance_pct ?? 100);
         if (!st.result) continue;
-        matches.push({ opponentId: identity(pr.a === me ? b : a), opponent: (pr.a === me ? b : a).display_name, result: outcome(pr.a === me ? st.lead : -st.lead), played_at: g.played_at });
+        matches.push({ opponentId: identity(pr.a === me ? b : a), opponent: (pr.a === me ? b : a).display_name, result: outcome(pr.a === me ? st.lead : -st.lead), played_at: g.played_at, gameId: g.id });
       }
     }
     if (g.game_type === "colosseum") {   // 212.136: every decided match I was in
       for (const m of colosseumMatches(g as never, players as never)) {
         if ((m.a !== me && m.b !== me) || !m.status.decided) continue;
         const opp = pOf(m.a === me ? m.b : m.a); if (!opp) continue;
-        matches.push({ opponentId: identity(opp), opponent: opp.display_name, result: outcome(m.a === me ? m.status.lead : -m.status.lead), played_at: g.played_at });
+        matches.push({ opponentId: identity(opp), opponent: opp.display_name, result: outcome(m.a === me ? m.status.lead : -m.status.lead), played_at: g.played_at, gameId: g.id });
       }
     }
     if (g.game_type === "trifecta") {
@@ -64,7 +64,7 @@ export function seasonMatches(games: SeasonGame[], me: string): { matches: Seaso
           if (c.kind !== "single" || !c.settled || (!c.aIds.includes(me) && !c.bIds.includes(me))) continue;
           const opp = (c.aIds.includes(me) ? c.bIds : c.aIds).map((id) => pOf(id)?.display_name ?? "?").join(" & ");
           const oppIds = (c.aIds.includes(me) ? c.bIds : c.aIds).map((id) => pOf(id)).filter((p): p is NonNullable<typeof p> => !!p).map(identity).sort();
-          matches.push({ opponentId: oppIds.length === 1 ? oppIds[0] : JSON.stringify(oppIds), opponent: opp, result: outcome(iAmA ? c.lead : -c.lead), played_at: g.played_at });
+          matches.push({ opponentId: oppIds.length === 1 ? oppIds[0] : JSON.stringify(oppIds), opponent: opp, result: outcome(iAmA ? c.lead : -c.lead), played_at: g.played_at, gameId: g.id });
         }
       }
     }

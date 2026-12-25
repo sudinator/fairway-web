@@ -20,7 +20,8 @@ export function ClubLatestReport({ groupId, showEmpty = false }: { groupId: stri
     setR(null); setOpen(false); setError(null); setLoading(true);
     void (async () => {
       try {
-        const { data, error: readError } = await supabase.from("club_reports").select("snapshot").eq("group_id", groupId).not("snapshot", "is", null)
+        // 212.168: the year edition (<year>-YEAR) is the club's story, with its own card — this card is the latest quarterly report
+        const { data, error: readError } = await supabase.from("club_reports").select("snapshot").eq("group_id", groupId).not("snapshot", "is", null).not("period_key", "like", "%-YEAR")
           .order("published_at", { ascending: false }).limit(1).maybeSingle();
         if (readError) throw readError;
         if (live) setR((data?.snapshot as ClubReport) ?? null);

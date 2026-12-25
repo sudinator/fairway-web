@@ -1,3 +1,9 @@
+## 212.168 — the club's year as a story (0256)
+- `save_club_report` — a `<year>-YEAR` period notifies with the story text and `/?clubstory=<year>&club=<id>`; other periods unchanged.
+- `due_club_report_emails` — skips `<year>-YEAR` reports: the year edition is in-app only.
+- pg_cron `club-year-story`, `0 17 31 12 *` → `queue_club_reports('<year>-YEAR', '<year>', Jan 1, Dec 31)`.
+- Snapshot shape: `ClubReport.year` (lib/club-report `ClubYearExtras`) present only for year periods. Test: ci/assert-club-reports.sql.
+
 ## 212.167 — the system's health in the app, and a push when a nightly job fails (0252–0255)
 - `ops_runs` — one row per recorded workflow run (`job` backup|mirror, `ran_at`, `ok`, `detail`, `db_bytes`, 0253: `cron_failed`, `cron_failures`). RLS on, no policies, no browser grants: written only through `ops_record()` (postgres — the backup workflow's single production write), read only through `get_system_health()`.
 - `ops.record(job, ran_at, ok, detail, db_bytes, cron_failed, cron_failures)` (0255; in the server-only `ops` schema — app roles have no usage; earlier `public.ops_record` signatures dropped) — inserts (a repeat of the same job+ran_at is ignored); when `ok` is false, or the row carries failed scheduled jobs, one `ops_alert` notification per ACTIVE system admin (pushed by /api/push). Revoked from anon/authenticated.

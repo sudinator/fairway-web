@@ -11,7 +11,7 @@ import { scrambleResults } from "./scramble-game";
 import { scrambleTeamsOf, cupSideNames, type ScrambleGroup } from "./scramble-teams";
 
 export type TeamRound = {
-  gameId: string; date: string; course: string; format: "scramble" | "alt_shot";
+  gameId: string; groupId?: string | null; date: string; course: string; format: "scramble" | "alt_shot";
   /** "Team 2", a Cup side, or the partner's name for alternate shot */
   team: string;
   holes: number;
@@ -50,7 +50,7 @@ export function teamRoundsFrom(games: { game: Game; players: Player[]; rows: Alt
       const partner = (f[side] as string[]).filter((k) => k !== key).map((k) => players.find((p) => pkey(p) === k)?.display_name).filter(Boolean);
       team = partner.length ? `with ${partner.join(" & ")}` : "Alternate shot";
     }
-    out.push({ gameId: game.id, date: String((game as { played_at?: string }).played_at || "").slice(0, 10), course: game.course || "", format: game.game_type as TeamRound["format"], team, holes, result });
+    out.push({ gameId: game.id, groupId: (game as { group_id?: string | null }).group_id ?? null, date: String((game as { played_at?: string }).played_at || "").slice(0, 10), course: game.course || "", format: game.game_type as TeamRound["format"], team, holes, result });
   }
   return out.sort((x, y) => y.date.localeCompare(x.date));
 }

@@ -20,8 +20,10 @@ import { penaltyLabel } from "@/lib/round-penalties";
 
 const ROUND_TIER_COLOR: Record<string, string> = { common: C.sage, rare: "#7FB8FF", elite: C.gold };
 
-export function RoundDetail({ round, ghinNumber, playerName, priorRounds, userEmail, onBack, onEdit, onDelete, onRoundUpdated }: {
-  round: Round; ghinNumber?: string | null; playerName?: string; priorRounds?: Round[]; userEmail?: string | null; onBack: () => void; onEdit: () => void; onDelete: () => void; onRoundUpdated?: (round: Round) => void;
+export function RoundDetail({ round, ghinNumber, playerName, priorRounds, userEmail, onBack, backLabel = "‹ Back", onEdit, onDelete, onRoundUpdated }: {
+  round: Round; ghinNumber?: string | null; playerName?: string; priorRounds?: Round[]; userEmail?: string | null; onBack: () => void;
+  /** 212.173: says where back goes when the round was opened from somewhere other than the list ("‹ Back to the list") */
+  backLabel?: string; onEdit: () => void; onDelete: () => void; onRoundUpdated?: (round: Round) => void;
 }) {
   const gross = isGrossOnly(round);
   const [showGhin, setShowGhin] = useState(false);
@@ -40,7 +42,7 @@ export function RoundDetail({ round, ghinNumber, playerName, priorRounds, userEm
     <div>
       {/* Top row: Back on the left, title fills the rest */}
       <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
-        <button style={btn(false)} onClick={onBack}>‹ Back</button>
+        <button style={{ ...btn(false), whiteSpace: "nowrap" }} onClick={onBack}>{backLabel}</button>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ color: C.cream, fontFamily: "Georgia, serif", fontSize: 22, fontWeight: 700 }}>
             {round.course}{round.tee_name ? ` · ${round.tee_name}` : ""}

@@ -6,7 +6,7 @@ import { parseAppLink } from "@/lib/app-links";
 import { fetchAll, fetchAllIn } from "@/lib/fetch-all";
 import { prepareRound } from "@/lib/round-prep";
 import { RoundRecovery } from "@/components/round-recovery";
-import { SeasonWrappedEntry } from "@/components/season-wrapped";
+import { SeasonWrappedEntry, type SeasonResume } from "@/components/season-wrapped";
 
 import { ScoringDeviceNotice, usePrimaryScoringDevice } from "@/components/scoring-device";
 import { recordPhoneDiagnostic } from "@/lib/phone-diagnostics";
@@ -248,7 +248,7 @@ export function Home({ session }: { session: any }) {
     loadTeamRounds(createClient(), uid, { excludeTestClubs: true }).then((x) => { if (live) setTeamRounds(x); }).catch(() => {});
     return () => { live = false; };
   }, [session?.user?.id, tab]);
-  const [openGameReturnTab, setOpenGameReturnTab] = useState<"admin" | "profile" | null>(null);
+  const [openGameReturnTab, setOpenGameReturnTab] = useState<"admin" | "profile" | "rounds" | null>(null);
   useEffect(() => { if (tab !== "games") { setGameSeed(null); setOpenGameId(null); setOpenGameReturnTab(null); } }, [tab]);
   const [stage, setStage] = useState<null | "setup" | { round: Round }>(null);
   // Tracks the in-progress round draft so we can show a "Resume" banner from any
@@ -272,6 +272,10 @@ export function Home({ session }: { session: any }) {
   // 210.10: a notification about a club (approved, its report…) links /?tab=groups&club=<id> — refresh the member's
   // clubs (a just-approved club isn't in the list yet), select that club, and open Clubs.
   const [deepClubId, setDeepClubId] = useState<string | null>(null);
+  // 212.168: /?clubstory=<year>&club=<id> opens the club's year story once that club is selected.
+  // 212.168: the story opens only once the linked club is the active one — never another club's modal by fallback
+  const [clubStoryYear, setClubStoryYear] = useState<{ year: number; club: string } | null>(null);
+  const clearClubStoryYear = useCallback(() => setClubStoryYear(null), []);
   // Remembered until that club is actually selected — so the app's own startup load of clubs (which may finish
   // after the deep link's refresh) can't put the member back on their usual club.
   const pendingClubRef = useRef<string | null>(null);
@@ -281,9 +285,10 @@ export function Home({ session }: { session: any }) {
     try {
       const l = parseAppLink(window.location.search);   // lib/app-links — the same reading as an in-app tap
       if (l.club) setDeepClubId(l.club);
+      if (l.clubStory && l.club) setClubStoryYear({ year: l.clubStory, club: l.club });
       if (l.tab) setTab(l.tab as Tab);
       if (l.tab || l.club) {
-        const url = new URL(window.location.href); url.searchParams.delete("tab"); url.searchParams.delete("club");
+        const url = new URL(window.location.href); url.searchParams.delete("tab"); url.searchParams.delete("club"); url.searchParams.delete("clubstory");
         window.history.replaceState({}, "", url.pathname + url.search);
       }
     } catch { /* ignore */ }
@@ -296,7 +301,7 @@ export function Home({ session }: { session: any }) {
     try {
       const l = parseAppLink(link);   // lib/app-links — the same reading as opening from a phone notification
       setStage(null); setViewing(null); setMoreOpen(false); setReturnTab(null);
-      if (l.club) { setDeepClubId(l.club); setTab("groups"); }
+      if (l.club) { setDeepClubId(l.club); if (l.clubStory) setClubStoryYear({ year: l.clubStory, club: l.club }); setTab("groups"); }
       else if (l.wrapped) { setWrappedYear(l.wrapped); setTab("dashboard"); }
       else if (l.game) { setDeepGameCode(l.game); setTab("games"); }
       else if (l.teeTime) { setDeepTeeId(l.teeTime); setTab("teetimes"); }
@@ -718,6 +723,13 @@ export function Home({ session }: { session: any }) {
     await loadGroups();
   };
 
+  // 212.171: Season Wrapped's drill-down opens a round (the Rounds tab's detail) or a game. 212.173: the story remembers
+  // where it was (seasonResume); the round's or game's back returns to Rounds, where the story reopens at that list.
+  const [seasonResume, setSeasonResume] = useState<SeasonResume | null>(null);
+  useEffect(() => { if (tab !== "rounds" && tab !== "games") setSeasonResume(null); }, [tab]);
+  const openSeasonRound = (r: Round, back: SeasonResume) => { setSeasonResume(back); setStage(null); setMoreOpen(false); setReturnTab(null); setViewing(r); setTab("rounds"); };
+  const openSeasonGame = (id: string, back: SeasonResume) => { setSeasonResume(back); setStage(null); setViewing(null); setMoreOpen(false); setReturnTab(null); setGameSeed(null); setOpenGameReturnTab("rounds"); setOpenGameId(id); setTab("games"); };
+  const clearSeasonResume = useCallback(() => setSeasonResume(null), []);
   const inFlow = stage || viewing;
   const [moreOpen, setMoreOpen] = useState(false);
   const activeGroup = groups.find((g) => g.id === activeGroupId) || groups[0] || null;
@@ -981,9 +993,9 @@ export function Home({ session }: { session: any }) {
           <RoundDetail round={viewing} ghinNumber={profile?.ghin_number || null} playerName={displayName}
             priorRounds={rounds.filter((r) => r.id !== viewing.id)}
             userEmail={user?.email || null}
-            onBack={() => setViewing(null)}
-            onEdit={() => { setStage({ round: viewing }); setViewing(null); }}
-            onDelete={async () => { await deleteRound(viewing.id); setViewing(null); }}
+            onBack={() => setViewing(null)} backLabel={seasonResume ? "‹ Back to the list" : undefined}
+            onEdit={() => { setSeasonResume(null); setStage({ round: viewing }); setViewing(null); }}
+            onDelete={async () => { setSeasonResume(null); await deleteRound(viewing.id); setViewing(null); }}
             onRoundUpdated={(nextRound) => {
               setViewing(nextRound);
               setRounds((current) => current.map((r) => r.id === nextRound.id ? nextRound : r));
@@ -995,7 +1007,7 @@ export function Home({ session }: { session: any }) {
             <CoursesLibrary user={user} activeGroupId={activeGroup.id} />
           </>
         ) : tab === "players" || tab === "groups" ? (
-          <ClubHub user={user} groups={groups} activeGroupId={activeGroupId} onGroupsChanged={loadGroups} onActiveGroupChange={chooseGroup} onGroupDeleted={onGroupDeleted} initialPane={returnTab === "admin" && tab === "groups" ? "settings" : "members"} />
+          <ClubHub user={user} groups={groups} activeGroupId={activeGroupId} onGroupsChanged={loadGroups} onActiveGroupChange={chooseGroup} onGroupDeleted={onGroupDeleted} initialPane={returnTab === "admin" && tab === "groups" ? "settings" : "members"} openStoryYear={clubStoryYear && clubStoryYear.club === activeGroupId ? clubStoryYear.year : null} onStoryOpened={clearClubStoryYear} />
         ) : tab === "admin" && (profile?.is_admin || activeGroup?.role === "admin") ? (
           <AdminHome
             user={user}
@@ -1025,14 +1037,14 @@ export function Home({ session }: { session: any }) {
           <div style={{ color: C.sage, textAlign: "center", padding: 40 }}>Loading your rounds…</div>
         ) : tab === "dashboard" ? (
           <>
-          <SeasonWrappedEntry rounds={rounds} userId={user.id} name={displayName} variant="dashboard" openYear={wrappedYear} onOpened={clearWrappedYear} seenYears={(profile?.season_wrapped_seen as number[] | undefined) || []} />
+          <SeasonWrappedEntry rounds={rounds} userId={user.id} name={displayName} variant="dashboard" openYear={wrappedYear} onOpened={clearWrappedYear} seenYears={(profile?.season_wrapped_seen as number[] | undefined) || []} onOpenRound={openSeasonRound} onOpenGame={openSeasonGame} />
           <Dashboard rounds={rounds} name={displayName} onOpen={setViewing} currentIndex={index} saveIndex={saveIndex}
             userEmail={user?.email || null} userId={user.id} savedCoach={profile?.dashboard_ai || null} onCoachSaved={loadProfile}
             onViewAchievements={() => { setTab("profile"); setTimeout(() => document.getElementById("achievements-wall")?.scrollIntoView({ behavior: "smooth", block: "start" }), 140); }} />
           </>
         ) : (
           <>
-          <SeasonWrappedEntry rounds={rounds} userId={user.id} name={displayName} variant="rounds" />
+          <SeasonWrappedEntry rounds={rounds} userId={user.id} name={displayName} variant="rounds" onOpenRound={openSeasonRound} onOpenGame={openSeasonGame} resume={seasonResume} onResumed={clearSeasonResume} />
           <RoundsList rounds={rounds} onOpen={setViewing} />
           <TeamRoundsList items={teamRounds} onOpenGame={(gid) => { setGameSeed(null); setOpenGameId(gid); setTab("games"); }} />
           </>
@@ -1093,7 +1105,7 @@ export function Home({ session }: { session: any }) {
             <>
               {primary.map((p) =>
                 <React.Fragment key={p.key}>
-                  {item(tab === p.key && !inFlow, p.icon, p.label, () => { setTab(p.key); setReturnTab(null); setStage(null); setViewing(null); setMoreOpen(false); })}
+                  {item(tab === p.key && !inFlow, p.icon, p.label, () => { setTab(p.key); setReturnTab(null); setStage(null); setViewing(null); setMoreOpen(false); setSeasonResume(null); })}
                 </React.Fragment>
               )}
               {item(moreOpen || (["players","groups","admin","help","profile","money","teetimes","notifications"].includes(tab) && !inFlow), "⋯", "More", () => setMoreOpen((v) => !v))}
@@ -1131,7 +1143,7 @@ export function Home({ session }: { session: any }) {
                 { key: "notifications", label: "Notifications", show: true },
               ];
               return more.filter((m) => m.show).map((m) => (
-                <button key={m.key} onClick={() => { setTab(m.key); setReturnTab(null); setStage(null); setViewing(null); setMoreOpen(false); }}
+                <button key={m.key} onClick={() => { setTab(m.key); setReturnTab(null); setStage(null); setViewing(null); setMoreOpen(false); setSeasonResume(null); }}
                   style={{
                     display: "block", width: "100%", textAlign: "left",
                     background: tab === m.key && !inFlow ? C.green : "none", border: "none", cursor: "pointer",
