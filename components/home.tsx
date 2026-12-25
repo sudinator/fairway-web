@@ -6,7 +6,7 @@ import { parseAppLink } from "@/lib/app-links";
 import { fetchAll, fetchAllIn } from "@/lib/fetch-all";
 import { prepareRound } from "@/lib/round-prep";
 import { RoundRecovery } from "@/components/round-recovery";
-import { SeasonWrappedEntry } from "@/components/season-wrapped";
+import { SeasonWrappedEntry, type SeasonResume } from "@/components/season-wrapped";
 
 import { ScoringDeviceNotice, usePrimaryScoringDevice } from "@/components/scoring-device";
 import { recordPhoneDiagnostic } from "@/lib/phone-diagnostics";
@@ -248,7 +248,7 @@ export function Home({ session }: { session: any }) {
     loadTeamRounds(createClient(), uid, { excludeTestClubs: true }).then((x) => { if (live) setTeamRounds(x); }).catch(() => {});
     return () => { live = false; };
   }, [session?.user?.id, tab]);
-  const [openGameReturnTab, setOpenGameReturnTab] = useState<"admin" | "profile" | null>(null);
+  const [openGameReturnTab, setOpenGameReturnTab] = useState<"admin" | "profile" | "rounds" | null>(null);
   useEffect(() => { if (tab !== "games") { setGameSeed(null); setOpenGameId(null); setOpenGameReturnTab(null); } }, [tab]);
   const [stage, setStage] = useState<null | "setup" | { round: Round }>(null);
   // Tracks the in-progress round draft so we can show a "Resume" banner from any
@@ -723,9 +723,13 @@ export function Home({ session }: { session: any }) {
     await loadGroups();
   };
 
-  // 212.171: Season Wrapped's drill-down opens a round (the Rounds tab's detail) or a game
-  const openSeasonRound = (r: Round) => { setStage(null); setMoreOpen(false); setReturnTab(null); setViewing(r); setTab("rounds"); };
-  const openSeasonGame = (id: string) => { setStage(null); setViewing(null); setMoreOpen(false); setReturnTab(null); setGameSeed(null); setOpenGameReturnTab(null); setOpenGameId(id); setTab("games"); };
+  // 212.171: Season Wrapped's drill-down opens a round (the Rounds tab's detail) or a game. 212.173: the story remembers
+  // where it was (seasonResume); the round's or game's back returns to Rounds, where the story reopens at that list.
+  const [seasonResume, setSeasonResume] = useState<SeasonResume | null>(null);
+  useEffect(() => { if (tab !== "rounds" && tab !== "games") setSeasonResume(null); }, [tab]);
+  const openSeasonRound = (r: Round, back: SeasonResume) => { setSeasonResume(back); setStage(null); setMoreOpen(false); setReturnTab(null); setViewing(r); setTab("rounds"); };
+  const openSeasonGame = (id: string, back: SeasonResume) => { setSeasonResume(back); setStage(null); setViewing(null); setMoreOpen(false); setReturnTab(null); setGameSeed(null); setOpenGameReturnTab("rounds"); setOpenGameId(id); setTab("games"); };
+  const clearSeasonResume = useCallback(() => setSeasonResume(null), []);
   const inFlow = stage || viewing;
   const [moreOpen, setMoreOpen] = useState(false);
   const activeGroup = groups.find((g) => g.id === activeGroupId) || groups[0] || null;
@@ -989,9 +993,9 @@ export function Home({ session }: { session: any }) {
           <RoundDetail round={viewing} ghinNumber={profile?.ghin_number || null} playerName={displayName}
             priorRounds={rounds.filter((r) => r.id !== viewing.id)}
             userEmail={user?.email || null}
-            onBack={() => setViewing(null)}
-            onEdit={() => { setStage({ round: viewing }); setViewing(null); }}
-            onDelete={async () => { await deleteRound(viewing.id); setViewing(null); }}
+            onBack={() => setViewing(null)} backLabel={seasonResume ? "‹ Back to the list" : undefined}
+            onEdit={() => { setSeasonResume(null); setStage({ round: viewing }); setViewing(null); }}
+            onDelete={async () => { setSeasonResume(null); await deleteRound(viewing.id); setViewing(null); }}
             onRoundUpdated={(nextRound) => {
               setViewing(nextRound);
               setRounds((current) => current.map((r) => r.id === nextRound.id ? nextRound : r));
@@ -1040,7 +1044,7 @@ export function Home({ session }: { session: any }) {
           </>
         ) : (
           <>
-          <SeasonWrappedEntry rounds={rounds} userId={user.id} name={displayName} variant="rounds" onOpenRound={openSeasonRound} onOpenGame={openSeasonGame} />
+          <SeasonWrappedEntry rounds={rounds} userId={user.id} name={displayName} variant="rounds" onOpenRound={openSeasonRound} onOpenGame={openSeasonGame} resume={seasonResume} onResumed={clearSeasonResume} />
           <RoundsList rounds={rounds} onOpen={setViewing} />
           <TeamRoundsList items={teamRounds} onOpenGame={(gid) => { setGameSeed(null); setOpenGameId(gid); setTab("games"); }} />
           </>
@@ -1101,7 +1105,7 @@ export function Home({ session }: { session: any }) {
             <>
               {primary.map((p) =>
                 <React.Fragment key={p.key}>
-                  {item(tab === p.key && !inFlow, p.icon, p.label, () => { setTab(p.key); setReturnTab(null); setStage(null); setViewing(null); setMoreOpen(false); })}
+                  {item(tab === p.key && !inFlow, p.icon, p.label, () => { setTab(p.key); setReturnTab(null); setStage(null); setViewing(null); setMoreOpen(false); setSeasonResume(null); })}
                 </React.Fragment>
               )}
               {item(moreOpen || (["players","groups","admin","help","profile","money","teetimes","notifications"].includes(tab) && !inFlow), "⋯", "More", () => setMoreOpen((v) => !v))}
@@ -1139,7 +1143,7 @@ export function Home({ session }: { session: any }) {
                 { key: "notifications", label: "Notifications", show: true },
               ];
               return more.filter((m) => m.show).map((m) => (
-                <button key={m.key} onClick={() => { setTab(m.key); setReturnTab(null); setStage(null); setViewing(null); setMoreOpen(false); }}
+                <button key={m.key} onClick={() => { setTab(m.key); setReturnTab(null); setStage(null); setViewing(null); setMoreOpen(false); setSeasonResume(null); }}
                   style={{
                     display: "block", width: "100%", textAlign: "left",
                     background: tab === m.key && !inFlow ? C.green : "none", border: "none", cursor: "pointer",

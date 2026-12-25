@@ -1,3 +1,31 @@
+## 212.174.261225 — the club's story under Clubs: published year-end stories only, two on show
+
+Stacks on 212.173; **no migration**.
+
+**Owner, Dec 25: "the club summary should show up as a clickable link under the Clubs menu, just once a year"**
+- The gold row under Clubs now lists only **published** year-end stories (the Dec 31 send writes the snapshot), newest first — the **two most recent** on show, older ones behind **"Earlier years (n) ▾"**. In production there is no "— so far" row any more (the /api/club-story preview still answers for the share link).
+- Staging keeps the "The club's 2026 story — so far" row for testing; a deep link (`/?club-story=YYYY`) still opens the live preview for an unpublished year.
+- `clubStoryRows(published, thisYear, staging)` in components/club-story.tsx holds the rule (6 tests).
+
+**212.173's CI failure ("season entry 9 → 6, season wrapped 28 → 24")** — the commit carried 212.173's assertion baseline but the OLD `lib/season-render.test.tsx` and `lib/season-entry-render.test.tsx` (6 and 24 are exactly 212.172's counts): two files of the package never reached the repo. This package carries both again, plus **`ci/tree_manifest.json`** (sha256 of every packaged file, written last) and **`ci/check_tree_manifest.py`**, now the first step of `ci:app` (the application lane, and `npm run ci` locally): a checkout that is not the tested package fails at once and names every missing or differing file.
+
+## 212.173.261225 — Season Wrapped: one "SEE THE ROUNDS ›" row per card (option D) + a way back to where you started
+
+Stacks on 212.172; **no migration**, no data change.
+
+**Tap affordance (owner, Dec 25: "the underline doesn't look so great" — mockup D chosen)**
+- The figures on every Season Wrapped card are plain text again — no dotted underline, no chevrons in the prose.
+- One gold row at the foot of each card — **SEE THE ROUNDS ›** (headline, grind, badges, clubs, short season), **SEE THE ROUNDS BEHIND THE CHART ›** (index), **OPEN THIS ROUND ›** (best day), **SEE EVERY BIRDIE ›** (birdies), **SEE THE MATCHES ›** (head to head) — opens BEHIND THE NUMBER with a **section per figure** on that card (e.g. "YOUR ROUNDS THIS YEAR", "WHERE YOU PLAYED"); a card with one figure opens that list alone. The closing card has no row. (components/story-player `SeeRow`; lib/season-summary `sections` drill.)
+
+**Back navigation (owner: "there must be a way to click back all the way to where I started")**
+- The story's back button is a labelled pill, **‹ Story** (`BackPill`, components/season-drill) — one shape, always saying where it goes.
+- Opening a round or a game from the list no longer loses the story: the round's back button reads **‹ Back to the list** and returns to BEHIND THE NUMBER at the same list; ‹ Story returns to the **card you left** (the player resumes there, paused until you tap play or move). A game's back does the same via the Rounds tab. (components/home `seasonResume`; `SeasonWrappedEntry` `resume`; `StoryPlayer` `initialIndex`.) Tapping any nav tab drops the trail. × anywhere closes the lot.
+
+**Club story (owner, Dec 25: "Season standings are for club games — it's not clear")**
+- The standings card is headed **SEASON STANDINGS · CLUB GAMES** and says underneath: wins in the club's ended games this year (the formats listed), players with five or more club games, rounds played on their own don't count.
+
+**Tests:** season render (one row per card and nothing else tappable, row labels, sections panel with 26 rounds in the first section, back pill, player starts on the card it was left at); full bar green.
+
 ## 212.172.261225 — club story polish II (owner's Dec 25 list) + Season Wrapped club rounds told from solo rounds
 
 Stacks on 212.171; **no migration**. One-off data repair (owner's own misfiled game round), staging then production:

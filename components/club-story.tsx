@@ -13,6 +13,7 @@ import { failureMessage } from "@/lib/errors";
 import { useCardExport } from "@/components/share-card";
 import { buildClubStory, clubStoryShareText, monthName, MONTHS, type ClubStory as Story, type ClubStoryCard } from "@/lib/club-story";
 import { completedRoundsNote, basis, type ClubReport } from "@/lib/club-report";
+import { isStagingClient } from "@/lib/auto-score";
 
 const Big = ({ children }: { children: React.ReactNode }) => <div style={{ fontFamily: "Georgia, serif", fontSize: 52, fontWeight: 800, color: C.cream, lineHeight: 1 }}>{children}</div>;
 const Eyebrow = ({ children }: { children: React.ReactNode }) => <div style={{ color: C.gold, fontSize: 11, letterSpacing: 2.4, fontWeight: 800 }}>{children}</div>;
@@ -165,7 +166,7 @@ export function ClubStoryCardView({ card }: { card: ClubStoryCard }) {
       <List rows={card.topRivalries.map((r) => [`${r.a} v ${r.b}`, `${r.aWins}–${r.bWins}${r.halved ? `–${r.halved}` : ""} · ${plural(r.matches, "match", "matches")}`])} /></>)
       : card.rivalry ? (<><Eyebrow>CLOSEST RIVALRY</Eyebrow><Big>{card.rivalry.aWins}–{card.rivalry.bWins}{card.rivalry.halved ? `–${card.rivalry.halved}` : ""}</Big>
       <Line><b>{card.rivalry.a}</b> and <b>{card.rivalry.b}</b>{card.rivalry.matches ? `, over ${plural(card.rivalry.matches, "match", "matches")}` : ""}.</Line></>) : null;
-    case "standings": return (<><Eyebrow>SEASON STANDINGS</Eyebrow>
+    case "standings": return (<><Eyebrow>SEASON STANDINGS · CLUB GAMES</Eyebrow>{/* 212.173 (owner): it wasn't clear these are club games */}
       <div data-club-standings style={{ marginTop: 8 }}>
         {card.rows.slice(0, 5).map((row, i) => (
           <div key={row.name} style={{ display: "flex", alignItems: "baseline", gap: 10, paddingTop: 7, paddingBottom: 7, borderTop: "1px solid rgba(255,255,255,0.08)" }}>
@@ -174,7 +175,7 @@ export function ClubStoryCardView({ card }: { card: ClubStoryCard }) {
             <span style={{ color: C.sage, fontSize: 13, whiteSpace: "nowrap" }}>{plural(row.wins, "win")} · {plural(row.games, "game")}</span>
           </div>
         ))}
-      </div><Line dim>Players with five or more games.</Line></>);
+      </div><Line dim>Wins in the club&apos;s ended games this year — Stableford, stroke play, best ball, trifecta, Colosseum and the Lowdown. Players with five or more club games; rounds played on their own don&apos;t count here.</Line></>);
     case "quiet": return (<><Eyebrow>THE CLUB&apos;S YEAR</Eyebrow><Big>{card.year}</Big><Line>{card.club}</Line><Line dim>{card.games < 0 ? "This edition has no year summary." : card.games === 0 ? "No finished games this year." : `${plural(card.games, "game")} — the full story starts at five.`}</Line></>);
     // 212.169 — the club's year in rounds
     case "golf": { const x = card.rounds; return (<><Eyebrow>HOW MUCH GOLF WE PLAYED</Eyebrow><Big>{plural(x.rounds, "round")}</Big>
@@ -304,16 +305,25 @@ export function ClubStoryModal({ report, groupId, year, livePreview, onClose }: 
 
 /** The club page card: "The club's <year> story" for every published year — and, 212.170, the current year "so far"
  *  before it is published (built on request by the server; only for a member of the club). */
-export function ClubStoryEntry({ groupId, openYear, onOpened, today }: { groupId: string; openYear?: number | null; onOpened?: () => void; today?: Date }) {
+/** 212.174 (owner, Dec 25): the rows under Clubs — published year-end stories only, the two most recent on show, the rest
+ *  behind "Earlier years". The live "— so far" preview row stays on staging alone (and for a year opened by link). */
+export function clubStoryRows(published: number[], thisYear: number, staging: boolean): { shown: number[]; earlier: number[] } {
+  const years = Array.from(new Set(published)).sort((a, b) => b - a);
+  const list = staging && !years.includes(thisYear) ? [thisYear, ...years] : years;
+  return { shown: list.slice(0, 2), earlier: list.slice(2) };
+}
+
+export function ClubStoryEntry({ groupId, openYear, onOpened, today, staging }: { groupId: string; openYear?: number | null; onOpened?: () => void; today?: Date; staging?: boolean }) {
   const thisYear = (today ?? new Date()).getFullYear();
   const supabase = useMemo(() => createClient(), []);
   const [years, setYears] = useState<number[]>([]);
   const [open, setOpen] = useState<number | null>(null);
+  const [more, setMore] = useState(false);
   useEffect(() => {
     let live = true;
     void (async () => {
       try {
-        const { data } = await supabase.from("club_reports").select("period_key").eq("group_id", groupId).like("period_key", "%-YEAR").not("snapshot", "is", null).order("period_key", { ascending: false }).limit(50); // bounded: one row per published year for one club
+        const { data } = await supabase.from("club_reports").select("period_key").eq("group_id", groupId).like("period_key", "%-YEAR").not("snapshot", "is", null).order("period_key", { ascending: false }).limit(50); // bounded: one row per published year for this club
         if (live) setYears(((data || []) as { period_key: string }[]).map((r) => Number(r.period_key.slice(0, 4))).filter((y) => y > 2000));
       } catch { /* the card is optional */ }
     })();
@@ -321,15 +331,20 @@ export function ClubStoryEntry({ groupId, openYear, onOpened, today }: { groupId
   }, [supabase, groupId]);
   useEffect(() => { if (openYear) { setOpen(openYear); onOpened?.(); } }, [openYear, onOpened]);
   const published = new Set(years);
-  const list = published.has(thisYear) ? years : [thisYear, ...years];
+  const { shown, earlier } = clubStoryRows(years, thisYear, staging ?? isStagingClient());
   const modal = open != null ? <ClubStoryModal groupId={groupId} year={open} livePreview={!published.has(open)} onClose={() => setOpen(null)} /> : null;
+  const row = (y: number) => (
+    <button key={y} type="button" data-club-story-entry={y} data-club-story-live={published.has(y) ? undefined : "1"} onClick={() => setOpen(y)} style={{ ...btn(true), width: "100%", marginTop: 12, padding: "13px 16px", fontSize: 15, textAlign: "left", display: "flex", alignItems: "center", gap: 10 }}>
+      <span style={{ fontSize: 22 }}>🏆</span><span style={{ flex: 1 }}>The club&apos;s {y} story{published.has(y) ? "" : " — so far"}</span><span>▶</span>
+    </button>
+  );
   return (
     <>
-      {list.map((y) => (
-        <button key={y} type="button" data-club-story-entry={y} data-club-story-live={published.has(y) ? undefined : "1"} onClick={() => setOpen(y)} style={{ ...btn(true), width: "100%", marginTop: 12, padding: "13px 16px", fontSize: 15, textAlign: "left", display: "flex", alignItems: "center", gap: 10 }}>
-          <span style={{ fontSize: 22 }}>🏆</span><span style={{ flex: 1 }}>The club&apos;s {y} story{published.has(y) ? "" : " — so far"}</span><span>▶</span>
-        </button>
-      ))}
+      {shown.map(row)}
+      {earlier.length > 0 && !more && (
+        <button type="button" data-club-story-more onClick={() => setMore(true)} style={{ ...btn(false), width: "100%", marginTop: 8, fontSize: 12 }}>Earlier years ({earlier.length}) ▾</button>
+      )}
+      {more && earlier.map(row)}
       {modal}
     </>
   );

@@ -44,4 +44,14 @@ document.documentElement.setAttribute("data-env", "staging");
   s.unmount();
 }
 document.documentElement.removeAttribute("data-env");
+// 212.173: coming back from a round opened from the story's list — the entry reopens the story at that list, once
+{
+  let resumed = 0;
+  const resume = { year: 2025, drill: { kind: "rounds" as const, title: "Your rounds this year", roundIds: ["2025-06-01"] }, card: 2 };
+  const s = renderScreen(<SeasonWrappedEntry rounds={rounds} userId="u" name="Amit" variant="rounds" resume={resume} onResumed={() => { resumed++; }} />);
+  ok(!!document.querySelector("[data-season-drill]") && (document.querySelector("[data-season-drill]")?.textContent || "").includes("Your rounds this year"), "resume: the story is open at the list it was left on");
+  ok(!!document.querySelector("[data-back-pill]"), "resume: ‹ Story is there to go back to the card");
+  ok(resumed === 1, `resume consumed once (${resumed})`);
+  s.unmount();
+}
 report("season entry");

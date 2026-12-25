@@ -36,7 +36,9 @@ export type SeasonDrill =
   | { kind: "rounds"; title: string; roundIds: string[]; note?: string }
   | { kind: "holes"; title: string; holes: { roundId: string; hole: number; par: number; strokes: number; date: string; course: string }[] }
   | { kind: "games"; title: string; games: { gameId: string; date: string; label: string }[] }
-  | { kind: "courses"; title: string; courses: { course: string; roundIds: string[]; teamRounds: number }[] };
+  | { kind: "courses"; title: string; courses: { course: string; roundIds: string[]; teamRounds: number }[] }
+  /** 212.173: a card's list — one section per figure on the card */
+  | { kind: "sections"; title: string; sections: SeasonDrill[] };
 
 export type SeasonCard =
   | { kind: "headline"; rounds: number; holes: number; hours: number | null; courses: number; teamRounds?: number;

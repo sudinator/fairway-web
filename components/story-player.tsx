@@ -6,15 +6,17 @@
 import React, { useEffect, useRef, useState } from "react";
 import { C } from "@/lib/golf";
 
-export function StoryPlayer({ cards, autoplay = true, intervalMs = 20000, kindOf, dataAttr = "data-story-card", hold = false }: {
+export function StoryPlayer({ cards, autoplay = true, intervalMs = 20000, kindOf, dataAttr = "data-story-card", hold = false, initialIndex = 0, onIndexChange }: {
   cards: React.ReactNode[]; autoplay?: boolean; intervalMs?: number;
+  /** 212.173: the card to start on (coming back from a round) and the card now showing, reported as it changes */
+  initialIndex?: number; onIndexChange?: (i: number) => void;
   /** something is open over the story (a drill panel): the clock stops */
   hold?: boolean;
   /** the card's kind, written on its frame for tests */
   kindOf?: (k: number) => string;
   dataAttr?: string;
 }) {
-  const [i, setI] = useState(0);
+  const [i, setI] = useState(() => Math.max(0, Math.min(cards.length - 1, initialIndex)));
   const [held, setHeld] = useState(false);       // finger down
   const [stopped, setStopped] = useState(false); // the pause button
   const [progress, setProgress] = useState(0);   // 0–1 of the current card's time
@@ -23,7 +25,8 @@ export function StoryPlayer({ cards, autoplay = true, intervalMs = 20000, kindOf
   const startRef = useRef<number>(Date.now());
   const doneRef = useRef<number>(0);             // ms already spent on this card when paused
   const downOnTap = useRef(false);               // the press began on a tappable figure: never a card flip
-  useEffect(() => { startRef.current = Date.now(); doneRef.current = 0; setProgress(0); }, [i]);
+  const indexChange = useRef(onIndexChange); indexChange.current = onIndexChange;
+  useEffect(() => { startRef.current = Date.now(); doneRef.current = 0; setProgress(0); indexChange.current?.(i); }, [i]);
   useEffect(() => {
     if (!autoplay) return;
     if (paused) { doneRef.current += Date.now() - startRef.current; return; }
@@ -69,13 +72,14 @@ export function StoryPlayer({ cards, autoplay = true, intervalMs = 20000, kindOf
   );
 }
 
-/** A tappable figure inside a story card: dotted underline and a chevron; the player ignores it for tap-to-move. */
-export function Tap({ onTap, children, label }: { onTap?: () => void; children: React.ReactNode; label?: string }) {
-  if (!onTap) return <>{children}</>;
+/** 212.173 (owner, option D): one "SEE THE ROUNDS ›" row at the foot of a card opens the list behind every figure on it.
+ *  The figures themselves are plain text — no underline. The player ignores the row for tap-to-move (data-story-tap). */
+export function SeeRow({ onTap, label, kind }: { onTap?: () => void; label: string; kind?: string }) {
+  if (!onTap) return null;
   return (
-    <button type="button" data-story-tap aria-label={label} onClick={(e) => { e.stopPropagation(); onTap(); }}
-      style={{ background: "none", border: "none", padding: "8px 0", margin: "-8px 0", color: "inherit", font: "inherit", textAlign: "left", cursor: "pointer", textDecoration: "underline dotted", textDecorationColor: C.gold, textDecorationThickness: "1px", textUnderlineOffset: 5 }}>
-      {children}<span aria-hidden style={{ color: C.gold, marginLeft: 4, fontSize: "0.8em" }}>›</span>
+    <button type="button" data-story-tap data-see-row={kind} aria-label={label} onClick={(e) => { e.stopPropagation(); onTap(); }}
+      style={{ display: "flex", alignItems: "center", width: "100%", minHeight: 44, marginTop: 18, padding: "8px 0", background: "none", border: "none", borderTop: "1px solid rgba(255,255,255,0.12)", color: C.gold, fontSize: 11, letterSpacing: 1.2, fontWeight: 800, textAlign: "left", cursor: "pointer" }}>
+      <span style={{ flex: 1 }}>{label.toUpperCase()}</span><span aria-hidden style={{ fontSize: 20, lineHeight: 1 }}>›</span>
     </button>
   );
 }

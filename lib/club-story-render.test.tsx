@@ -7,7 +7,7 @@ import { renderScreen, ok, report } from "./screen-harness";
 import * as React from "react";
 import { buildClubReport, reportPeriods, yearPeriod, isYearPeriod } from "@/lib/club-report";
 import { buildClubStory, clubStoryShareText, MIN_GAMES_FOR_STORY } from "@/lib/club-story";
-import { ClubStoryView, ClubShareCard, ClubStoryCardView } from "@/components/club-story";
+import { ClubStoryView, ClubShareCard, ClubStoryCardView, clubStoryRows } from "@/components/club-story";
 import { buildClubRounds, type YearRoundRow, type YearHoleRow } from "@/lib/club-year-rounds";
 import { writeFileSync, mkdirSync } from "node:fs";
 
@@ -124,4 +124,15 @@ ok(!s2.text.includes("undefined") && !s2.text.includes("NaN") && !s2.text.includ
 const few = buildClubStory(buildClubReport("X", yearPeriod(2026), [], buildClubRounds(2026, yrRounds.slice(0, 3), yrHoles)));
 ok(few.cards[0].kind === "quiet", "under five rounds and no games → quiet year");
 writeFileSync(".testout-screens/club-story-rounds.html", `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Club 2026 story in rounds</title><body style="margin:0;background:#0d2a1f;padding:12px;max-width:420px">${s2.html}</body>`);
+// 212.174 (owner, Dec 25): the rows under Clubs — published year-end stories only, two on show, the rest expandable;
+// the "— so far" preview row on staging alone
+{
+  const r = (p: number[], y: number, st: boolean) => clubStoryRows(p, y, st);
+  ok(JSON.stringify(r([], 2026, false)) === JSON.stringify({ shown: [], earlier: [] }), "production, nothing published: no row (no 'so far')");
+  ok(JSON.stringify(r([], 2026, true)) === JSON.stringify({ shown: [2026], earlier: [] }), "staging, nothing published: the 'so far' row");
+  ok(JSON.stringify(r([2026], 2026, false)) === JSON.stringify({ shown: [2026], earlier: [] }), "published this year: one row");
+  ok(JSON.stringify(r([2026], 2026, true)) === JSON.stringify({ shown: [2026], earlier: [] }), "staging, published this year: no second 'so far' row");
+  ok(JSON.stringify(r([2027, 2028, 2026, 2029], 2030, false)) === JSON.stringify({ shown: [2029, 2028], earlier: [2027, 2026] }), "the two most recent on show, newest first; the rest earlier");
+  ok(JSON.stringify(r([2029, 2028], 2030, true)) === JSON.stringify({ shown: [2030, 2029], earlier: [2028] }), "staging: the 'so far' row counts as one of the two");
+}
 report("club story");

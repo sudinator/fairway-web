@@ -1,6 +1,6 @@
 {
   "name": "fairway-card",
-  "version": "212.172.261225",
+  "version": "212.174.261225",
   "private": true,
   "scripts": {
     "prebuild": "node scripts/check-vapid-key.mjs && node scripts/write-version.mjs",
@@ -22,7 +22,7 @@
     "test:game-recovery": "node ci/test-game-score-recovery.cjs && node ci/test-game-reset.cjs",
     "gallery": "node scripts/design-gallery.mjs",
     "test:charts": "node ci/test-chart-layout.cjs && node ci/test-analytics-browser.cjs",
-    "ci:app": "node scripts/check-deps.mjs || true; npm run test:scoring-device && npm run test:round-editor && npm run test:game-recovery && npm run test:ci-workflow && npm run lint:hooks && npx tsc --noEmit && npm test && node ci/test-ticking-clock.cjs && npm run test:setup-nav && npm run guards:lifecycle && npm run guards",
+    "ci:app": "python3 ci/check_tree_manifest.py && node scripts/check-deps.mjs || true; npm run test:scoring-device && npm run test:round-editor && npm run test:game-recovery && npm run test:ci-workflow && npm run lint:hooks && npx tsc --noEmit && npm test && node ci/test-ticking-clock.cjs && npm run test:setup-nav && npm run guards:lifecycle && npm run guards",
     "test:ci-workflow": "node ci/test-ci-workflow.cjs",
     "test:updates": "node ci/test-automatic-worker.cjs && node ci/test-update-browser.cjs && node ci/test-update-redirect-browser.cjs",
     "test:diagnostics": "node ci/test-phone-diagnostics.cjs && node ci/test-diagnostics-differential.cjs && node ci/test-phone-diagnostics-browser.cjs && node ci/test-update-outcome.cjs"
