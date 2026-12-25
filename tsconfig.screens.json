@@ -29,6 +29,7 @@
     "lib/trifecta-card-render.test.tsx",
     "lib/results-outlook-render.test.tsx",
     "lib/season-render.test.tsx",
+    "lib/club-story-render.test.tsx",
     "lib/game-name.test.ts",
     "lib/course-merge.test.ts",
     "lib/team-colour.test.ts",

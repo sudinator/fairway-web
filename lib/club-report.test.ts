@@ -1,6 +1,6 @@
 function eq(a: unknown, b: unknown, m: string) { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${m}: expected ${JSON.stringify(b)}, got ${JSON.stringify(a)}`); }
 function ok(c: unknown, m: string) { if (!c) throw new Error(m); }
-import { buildClubReport, reportPeriods, basis, rivalryWaiting, waitingNote } from "./club-report";
+import { buildClubReport, reportPeriods, basis, rivalryWaiting, waitingNote, yearPeriod } from "./club-report";
 // 210.0: the club report — a small club season.
 const H18 = Array.from({ length: 18 }, (_, i) => ({ n: i + 1, par: 4, si: i + 1 }));
 const fill = (n: number, v: number) => Array(n).fill(v);
@@ -80,5 +80,11 @@ eq(buildClubReport("Empty", period, []).games, 0, "an empty period is an empty r
   const rounds = rep.rounds ?? rep.totals?.rounds;
   if (rounds !== 6) throw new Error(`a scramble (2 players) and an alternate-shot game (4) count 6 rounds (got ${rounds}; report keys: ${Object.keys(rep).join(",")})`);
   if (rep.bestGross || rep.bestNet) throw new Error("one-ball formats must not produce a best gross / best net");
+  // 212.168: the year edition counts a shared card once per side — 18 (scramble, one side) + 36 (alt shot, two sides) = 54, not 6 × 18
+  const yr = buildClubReport("Test Club", yearPeriod(2026), [
+    { game: { ...sg, played_at: "2026-05-01" } as never, players: [mkP("s1", "S One"), mkP("s2", "S Two")] as never, altScores: rows("t1", "a", "sg") as never },
+    { game: { ...ag, played_at: "2026-05-02" } as never, players: [mkP("a1", "A1"), mkP("a2", "A2"), mkP("a3", "A3"), mkP("a4", "A4")] as never, altScores: [...rows("m1", "a", "ag"), ...rows("m1", "b", "ag")] as never },
+  ]) as any;
+  if (yr.year?.holesPlayed !== 54) throw new Error(`holes scored on shared cards count once per side (got ${yr.year?.holesPlayed}, want 54)`);
 }
 console.log("club-report tests passed");

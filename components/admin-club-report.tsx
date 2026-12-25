@@ -8,6 +8,9 @@ import { createClient } from "@/lib/supabase";
 import { buildClubReport, reportPeriods, type ClubReport } from "@/lib/club-report";
 import { loadClubGames } from "@/lib/club-report-load";
 import { ClubReportView } from "@/components/club-report-view";
+import { ClubStoryModal } from "@/components/club-story";
+import { isYearPeriod } from "@/lib/club-report";
+import { btn } from "@/components/ui";
 
 export function AdminClubReport() {
   const supabase = useMemo(() => createClient(), []);
@@ -16,6 +19,7 @@ export function AdminClubReport() {
   const [clubs, setClubs] = useState<{ id: string; name: string }[]>([]);
   const [club, setClub] = useState(""), [periodKey, setPeriodKey] = useState(periods[periods.length > 1 ? 1 : 0]?.key ?? "");
   const [report, setReport] = useState<ClubReport | null>(null), [err, setErr] = useState<string | null>(null), [busy, setBusy] = useState(false);
+  const [story, setStory] = useState(false);   // 212.168: the year edition, previewed as the story members will see
   useEffect(() => { void fetchAll<{ id: string; name: string }>((f, t) => supabase.from("groups").select("id, name").eq("status", "active").order("name").order("id").range(f, t)).then((list) => { setClubs(list); if (list[0]) setClub((c) => c || list[0].id); })
     .catch((e) => setErr(e instanceof Error ? e.message : String(e))); }, [supabase]);
   useEffect(() => {
@@ -29,7 +33,7 @@ export function AdminClubReport() {
   return (
     <div data-admin-club-report>
       <div style={{ color: C.sage, fontSize: 12.5, lineHeight: 1.5 }}>
-        Preview a club&apos;s report from its real games — nothing is sent. Reports are published on July 1 (January–June) and October 1 (July–September); the whole year is Season Wrapped.
+        Preview a club&apos;s report from its real games — nothing is sent. Reports are published on July 1 (January–June) and October 1 (July–September); the year edition is the club&apos;s story, published December 31 at noon Eastern (212.168).
       </div>
       <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
         <select value={club} onChange={(e) => setClub(e.target.value)} style={{ ...inputStyle, width: "auto", flex: 1, minWidth: 160 }}>
@@ -40,7 +44,11 @@ export function AdminClubReport() {
         </select>
       </div>
       <div style={{ marginTop: 14 }}>
-        {err ? <div style={{ color: C.gold, fontSize: 13 }}>Couldn&apos;t build the report: {err}</div> : busy && !report ? <div style={{ color: C.sage, fontSize: 13 }}>Building the report…</div> : report ? <ClubReportView r={report} /> : null}
+        {err ? <div style={{ color: C.gold, fontSize: 13 }}>Couldn&apos;t build the report: {err}</div> : busy && !report ? <div style={{ color: C.sage, fontSize: 13 }}>Building the report…</div> : report ? <>
+          {isYearPeriod(report.period) && <button type="button" data-admin-club-story onClick={() => setStory(true)} style={{ ...btn(true), width: "100%", marginBottom: 12, fontSize: 14 }}>▶ Open as the club&apos;s story (what members will see)</button>}
+          <ClubReportView r={report} />
+          {story && <ClubStoryModal report={report} onClose={() => setStory(false)} />}
+        </> : null}
       </div>
     </div>
   );

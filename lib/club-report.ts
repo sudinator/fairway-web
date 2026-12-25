@@ -40,15 +40,33 @@ export type ClubReport = {
   /** Nov 2026 (owner): the period's standings snapshot from the ONE standings engine (lib/season-standings) — top five by
    *  wins with their record, so the report and the live table never disagree. Only players with 5+ games in the period. */
   standings?: { name: string; wins: number; games: number; avgPts: number | null; matchRecord: string }[];
+  /** 212.168 (owner, Dec 24): the year edition ("Club 2026" story) carries the shape of the season as well —
+   *  filled only for a `<year>-YEAR` period. Games per month, courses, the regulars, gross birdies club-wide. */
+  year?: ClubYearExtras;
+};
+export type ClubYearExtras = {
+  year: number;
+  gamesByMonth: number[];                                   // 12 entries, January first
+  courses: number;                                          // distinct courses the club played
+  mostPlayedCourse: { course: string; games: number } | null;
+  regulars: number;                                         // members with 5+ rounds in the year
+  grossBirdies: number;                                     // birdies or better on members' own-ball cards
+  holesPlayed: number;                                      // holes with a score, club-wide
+  busiestMonth: { month: number; games: number } | null;    // 1–12
+  firstGame: string | null; lastGame: string | null;       // dates YYYY-MM-DD
 };
 
-/** The two report periods (owner): January–June (sent July 1) and July–September (sent October 1). */
+/** The two report periods (owner): January–June (sent July 1) and July–September (sent October 1) — and, third,
+ *  the whole year (212.168: the "Club <year>" story, queued December 31 at noon Eastern; never emailed). */
 export function reportPeriods(year: number): ReportPeriod[] {
   return [
     { key: `${year}-H1`, label: `January–June ${year}`, from: `${year}-01-01`, to: `${year}-06-30` },
     { key: `${year}-Q3`, label: `July–September ${year}`, from: `${year}-07-01`, to: `${year}-09-30` },
+    yearPeriod(year),
   ];
 }
+export function yearPeriod(year: number): ReportPeriod { return { key: `${year}-YEAR`, label: `${year}`, from: `${year}-01-01`, to: `${year}-12-31` }; }
+export const isYearPeriod = (p: Pick<ReportPeriod, "key">) => /^\d{4}-YEAR$/.test(p.key);
 
 // 210.2 — what counts as a round (owner, Oct 19; BNN's handicap rule, lib/golf adjustedGross):
 //   fewer than 9 holes with real scores → not a round (never scored / abandoned); 9+ → a valid round, even if it
@@ -75,10 +93,19 @@ export function buildClubReport(club: string, period: ReportPeriod, input: Repor
   const holeStats = new Map<string, { course: string; hole: number; par: number; over: number; n: number; birdies: number }>();
   const rivalries = new Map<string, { a: string; b: string; aId: string; aWins: number; bWins: number; halved: number }>();
 
+  // 212.168: the year edition's extras, gathered on the same pass
+  const yr: ClubYearExtras | null = isYearPeriod(period) ? { year: Number(period.key.slice(0, 4)), gamesByMonth: Array(12).fill(0), courses: 0, mostPlayedCourse: null, regulars: 0, grossBirdies: 0, holesPlayed: 0, busiestMonth: null, firstGame: null, lastGame: null } : null;
+  const courseGames = new Map<string, number>();
   for (const { game, players, altScores = [] } of games) {
     const nh = game.holes_meta?.length ?? 18;
     const date = String((game as { played_at?: string }).played_at || "").slice(0, 10);
     const course = game.course || "";
+    if (yr) {
+      const m = Number(date.slice(5, 7)); if (m >= 1 && m <= 12) yr.gamesByMonth[m - 1]++;
+      if (course) courseGames.set(course, (courseGames.get(course) || 0) + 1);
+      if (!yr.firstGame || date < yr.firstGame) yr.firstGame = date;
+      if (!yr.lastGame || date > yr.lastGame) yr.lastGame = date;
+    }
     const holes = (game.holes_meta || []).map((h: { n?: number; par: number; si?: number | null }, i: number) => ({ hole_number: h.n ?? i + 1, par: h.par, stroke_index: h.si ?? null }));
     // Alternate shot: the scores belong to the PAIR — the round counts (games, rounds, attendance, rivalries)
     // but feeds no individual scoring statistic. (210.2)
@@ -95,6 +122,8 @@ export function buildClubReport(club: string, period: ReportPeriod, input: Repor
       // older alternate-shot games (before the canonical store, 0140) kept the scores on the players' own cards
       return side.some((x) => x != null) ? side : (p.scores as (number | null)[]);
     };
+    const sideKey = (p: Player): string => { const k = pkey(p); const f = (game.foursomes || []).find((x) => x.a.includes(k) || x.b.includes(k)); return f ? `${f.id}${f.a.includes(k) ? "a" : "b"}` : k; };
+    const sidesCounted = new Set<string>();
     for (const p0 of players) {
       const p = oneBall ? ({ ...p0, scores: cardOf(p0) } as Player) : p0;
       if (!isRound(p, nh)) continue;
@@ -114,8 +143,11 @@ export function buildClubReport(club: string, period: ReportPeriod, input: Repor
         if (net != null && (!bestNet || net < bestNet.score)) bestNet = { ...who, score: net, course, date };
       }
       const alloc = ch == null ? null : allocateStrokes(holes, ch);
+      // holes scored: a shared card (scramble / alternate shot) counts once per side, not once per player on it
+      if (yr && (!oneBall || !sidesCounted.has(`${game.id}#${sideKey(p0)}`))) { yr.holesPlayed += scores.filter((s) => s != null).length; if (oneBall) sidesCounted.add(`${game.id}#${sideKey(p0)}`); }
       if (individual) scores.forEach((s, i) => {
         const h = holes[i]; if (!h || s == null) return;
+        if (yr && uid && s <= h.par - 1) yr.grossBirdies++;   // members' own cards only (guests have no account)
         const key = `${course}#${h.hole_number}`;
         const hs = holeStats.get(key) || { course, hole: h.hole_number, par: h.par, over: 0, n: 0, birdies: 0 };
         hs.over += s - h.par; hs.n++; if (s <= h.par - 1) hs.birdies++;
@@ -178,7 +210,16 @@ export function buildClubReport(club: string, period: ReportPeriod, input: Repor
     return { name: w.name, userId: w.userId, weeks: best };
   }).filter((x) => x.weeks >= MIN.streakWeeks).sort((a, b) => b.weeks - a.weeks || a.name.localeCompare(b.name))[0] ?? null;
 
+  if (yr) {
+    yr.courses = courseGames.size;
+    const mp = [...courseGames.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0];
+    yr.mostPlayedCourse = mp ? { course: mp[0], games: mp[1] } : null;
+    yr.regulars = [...roundsBy.values()].filter((r) => r.count >= 5).length;
+    const bm = yr.gamesByMonth.reduce((best, n, i) => (n > best.games ? { month: i + 1, games: n } : best), { month: 0, games: 0 });
+    yr.busiestMonth = bm.games > 0 ? bm : null;
+  }
   return {
+    ...(yr ? { year: yr } : {}),
     club, period, games: games.length, rounds, members: members.size, bestGross, bestNet, shortenedRounds,
     standouts: { count: standoutCount, best: bestStandout },
     mostNetBirdies: top(netBirdies), mostRounds: top(roundsBy),

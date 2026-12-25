@@ -1,4 +1,4 @@
--- 0195 (210.1): publishing club reports — who sees them, who's notified, who gets the email.
+-- 0195 (210.1): publishing club reports — who sees them, who's notified, who gets the email. 0256 (212.168): the year story.
 do $$
 declare own uuid := '19500000-0000-0000-0000-0000000000a1'; m1 uuid := '19500000-0000-0000-0000-0000000000a2';
         off uuid := '19500000-0000-0000-0000-0000000000a3'; other uuid := '19500000-0000-0000-0000-0000000000a4';
@@ -28,6 +28,24 @@ begin
   perform public.save_club_report(rid, '{"club":"R195 One","games":1}'::jsonb);
   perform public.save_club_report(rid, '{"club":"R195 One","games":1}'::jsonb);
   if (select count(*) from notifications where type = 'club_report' and group_id = g1) <> 2 then raise exception 'members of the club should be notified once each'; end if;
+  -- 0256 (212.168): the year edition is the club's story — its own notification text and deep link, and never an email
+  update groups set is_test = true where id = g2;    -- 212.168: a test club gets no report of any period
+  perform public.queue_club_reports('2026-YEAR', '2026', '2026-01-01', '2026-12-31');
+  if exists (select 1 from club_reports where group_id = g2 and period_key = '2026-YEAR') then raise exception 'a test club must not get a year story queued'; end if;
+  update groups set is_test = false where id = g2;
+  select id into rid from club_reports where group_id = g1 and period_key = '2026-YEAR';
+  if rid is null then raise exception 'the year edition was not queued for the club with games'; end if;
+  perform public.save_club_report(rid, '{"club":"R195 One","games":1,"year":{"year":2026}}'::jsonb);
+  if (select count(*) from notifications where type = 'club_report' and group_id = g1 and link = '/?clubstory=2026&club=' || g1::text
+        and message = 'R195 One''s 2026 story is ready — tap to see what the club did this year.') <> 2 then
+    raise exception 'the year story should notify each member once with the story link and text'; end if;
+  update app_settings set value = '{"recipients": "everyone"}' where key = 'club_reports';
+  if exists (select 1 from public.due_club_report_emails(50) where report_id = rid) then raise exception 'the year story must never be emailed'; end if;
+  update app_settings set value = '{"recipients": "owner"}' where key = 'club_reports';
+  if exists (select 1 from public.due_club_report_emails(50) where report_id = rid) then raise exception 'the year story must never be emailed (owner mode)'; end if;
+  delete from notifications where group_id = g1 and link like '/?clubstory=%';
+  delete from club_reports where id = rid;
+  select id into rid from club_reports where group_id = g1;
   if (select snapshot->>'club' from club_reports where id = rid) <> 'R195 One' then raise exception 'snapshot not saved'; end if;
   -- members read their own club's published report — not another club's
   execute 'set local role authenticated';

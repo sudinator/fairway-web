@@ -272,6 +272,10 @@ export function Home({ session }: { session: any }) {
   // 210.10: a notification about a club (approved, its report…) links /?tab=groups&club=<id> — refresh the member's
   // clubs (a just-approved club isn't in the list yet), select that club, and open Clubs.
   const [deepClubId, setDeepClubId] = useState<string | null>(null);
+  // 212.168: /?clubstory=<year>&club=<id> opens the club's year story once that club is selected.
+  // 212.168: the story opens only once the linked club is the active one — never another club's modal by fallback
+  const [clubStoryYear, setClubStoryYear] = useState<{ year: number; club: string } | null>(null);
+  const clearClubStoryYear = useCallback(() => setClubStoryYear(null), []);
   // Remembered until that club is actually selected — so the app's own startup load of clubs (which may finish
   // after the deep link's refresh) can't put the member back on their usual club.
   const pendingClubRef = useRef<string | null>(null);
@@ -281,9 +285,10 @@ export function Home({ session }: { session: any }) {
     try {
       const l = parseAppLink(window.location.search);   // lib/app-links — the same reading as an in-app tap
       if (l.club) setDeepClubId(l.club);
+      if (l.clubStory && l.club) setClubStoryYear({ year: l.clubStory, club: l.club });
       if (l.tab) setTab(l.tab as Tab);
       if (l.tab || l.club) {
-        const url = new URL(window.location.href); url.searchParams.delete("tab"); url.searchParams.delete("club");
+        const url = new URL(window.location.href); url.searchParams.delete("tab"); url.searchParams.delete("club"); url.searchParams.delete("clubstory");
         window.history.replaceState({}, "", url.pathname + url.search);
       }
     } catch { /* ignore */ }
@@ -296,7 +301,7 @@ export function Home({ session }: { session: any }) {
     try {
       const l = parseAppLink(link);   // lib/app-links — the same reading as opening from a phone notification
       setStage(null); setViewing(null); setMoreOpen(false); setReturnTab(null);
-      if (l.club) { setDeepClubId(l.club); setTab("groups"); }
+      if (l.club) { setDeepClubId(l.club); if (l.clubStory) setClubStoryYear({ year: l.clubStory, club: l.club }); setTab("groups"); }
       else if (l.wrapped) { setWrappedYear(l.wrapped); setTab("dashboard"); }
       else if (l.game) { setDeepGameCode(l.game); setTab("games"); }
       else if (l.teeTime) { setDeepTeeId(l.teeTime); setTab("teetimes"); }
@@ -995,7 +1000,7 @@ export function Home({ session }: { session: any }) {
             <CoursesLibrary user={user} activeGroupId={activeGroup.id} />
           </>
         ) : tab === "players" || tab === "groups" ? (
-          <ClubHub user={user} groups={groups} activeGroupId={activeGroupId} onGroupsChanged={loadGroups} onActiveGroupChange={chooseGroup} onGroupDeleted={onGroupDeleted} initialPane={returnTab === "admin" && tab === "groups" ? "settings" : "members"} />
+          <ClubHub user={user} groups={groups} activeGroupId={activeGroupId} onGroupsChanged={loadGroups} onActiveGroupChange={chooseGroup} onGroupDeleted={onGroupDeleted} initialPane={returnTab === "admin" && tab === "groups" ? "settings" : "members"} openStoryYear={clubStoryYear && clubStoryYear.club === activeGroupId ? clubStoryYear.year : null} onStoryOpened={clearClubStoryYear} />
         ) : tab === "admin" && (profile?.is_admin || activeGroup?.role === "admin") ? (
           <AdminHome
             user={user}
