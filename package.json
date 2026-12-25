@@ -1,6 +1,6 @@
 {
   "name": "fairway-card",
-  "version": "212.169.261225",
+  "version": "212.170.261225",
   "private": true,
   "scripts": {
     "prebuild": "node scripts/check-vapid-key.mjs && node scripts/write-version.mjs",

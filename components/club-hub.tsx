@@ -46,7 +46,7 @@ function ClubHubContent({ user, groups, activeGroupId, onGroupsChanged, onActive
       {([["members", "Members"], ["settings", "Club settings"]] as const).map(([id, text]) => <button key={id} type="button" role="tab" aria-selected={pane === id} onClick={() => setPane(id)} style={{ background: "none", border: "none", borderBottom: `2px solid ${pane === id ? C.gold : "transparent"}`, color: pane === id ? C.gold : C.sage, padding: "8px 12px", fontSize: 13, fontWeight: 700 }}>{text}</button>)}
     </div>
     <div hidden={pane !== "members"} style={{ display: pane === "members" ? "block" : "none" }}>
-      <ClubStoryEntry key={`story:${active.id}`} groupId={active.id} openYear={openStoryYear} onOpened={onStoryOpened} />   {/* 212.168: the club's year, as a story */}
+      {!active.is_test && <ClubStoryEntry key={`story:${active.id}`} groupId={active.id} openYear={openStoryYear} onOpened={onStoryOpened} />}   {/* 212.168: the club's year, as a story; never for a test club */}
       <SeasonStandings key={`standings:${active.id}`} groupId={active.id} userId={user.id} />   {/* the season's order of merit (Nov 2026) */}
       <ClubLatestReport key={`report:${active.id}`} groupId={active.id} showEmpty />
       <PlayersTab user={user} activeGroupId={active.id} isGroupAdmin={admin} onChanged={onGroupsChanged} directoryTools onSummary={receiveSummary} summaryNow={now} />

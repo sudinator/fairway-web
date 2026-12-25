@@ -16,15 +16,31 @@ import { completedRoundsNote, basis, type ClubReport } from "@/lib/club-report";
 const Big = ({ children }: { children: React.ReactNode }) => <div style={{ fontFamily: "Georgia, serif", fontSize: 52, fontWeight: 800, color: C.cream, lineHeight: 1 }}>{children}</div>;
 const Eyebrow = ({ children }: { children: React.ReactNode }) => <div style={{ color: C.gold, fontSize: 11, letterSpacing: 2.4, fontWeight: 800 }}>{children}</div>;
 const Line = ({ children, dim }: { children: React.ReactNode; dim?: boolean }) => <div style={{ color: dim ? C.sage : C.cream, fontSize: 15, lineHeight: 1.45, marginTop: 10 }}>{children}</div>;
+/** 212.170: a short ranked list — name on the left, figure on the right; the first row in gold. */
+const List = ({ rows }: { rows: [string, string][] }) => (
+  <div data-club-list style={{ marginTop: 6 }}>
+    {rows.map(([a, b], i) => (<div key={`${a}${i}`} style={{ display: "flex", alignItems: "baseline", gap: 10, padding: "8px 0", borderTop: i ? "1px solid rgba(255,255,255,0.06)" : undefined }}>
+      <div style={{ color: C.sage, fontSize: 12, width: 16 }}>{i + 1}</div>
+      <div style={{ flex: 1, color: i === 0 ? C.gold : C.cream, fontSize: 15, fontWeight: 800, minWidth: 0, overflowWrap: "anywhere" }}>{a}</div>
+      <div style={{ color: C.cream, fontSize: 13, whiteSpace: "nowrap" }}>{b}</div>
+    </div>))}
+  </div>
+);
 const Row = ({ label, value, sub }: { label: string; value: React.ReactNode; sub?: string | null }) => (
-  <div style={{ paddingTop: 8, paddingBottom: 8, borderTop: "1px solid rgba(255,255,255,0.08)" }}>
+  <div style={{ paddingTop: 8, paddingBottom: value ? 8 : 0, borderTop: "1px solid rgba(255,255,255,0.08)" }}>
     <div style={{ color: C.sage, fontSize: 11, letterSpacing: 1.2, fontWeight: 800 }}>{label}</div>
-    <div style={{ color: C.cream, fontSize: 20, fontWeight: 800, marginTop: 2 }}>{value}</div>
+    {value ? <div style={{ color: C.cream, fontSize: 20, fontWeight: 800, marginTop: 2 }}>{value}</div> : null}
     {sub ? <div style={{ color: C.sage, fontSize: 12, marginTop: 2 }}>{sub}</div> : null}
   </div>
 );
 const day = (d: string | null | undefined) => (d ? new Date(d + "T12:00:00").toLocaleDateString(undefined, { month: "long", day: "numeric" }) : "");
 const plural = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;
+/** a 212.169 snapshot has no rungs: rebuild them from its fixed ladder, dropping zero and repeated rows */
+const ladderFallback = (l: { atLeast1: number; atLeast2: number; atLeast10: number; atLeast50: number }) => {
+  const out = [{ atLeast: 1, members: l.atLeast1 }];
+  for (const [t, n] of [[2, l.atLeast2], [10, l.atLeast10], [50, l.atLeast50]] as [number, number][]) if (n > 0 && n < out[out.length - 1].members) out.push({ atLeast: t, members: n });
+  return out;
+};
 const daysInYear = (y: number) => ((y % 4 === 0 && y % 100 !== 0) || y % 400 === 0 ? 366 : 365);
 
 function MonthBars({ gamesByMonth, busiest }: { gamesByMonth: number[]; busiest: { month: number; games: number } | null }) {
@@ -104,7 +120,11 @@ export function ClubStoryCardView({ card }: { card: ClubStoryCard }) {
     case "courses": return (<><Eyebrow>WHERE WE PLAYED</Eyebrow><Big>{plural(card.courses, "course")}</Big>
       {card.mostPlayed && <Line>Home course: <b>{card.mostPlayed.course}</b> — {plural(card.mostPlayed.games, "game")}.</Line>}
       {card.toughest && <Line dim>Toughest: {card.toughest.course}, the field averaged {card.toughest.fieldGap.toFixed(1)} over its handicap{card.toughest.games ? ` (${plural(card.toughest.games, "game")})` : ""}.</Line>}</>);
-    case "regular": return (<><Eyebrow>THE REGULARS</Eyebrow>
+    case "regular": return card.topRounds && card.topRounds.length > 0 ? (<><Eyebrow>THE REGULARS</Eyebrow>
+      <Line dim>Most club rounds this year.</Line>
+      <List rows={card.topRounds.map((r) => [r.name, plural(r.count, "round")])} />
+      {card.topStreaks && card.topStreaks.length > 0 && <><Row label="LONGEST STREAKS" value="" /><List rows={card.topStreaks.map((s) => [s.name, `${plural(s.weeks, "week")} in a row`])} /></>}</>)
+      : (<><Eyebrow>THE REGULARS</Eyebrow>
       {card.mostRounds ? <><Big>{card.mostRounds.count}</Big><Line>rounds for <b>{card.mostRounds.name}</b> — the most in the club.</Line></> : <Big>Every week</Big>}
       {card.streak && <Line dim>Longest streak: {card.streak.name}, {plural(card.streak.weeks, "week")} in a row.</Line>}</>);
     case "scores": return (<><Eyebrow>THE BEST ROUNDS</Eyebrow>
@@ -116,9 +136,12 @@ export function ClubStoryCardView({ card }: { card: ClubStoryCard }) {
       {card.mostBirdiedHole && <Row label="FRIENDLIEST HOLE" value={`${card.mostBirdiedHole.course} · hole ${card.mostBirdiedHole.hole}`} sub={`${plural(card.mostBirdiedHole.birdies, "birdie")}${card.mostBirdiedHole.rounds ? ` in ${plural(card.mostBirdiedHole.rounds, "round")}` : ""}`} />}
       {card.nemesisHole && <Row label="NEMESIS HOLE" value={`${card.nemesisHole.course} · hole ${card.nemesisHole.hole}, par ${card.nemesisHole.par}`} sub={`+${card.nemesisHole.vsPar.toFixed(1)} against par on average${card.nemesisHole.rounds ? ` · ${plural(card.nemesisHole.rounds, "round")}` : ""}`} />}</>);
     case "improved": return (<><Eyebrow>ON THE WAY UP</Eyebrow>
-      {card.mostImproved ? <><Big>{card.mostImproved.from.toFixed(1)} → {card.mostImproved.to.toFixed(1)}</Big><Line>Most improved: <b>{card.mostImproved.name}</b>{card.mostImproved.readings ? ` — over ${plural(card.mostImproved.readings, "round")}` : ""}.</Line></> : <Big>{card.standouts.count}</Big>}
+      {card.topImproved && card.topImproved.length > 1 && <><Line dim>Handicap index, first reading to last.</Line><List rows={card.topImproved.map((x) => [x.name, `${x.from.toFixed(1)} → ${x.to.toFixed(1)}`])} /></>}
+      {card.topImproved && card.topImproved.length > 1 ? null : card.mostImproved ? <><Big>{card.mostImproved.from.toFixed(1)} → {card.mostImproved.to.toFixed(1)}</Big><Line>Most improved: <b>{card.mostImproved.name}</b>{card.mostImproved.readings ? ` — over ${plural(card.mostImproved.readings, "round")}` : ""}.</Line></> : <Big>{card.standouts.count}</Big>}
       {card.standouts.count > 0 && <Line dim>{plural(card.standouts.count, "standout round")} this year{card.standouts.best ? ` — the best, ${card.standouts.best.name}, ${card.standouts.best.better.toFixed(1)} better than their handicap on ${day(card.standouts.best.date)}` : ""}.</Line>}</>);
-    case "rivalry": return card.rivalry ? (<><Eyebrow>CLOSEST RIVALRY</Eyebrow><Big>{card.rivalry.aWins}–{card.rivalry.bWins}{card.rivalry.halved ? `–${card.rivalry.halved}` : ""}</Big>
+    case "rivalry": return card.topRivalries && card.topRivalries.length > 1 ? (<><Eyebrow>CLOSEST RIVALRIES</Eyebrow>
+      <List rows={card.topRivalries.map((r) => [`${r.a} v ${r.b}`, `${r.aWins}–${r.bWins}${r.halved ? `–${r.halved}` : ""} · ${plural(r.matches, "match", "matches")}`])} /></>)
+      : card.rivalry ? (<><Eyebrow>CLOSEST RIVALRY</Eyebrow><Big>{card.rivalry.aWins}–{card.rivalry.bWins}{card.rivalry.halved ? `–${card.rivalry.halved}` : ""}</Big>
       <Line><b>{card.rivalry.a}</b> and <b>{card.rivalry.b}</b>{card.rivalry.matches ? `, over ${plural(card.rivalry.matches, "match", "matches")}` : ""}.</Line></>) : null;
     case "standings": return (<><Eyebrow>SEASON STANDINGS</Eyebrow>
       <div data-club-standings style={{ marginTop: 8 }}>
@@ -134,9 +157,8 @@ export function ClubStoryCardView({ card }: { card: ClubStoryCard }) {
     // 212.169 — the club's year in rounds
     case "golf": { const x = card.rounds; return (<><Eyebrow>HOW MUCH GOLF WE PLAYED</Eyebrow><Big>{plural(x.rounds, "round")}</Big>
       <Line dim>{x.holes.toLocaleString()} holes, by {plural(x.members, "member")}.</Line>
-      <Ladder rows={[[x.ladder.atLeast1, "played a round"], [x.ladder.atLeast2, "played 2 or more"], [x.ladder.atLeast10, "played 10 or more"], [x.ladder.atLeast50, "played 50 or more"]]} />
-      {card.games > 0 && <Row label="CLUB GAMES" value={`${plural(card.games, "game")} · ${plural(card.gameRounds, "round")}`} sub="the rest were rounds members logged on their own" />}
-      {x.perMember != null && <Line dim>Averaging {x.perMember} rounds each{x.perMember >= 2 ? ` — about one every ${Math.max(1, Math.round(365 / x.perMember))} days` : ""}.</Line>}</>); }
+      <Ladder rows={(x.rungs && x.rungs.length > 0 ? x.rungs : ladderFallback(x.ladder)).map((r) => [r.members, r.atLeast === 1 ? "played a round" : `played ${r.atLeast} or more`])} />
+      {card.games > 0 && <Row label="CLUB GAMES" value={plural(card.games, "game")} sub={`${plural(x.rounds, "individual round")} recorded by ${plural(x.members, "member")}`} />}</>); }
     case "strokes": { const x = card.rounds, st = x.stats; const per = x.holes > 0 ? (x.strokes / x.holes).toFixed(2) : null; return (<><Eyebrow>EVERY STROKE WE TOOK</Eyebrow><Big>{x.strokes.toLocaleString()}</Big>
       <Line dim>strokes, club-wide{per ? ` — ${per} per hole` : ""}.</Line>
       <Tiles items={[
@@ -150,19 +172,19 @@ export function ClubStoryCardView({ card }: { card: ClubStoryCard }) {
     case "gross": { const x = card.rounds, g = x.gross, b = g.bands; const u80 = x.rounds > 0 ? Math.round((b.under80 / x.rounds) * 100) : 0; return (<><Eyebrow>HOW WE SCORED — GROSS</Eyebrow><Big>{g.avg ?? "—"}</Big>
       <Line dim>the club&apos;s average gross score{g.avgToPar != null ? `, ${g.avgToPar > 0 ? "+" : ""}${g.avgToPar} to par` : ""}.</Line>
       <Bands rows={[["under 80", b.under80], ["80s", b.eighties], ["90s", b.nineties], ["100+", b.hundredPlus]]} />
-      <Tiles items={[g.best ? ["BEST", String(g.best.score), `${g.best.name}, ${day(g.best.date)}`] : null, g.median != null ? ["MEDIAN", String(g.median), "half the rounds beat it"] : null, ["UNDER 80", `${u80}%`, "of all rounds"]]} />
+      <Tiles items={[g.best ? ["BEST", String(g.best.score), `${g.best.name} · ${g.best.course || "—"} · ${day(g.best.date)}`] : null, g.median != null ? ["MEDIAN", String(g.median), "half the rounds beat it"] : null, ["UNDER 80", `${u80}%`, "of all rounds"]]} />
       <Line dim><span style={{ fontSize: 11 }}>Completed 18-hole rounds only. The best round names its player; the rest is the club as a whole.</span></Line></>); }
     case "net": { const x = card.rounds, n = x.net, b = n.bands; const up = x.rounds > 0 ? Math.round((b.underPar / x.rounds) * 100) : 0; const tp = (v: number) => (v > 0 ? `+${v}` : v === 0 ? "level" : `${v}`); return (<><Eyebrow>HOW WE SCORED — NET</Eyebrow><Big>{n.avgToPar == null ? "—" : n.avgToPar > 0 ? `+${n.avgToPar}` : n.avgToPar}</Big>
       <Line dim>the club&apos;s average net score to par{n.avgToPar != null && Math.abs(n.avgToPar) <= 3 ? " — the handicaps are about right" : ""}.</Line>
       <Bands rows={[["under par", b.underPar], ["level to +4", b.levelTo4], ["+5 to +9", b.five2nine], ["+10 or worse", b.tenPlus]]} wide />
-      <Tiles items={[n.best ? ["BEST NET", tp(n.best.toPar), `${n.best.name}, ${day(n.best.date)}`] : null, ["UNDER PAR", `${up}%`, "of all rounds"], ["NET BIRDIES", n.birdies.toLocaleString(), x.rounds > 0 ? `or better · ${(n.birdies / x.rounds).toFixed(1)} a round` : "or better"]]} />
+      <Tiles items={[n.best ? ["BEST NET", `${tp(n.best.toPar)}${n.best.gross != null ? ` (${n.best.gross})` : ""}`, `${n.best.name} · ${n.best.course || "—"} · ${day(n.best.date)}`] : null, ["UNDER PAR", `${up}%`, "of all rounds"], ["NET BIRDIES", n.birdies.toLocaleString(), x.rounds > 0 ? `or better · ${(n.birdies / x.rounds).toFixed(1)} a round` : "or better"]]} />
       <Line dim><span style={{ fontSize: 11 }}>Net off each round&apos;s course handicap, strokes allocated by stroke index — the same arithmetic as the Rounds tab.</span></Line></>); }
     case "holes": { const x = card.rounds, h = x.holeResults; const bob = h.eagle + h.birdie; return (<><Eyebrow>{x.holes.toLocaleString()} HOLES, HOLE BY HOLE</Eyebrow><Big>{bob.toLocaleString()}</Big>
       <Line dim>birdies or better{bob > 0 && x.holes / bob >= 2 ? ` — one every ${Math.round(x.holes / bob)} holes` : ""}.{h.eagle > 0 ? ` And ${plural(h.eagle, "eagle")}.` : ""}</Line>
       <HoleBars results={h} />
       {x.parOrBetterPct != null && <Row label="PAR OR BETTER" value={`${x.parOrBetterPct}% of all holes`} />}
-      {x.friendliest && <Row label="FRIENDLIEST HOLE" value={`${x.friendliest.course} · hole ${x.friendliest.hole}`} sub={`a birdie or better ${x.friendliest.pct}% of the time, club-wide`} />}
-      {x.nemesis && <Row label="NEMESIS HOLE" value={`${x.nemesis.course} · hole ${x.nemesis.hole}`} sub={`+${x.nemesis.vsPar.toFixed(1)} against par on average, club-wide`} />}</>); }
+      {(x.friendliestHoles ?? (x.friendliest ? [x.friendliest] : [])).length > 0 && <><Row label="FRIENDLIEST HOLES" value="" sub="birdie or better, club-wide" /><List rows={(x.friendliestHoles ?? [x.friendliest!]).map((f) => [`${f.course} · hole ${f.hole}`, `${f.pct}% of the time`])} /></>}
+      {(x.nemesisHoles ?? (x.nemesis ? [x.nemesis] : [])).length > 0 && <><Row label="NEMESIS HOLES" value="" sub="against par on average, club-wide" /><List rows={(x.nemesisHoles ?? [x.nemesis!]).map((n) => [`${n.course} · hole ${n.hole}`, `+${n.vsPar.toFixed(1)}`])} /></>}</>); }
     case "roundMonths": { const x = card.rounds; return (<><Eyebrow>MONTH BY MONTH</Eyebrow>
       {x.busiestMonth ? <><Big>{monthName(x.busiestMonth.month)}</Big><Line dim>the busiest month — {plural(x.busiestMonth.rounds, "round")}, {plural(x.busiestMonth.members, "member")} out.</Line></> : <Big>The year</Big>}
       <MonthBars gamesByMonth={x.roundsByMonth} busiest={x.busiestMonth ? { month: x.busiestMonth.month, games: x.busiestMonth.rounds } : null} />
@@ -175,34 +197,54 @@ export function ClubStoryCardView({ card }: { card: ClubStoryCard }) {
   }
 }
 
-export function ClubStoryView({ story, autoplay = true, intervalMs = 6000 }: { story: Story; autoplay?: boolean; intervalMs?: number }) {
+export function ClubStoryView({ story, autoplay = true, intervalMs = 20000 }: { story: Story; autoplay?: boolean; intervalMs?: number }) {
+  // 212.170 (owner): 20 s a card, a countdown on the current segment, ‹ › arrows, a pause/play button; hold still pauses.
   const [i, setI] = useState(0);
-  const [paused, setPaused] = useState(false);
+  const [held, setHeld] = useState(false);       // finger down
+  const [stopped, setStopped] = useState(false); // the pause button
+  const [progress, setProgress] = useState(0);   // 0–1 of the current card's time
   const n = story.cards.length;
-  const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const paused = held || stopped;
+  const startRef = useRef<number>(Date.now());
+  const doneRef = useRef<number>(0);             // ms already spent on this card when paused
+  useEffect(() => { startRef.current = Date.now(); doneRef.current = 0; setProgress(0); }, [i]);
   useEffect(() => {
     if (!autoplay) return;
-    if (timer.current) clearInterval(timer.current);
-    if (paused) return;
-    timer.current = setInterval(() => setI((x) => (x + 1 < n ? x + 1 : x)), intervalMs);
-    return () => { if (timer.current) clearInterval(timer.current); };
-  }, [autoplay, paused, n, intervalMs]);
+    if (paused) { doneRef.current += Date.now() - startRef.current; return; }
+    startRef.current = Date.now();
+    const t = setInterval(() => {
+      const spent = doneRef.current + (Date.now() - startRef.current);
+      if (spent >= intervalMs) { if (i + 1 >= n) { setProgress(1); setStopped(true); } else setI((x) => x + 1); }
+      else setProgress(spent / intervalMs);
+    }, 100);
+    return () => clearInterval(t);
+  }, [autoplay, paused, n, intervalMs, i]);
+  const go = (d: number) => { setStopped(false); setI((v) => Math.max(0, Math.min(n - 1, v + d))); };
   const shell = (k: number, child: React.ReactNode) => (
     // 212.169: the rounds cards can be taller than a short phone — the card scrolls (margin auto centres a short one, never clips a tall one)
-    <div key={k} data-club-card={story.cards[k].kind} style={{ background: C.green, color: C.cream, borderRadius: autoplay ? 0 : 14, padding: autoplay ? "28px 16px 16px" : 16, minHeight: autoplay ? "100%" : 220, height: autoplay ? "100%" : undefined, overflowY: autoplay ? "auto" : undefined, boxSizing: "border-box", display: "flex", flexDirection: "column" }}>
+    <div key={k} data-club-card={story.cards[k].kind} style={{ background: C.green, color: C.cream, borderRadius: autoplay ? 0 : 14, padding: autoplay ? "40px 16px 56px" : 16, minHeight: autoplay ? "100%" : 220, height: autoplay ? "100%" : undefined, overflowY: autoplay ? "auto" : undefined, boxSizing: "border-box", display: "flex", flexDirection: "column" }}>
       <div style={{ margin: "auto 0" }}>{child}</div>
     </div>
   );
   if (!autoplay) return <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>{story.cards.map((c, k) => shell(k, <ClubStoryCardView card={c} />))}</div>;
+  const ctl: React.CSSProperties = { background: "rgba(255,255,255,0.1)", color: C.cream, border: "1px solid rgba(255,255,255,0.18)", borderRadius: 999, width: 44, height: 44, fontSize: 20, fontWeight: 800, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" };
   return (
     <div data-club-story style={{ position: "relative", height: "100%", minHeight: 420, background: C.green, overflow: "hidden", userSelect: "none", touchAction: "manipulation" }}
-      onPointerDown={() => setPaused(true)}
-      onPointerCancel={() => setPaused(false)}
-      onPointerUp={(e) => { setPaused(false); const box = (e.currentTarget as HTMLElement).getBoundingClientRect(); const x = (e.clientX - box.left) / Math.max(1, box.width); setI((v) => (x < 0.35 ? Math.max(0, v - 1) : Math.min(n - 1, v + 1))); }}>
-      <div style={{ position: "absolute", top: 10, left: 12, right: 52, display: "flex", gap: 4 }}>
-        {story.cards.map((_, k) => <div key={k} style={{ flex: 1, height: 3, borderRadius: 999, background: k <= i ? C.gold : C.greenMid }} />)}
+      onPointerDown={() => setHeld(true)}
+      onPointerCancel={() => setHeld(false)}
+      onPointerUp={(e) => { setHeld(false); const box = (e.currentTarget as HTMLElement).getBoundingClientRect(); const x = (e.clientX - box.left) / Math.max(1, box.width); go(x < 0.35 ? -1 : 1); }}>
+      <div data-club-progress style={{ position: "absolute", top: 10, left: 12, right: 52, display: "flex", gap: 4 }}>
+        {story.cards.map((_, k) => (<div key={k} style={{ flex: 1, height: 3, borderRadius: 999, background: C.greenMid, overflow: "hidden" }}>
+          <div style={{ width: k < i ? "100%" : k === i ? `${Math.round(progress * 100)}%` : "0%", height: "100%", background: C.gold }} />
+        </div>))}
       </div>
       {shell(i, <ClubStoryCardView card={story.cards[i]} />)}
+      <div data-club-controls style={{ position: "absolute", left: 12, right: 12, bottom: 10, display: "flex", alignItems: "center", justifyContent: "space-between" }}
+        onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()}>
+        <button type="button" aria-label="Previous" onClick={() => go(-1)} disabled={i === 0} style={{ ...ctl, opacity: i === 0 ? 0.35 : 1 }}>‹</button>
+        <button type="button" aria-label={stopped ? "Play" : "Pause"} aria-pressed={stopped} onClick={() => setStopped((v) => !v)} style={{ ...ctl, width: "auto", padding: "6px 12px", fontSize: 13, letterSpacing: 1.2 }}>{stopped ? "▶ PLAY" : "❚❚ PAUSE"}</button>
+        <button type="button" aria-label="Next" onClick={() => go(1)} disabled={i === n - 1} style={{ ...ctl, opacity: i === n - 1 ? 0.35 : 1 }}>›</button>
+      </div>
     </div>
   );
 }
@@ -233,9 +275,10 @@ export function ClubShareCard({ story }: { story: Story }) {
 }
 
 /** The story in a sheet, from a report already in hand (the admin preview) or loaded by club and year. */
-export function ClubStoryModal({ report, groupId, year, onClose }: { report?: ClubReport | null; groupId?: string; year?: number; onClose: () => void }) {
+export function ClubStoryModal({ report, groupId, year, livePreview, onClose }: { report?: ClubReport | null; groupId?: string; year?: number; livePreview?: boolean; onClose: () => void }) {
   const supabase = useMemo(() => createClient(), []);
   const [loaded, setLoaded] = useState<ClubReport | null>(report ?? null);
+  const [isLive, setIsLive] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [mode, setMode] = useState<"story" | "all">("story");
   useEffect(() => {
@@ -246,12 +289,20 @@ export function ClubStoryModal({ report, groupId, year, onClose }: { report?: Cl
         const { data, error } = await supabase.from("club_reports").select("snapshot").eq("group_id", groupId).eq("period_key", `${year}-YEAR`).not("snapshot", "is", null).maybeSingle();
         if (error) throw error;
         if (!live) return;
-        if (!data?.snapshot) setErr(`The club's ${year} story isn't published yet.`); else setLoaded(data.snapshot as ClubReport);
+        if (data?.snapshot) { setLoaded(data.snapshot as ClubReport); return; }
+        // 212.170: not published yet — the server builds "so far" for a member of the club (app/api/club-story)
+        if (!livePreview) { setErr(`The club's ${year} story isn't published yet.`); return; }
+        const res = await fetch(`/api/club-story?club=${encodeURIComponent(groupId)}&year=${year}`);
+        const body = await res.json().catch(() => ({}));
+        if (!live) return;
+        if (!res.ok || !body?.report) { if (live) setErr(body?.error || `Couldn't put the club's ${year} story together.`); return; }
+        setIsLive(true); setLoaded(body.report as ClubReport);
       } catch (e: any) { if (live) setErr(failureMessage("Couldn't load the club's story", e)); }
     })();
     return () => { live = false; };
-  }, [supabase, report, groupId, year]);
+  }, [supabase, report, groupId, year, livePreview]);
   const story = useMemo(() => (loaded ? buildClubStory(loaded) : null), [loaded]);
+  const liveNote = isLive ? <div data-club-story-live style={{ position: "absolute", top: 18, left: 0, right: 0, zIndex: 2, textAlign: "center", color: C.sage, fontSize: 11, letterSpacing: 1.2, fontWeight: 800, pointerEvents: "none" }}>SO FAR THIS YEAR · PUBLISHED DECEMBER 31</div> : null;
   const shareRef = useRef<HTMLDivElement | null>(null);
   const { shareImage, busy, msg } = useCardExport(shareRef, story ? `club-${story.year}` : "club", story ? `${story.club} · ${story.year}` : "Club", () => (story ? clubStoryShareText(story) : ""));
   return (
@@ -260,6 +311,7 @@ export function ClubStoryModal({ report, groupId, year, onClose }: { report?: Cl
         <button type="button" aria-label="Close" onClick={onClose} style={{ position: "absolute", top: 6, right: 8, zIndex: 2, background: "transparent", border: "none", color: C.cream, fontSize: 22, padding: 6 }}>×</button>
         {!story && !err && <div style={{ color: C.sage, textAlign: "center", marginTop: "30vh" }}>Putting the club&apos;s year together…</div>}
         {err && <div style={{ color: C.gold, textAlign: "center", marginTop: "30vh", padding: 16 }}>{err}</div>}
+        {liveNote}
         {story && mode === "story" && <div style={{ flex: 1, minHeight: 0 }}><ClubStoryView story={story} /></div>}
         {story && mode === "all" && <div style={{ padding: 16, paddingTop: 44, overflow: "auto" }}><ClubStoryView story={story} autoplay={false} /></div>}
         {msg && <div style={{ textAlign: "center", color: C.sage, fontSize: 12, padding: 4 }}>{msg}</div>}
@@ -275,8 +327,10 @@ export function ClubStoryModal({ report, groupId, year, onClose }: { report?: Cl
   );
 }
 
-/** The club page card: "The club's <year> story is ready" — shown when a year edition is published for this club. */
-export function ClubStoryEntry({ groupId, openYear, onOpened }: { groupId: string; openYear?: number | null; onOpened?: () => void }) {
+/** The club page card: "The club's <year> story" for every published year — and, 212.170, the current year "so far"
+ *  before it is published (built on request by the server; only for a member of the club). */
+export function ClubStoryEntry({ groupId, openYear, onOpened, today }: { groupId: string; openYear?: number | null; onOpened?: () => void; today?: Date }) {
+  const thisYear = (today ?? new Date()).getFullYear();
   const supabase = useMemo(() => createClient(), []);
   const [years, setYears] = useState<number[]>([]);
   const [open, setOpen] = useState<number | null>(null);
@@ -291,13 +345,14 @@ export function ClubStoryEntry({ groupId, openYear, onOpened }: { groupId: strin
     return () => { live = false; };
   }, [supabase, groupId]);
   useEffect(() => { if (openYear) { setOpen(openYear); onOpened?.(); } }, [openYear, onOpened]);
-  const modal = open != null ? <ClubStoryModal groupId={groupId} year={open} onClose={() => setOpen(null)} /> : null;
-  if (!years.length) return modal;
+  const published = new Set(years);
+  const list = published.has(thisYear) ? years : [thisYear, ...years];
+  const modal = open != null ? <ClubStoryModal groupId={groupId} year={open} livePreview={!published.has(open)} onClose={() => setOpen(null)} /> : null;
   return (
     <>
-      {years.map((y) => (
-        <button key={y} type="button" data-club-story-entry={y} onClick={() => setOpen(y)} style={{ ...btn(true), width: "100%", marginTop: 12, padding: "13px 16px", fontSize: 15, textAlign: "left", display: "flex", alignItems: "center", gap: 10 }}>
-          <span style={{ fontSize: 22 }}>🏆</span><span style={{ flex: 1 }}>The club&apos;s {y} story</span><span>▶</span>
+      {list.map((y) => (
+        <button key={y} type="button" data-club-story-entry={y} data-club-story-live={published.has(y) ? undefined : "1"} onClick={() => setOpen(y)} style={{ ...btn(true), width: "100%", marginTop: 12, padding: "13px 16px", fontSize: 15, textAlign: "left", display: "flex", alignItems: "center", gap: 10 }}>
+          <span style={{ fontSize: 22 }}>🏆</span><span style={{ flex: 1 }}>The club&apos;s {y} story{published.has(y) ? "" : " — so far"}</span><span>▶</span>
         </button>
       ))}
       {modal}

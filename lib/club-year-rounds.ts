@@ -20,6 +20,9 @@ export type ClubRoundsExtras = {
   rounds: number; holes: number; strokes: number;
   members: number;                                             // distinct members with a counted round
   ladder: { atLeast1: number; atLeast2: number; atLeast10: number; atLeast50: number };
+  /** 212.170 (owner): the ladder's rungs chosen for THIS club — "played a round", then up to three "N or more" rungs that
+   *  are all non-zero and each smaller than the last, picked from 2/3/5/10/20/30/50/100 to best describe the club. */
+  rungs: { atLeast: number; members: number }[];
   perMember: number | null;                                    // rounds per member, one decimal
   firstRound: string | null; lastRound: string | null;        // YYYY-MM-DD
   roundsByMonth: number[];                                     // 12 entries, January first
@@ -41,7 +44,7 @@ export type ClubRoundsExtras = {
   net: {
     avgToPar: number | null;
     bands: { underPar: number; levelTo4: number; five2nine: number; tenPlus: number };
-    best: { toPar: number; name: string; course: string | null; date: string } | null;
+    best: { toPar: number; name: string; course: string | null; date: string; gross?: number } | null;   // gross: 212.170, in brackets
     birdies: number;                                           // net birdies or better, club-wide
   };
   holeResults: { eagle: number; birdie: number; par: number; bogey: number; double: number; worse: number }; // gross
@@ -49,6 +52,8 @@ export type ClubRoundsExtras = {
   year: number;
   friendliest: { course: string; hole: number; birdies: number; plays: number; pct: number } | null;   // highest birdie-or-better rate, ≥ 20 plays
   nemesis: { course: string; hole: number; overPar: number; plays: number; vsPar: number } | null;     // most over par on average, ≥ 20 plays
+  friendliestHoles: { course: string; hole: number; birdies: number; plays: number; pct: number }[];   // 212.170: the top three
+  nemesisHoles: { course: string; hole: number; overPar: number; plays: number; vsPar: number }[];
 };
 
 const dateOf = (iso: string) => String(iso).slice(0, 10);
@@ -68,12 +73,12 @@ export function buildClubRounds(year: number, rounds: YearRoundRow[], holes: Yea
     kept.push({ r, hs, par: hs.reduce((t, h) => t + (h.par || 0), 0), gross: hs.reduce((t, h) => t + (h.strokes || 0), 0), ch: Math.round(Number(r.course_handicap ?? 0)) });
   }
   const out: ClubRoundsExtras = {
-    year, rounds: kept.length, holes: kept.length * 18, strokes: 0, members: 0, ladder: { atLeast1: 0, atLeast2: 0, atLeast10: 0, atLeast50: 0 }, perMember: null,
+    year, rounds: kept.length, holes: kept.length * 18, strokes: 0, members: 0, ladder: { atLeast1: 0, atLeast2: 0, atLeast10: 0, atLeast50: 0 }, rungs: [], perMember: null,
     firstRound: null, lastRound: null, roundsByMonth: Array(12).fill(0), busiestMonth: null, busiestDay: null, winterRounds: 0, daysPlayed: 0,
     stats: { putts: { total: 0, holes: 0 }, penalties: { total: 0, holes: 0 }, sand: { total: 0, holes: 0 }, fairways: { hit: 0, holes: 0 } },
     gross: { avg: null, avgToPar: null, median: null, bands: { under80: 0, eighties: 0, nineties: 0, hundredPlus: 0 }, best: null },
     net: { avgToPar: null, bands: { underPar: 0, levelTo4: 0, five2nine: 0, tenPlus: 0 }, best: null, birdies: 0 },
-    holeResults: { eagle: 0, birdie: 0, par: 0, bogey: 0, double: 0, worse: 0 }, parOrBetterPct: null, friendliest: null, nemesis: null,
+    holeResults: { eagle: 0, birdie: 0, par: 0, bogey: 0, double: 0, worse: 0 }, parOrBetterPct: null, friendliest: null, nemesis: null, friendliestHoles: [], nemesisHoles: [],
   };
   if (kept.length === 0) return out;
 
@@ -94,7 +99,7 @@ export function buildClubRounds(year: number, rounds: YearRoundRow[], holes: Yea
     if (gross < 80) out.gross.bands.under80++; else if (gross < 90) out.gross.bands.eighties++; else if (gross < 100) out.gross.bands.nineties++; else out.gross.bands.hundredPlus++;
     if (net < 0) out.net.bands.underPar++; else if (net <= 4) out.net.bands.levelTo4++; else if (net <= 9) out.net.bands.five2nine++; else out.net.bands.tenPlus++;
     if (!out.gross.best || gross < out.gross.best.score || (gross === out.gross.best.score && d < out.gross.best.date)) out.gross.best = { score: gross, name: r.display_name, course: r.course, date: d };
-    if (!out.net.best || net < out.net.best.toPar || (net === out.net.best.toPar && d < out.net.best.date)) out.net.best = { toPar: net, name: r.display_name, course: r.course, date: d };
+    if (!out.net.best || net < out.net.best.toPar || (net === out.net.best.toPar && d < out.net.best.date)) out.net.best = { toPar: net, name: r.display_name, course: r.course, date: d, gross };
     const alloc = allocateStrokes(hs.map((h) => ({ hole_number: h.hole_number, stroke_index: h.stroke_index })), ch);
     for (const h of hs) {
       const diff = (h.strokes || 0) - (h.par || 0);
@@ -117,6 +122,16 @@ export function buildClubRounds(year: number, rounds: YearRoundRow[], holes: Yea
   out.members = perUser.size;
   for (const n of perUser.values()) { out.ladder.atLeast1++; if (n >= 2) out.ladder.atLeast2++; if (n >= 10) out.ladder.atLeast10++; if (n >= 50) out.ladder.atLeast50++; }
   out.perMember = r1(kept.length / perUser.size);
+  // rungs for this club: walk the candidate thresholds, keep those with a strictly smaller non-zero count than the rung before
+  const counts = [...perUser.values()];
+  const rungs: { atLeast: number; members: number }[] = [{ atLeast: 1, members: counts.length }];
+  for (const t of [2, 3, 5, 10, 20, 30, 50, 100]) {
+    const n = counts.filter((c) => c >= t).length;
+    if (n > 0 && n < rungs[rungs.length - 1].members) rungs.push({ atLeast: t, members: n });
+  }
+  // at most four rows: the first, the last, and two spread evenly between them
+  const L = rungs.length;
+  out.rungs = L <= 4 ? rungs : [rungs[0], rungs[Math.round((L - 1) / 3)], rungs[Math.round((2 * (L - 1)) / 3)], rungs[L - 1]];
   const bm = out.roundsByMonth.reduce((best, n, i) => (n > out.roundsByMonth[best] ? i : best), 0);
   if (out.roundsByMonth[bm] > 0) out.busiestMonth = { month: bm + 1, rounds: out.roundsByMonth[bm], members: perMonthMembers[bm].size };
   out.daysPlayed = perDay.size;
@@ -128,9 +143,11 @@ export function buildClubRounds(year: number, rounds: YearRoundRow[], holes: Yea
   const hr = out.holeResults; out.parOrBetterPct = Math.round(((hr.eagle + hr.birdie + hr.par) / out.holes) * 100);
   const enough = [...holeKey.values()].filter((e) => e.plays >= 20);
   // rates, not totals: a home-course hole played 300 times must not win on volume alone (the club-games engine ranks the same way)
-  const f = enough.slice().sort((a, b) => b.birdies / b.plays - a.birdies / a.plays || a.course.localeCompare(b.course) || a.hole - b.hole)[0];
-  if (f && f.birdies > 0) out.friendliest = { course: f.course, hole: f.hole, birdies: f.birdies, plays: f.plays, pct: Math.round((f.birdies / f.plays) * 100) };
-  const n = enough.slice().sort((a, b) => b.overPar / b.plays - a.overPar / a.plays || a.course.localeCompare(b.course) || a.hole - b.hole)[0];
-  if (n && n.overPar > 0) out.nemesis = { course: n.course, hole: n.hole, overPar: n.overPar, plays: n.plays, vsPar: r1(n.overPar / n.plays) };
+  out.friendliestHoles = enough.slice().sort((a, b) => b.birdies / b.plays - a.birdies / a.plays || a.course.localeCompare(b.course) || a.hole - b.hole)
+    .filter((f) => f.birdies > 0).slice(0, 3).map((f) => ({ course: f.course, hole: f.hole, birdies: f.birdies, plays: f.plays, pct: Math.round((f.birdies / f.plays) * 100) }));
+  out.nemesisHoles = enough.slice().sort((a, b) => b.overPar / b.plays - a.overPar / a.plays || a.course.localeCompare(b.course) || a.hole - b.hole)
+    .filter((n) => n.overPar > 0).slice(0, 3).map((n) => ({ course: n.course, hole: n.hole, overPar: n.overPar, plays: n.plays, vsPar: r1(n.overPar / n.plays) }));
+  out.friendliest = out.friendliestHoles[0] ?? null;
+  out.nemesis = out.nemesisHoles[0] ?? null;
   return out;
 }

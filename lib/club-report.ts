@@ -24,7 +24,7 @@ export type ClubReport = {
   club: string; period: ReportPeriod;
   games: number; rounds: number; members: number;
   bestGross: (Who & { score: number; course: string; date: string }) | null;
-  bestNet: (Who & { score: number; course: string; date: string }) | null;
+  bestNet: (Who & { score: number; course: string; date: string; gross?: number }) | null;   // gross: 212.170, shown in brackets
   standouts: { count: number; best: (Who & { better: number; date: string }) | null };
   mostNetBirdies: (Who & { count: number; rounds?: number }) | null;          // rounds: the basis (210.7)
   mostImproved: (Who & { from: number; to: number; readings?: number }) | null; // readings: handicap readings in the period
@@ -56,6 +56,11 @@ export type ClubYearExtras = {
   busiestMonth: { month: number; games: number } | null;    // 1–12
   firstGame: string | null; lastGame: string | null;       // dates YYYY-MM-DD
   rounds?: ClubRoundsExtras;                                // 212.169: every member round of the year (lib/club-year-rounds)
+  // 212.170 (owner, Dec 25): the story lists runners-up — top five by club rounds and by streak, top three improvers and rivalries
+  topRounds?: { name: string; count: number }[];
+  topStreaks?: { name: string; weeks: number }[];
+  topImproved?: { name: string; from: number; to: number; readings: number }[];
+  topRivalries?: { a: string; b: string; aWins: number; bWins: number; halved: number; matches: number }[];
 };
 
 /** The two report periods (owner): January–June (sent July 1) and July–September (sent October 1) — and, third,
@@ -142,7 +147,7 @@ export function buildClubReport(club: string, period: ReportPeriod, input: Repor
       const net = ch == null ? null : gross - ch;
       if (individual && isFull18(p, nh)) {
         if (!bestGross || gross < bestGross.score) bestGross = { ...who, score: gross, course, date };
-        if (net != null && (!bestNet || net < bestNet.score)) bestNet = { ...who, score: net, course, date };
+        if (net != null && (!bestNet || net < bestNet.score)) bestNet = { ...who, score: net, course, date, gross };
       }
       const alloc = ch == null ? null : allocateStrokes(holes, ch);
       // holes scored: a shared card (scramble / alternate shot) counts once per side, not once per player on it
@@ -196,8 +201,9 @@ export function buildClubReport(club: string, period: ReportPeriod, input: Repor
 
   const top = <T extends { count: number; name: string }>(m: Map<string, T>) => [...m.values()].filter((x) => x.count > 0).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))[0] ?? null;
   const improvers = [...indexBy.values()].filter((x) => x.first.d < x.last.d && x.last.v < x.first.v - 0.05);
-  const improved = improvers.filter((x) => x.readings >= MIN.improvedReadings)
-    .sort((a, b) => (b.first.v - b.last.v) - (a.first.v - a.last.v) || a.name.localeCompare(b.name))[0];
+  const improvedAll = improvers.filter((x) => x.readings >= MIN.improvedReadings)
+    .sort((a, b) => (b.first.v - b.last.v) - (a.first.v - a.last.v) || a.name.localeCompare(b.name));
+  const improved = improvedAll[0];
   const toughest = [...courseGaps.entries()].filter(([, g]) => g.length >= MIN.toughestGames)
     .map(([course, g]) => ({ course, fieldGap: Math.round((g.reduce((a, b) => a + b, 0) / g.length) * 10) / 10, games: g.length }))
     .sort((a, b) => b.fieldGap - a.fieldGap)[0] ?? null;
@@ -205,18 +211,24 @@ export function buildClubReport(club: string, period: ReportPeriod, input: Repor
   const nemesis = holesRanked.map((h) => ({ course: h.course, hole: h.hole, par: h.par, vsPar: Math.round((h.over / h.n) * 10) / 10, rounds: h.n })).sort((a, b) => b.vsPar - a.vsPar)[0] ?? null;
   const birdied = holesRanked.filter((h) => h.birdies > 0).sort((a, b) => b.birdies - a.birdies)[0];
   const pairs = [...rivalries.values()].map((r) => ({ ...r, played: r.aWins + r.bWins + r.halved, gap: Math.abs(r.aWins - r.bWins) }));
-  const rivalry = pairs.filter((r) => r.played >= MIN.rivalryMatches).sort((x, y) => x.gap - y.gap || y.played - x.played)[0];
-  const streak = [...weeksBy.values()].map((w) => {
+  const rivalryAll = pairs.filter((r) => r.played >= MIN.rivalryMatches).sort((x, y) => x.gap - y.gap || y.played - x.played || x.a.localeCompare(y.a) || x.b.localeCompare(y.b));
+  const rivalry = rivalryAll[0];
+  const streakAll = [...weeksBy.values()].map((w) => {
     const ws = [...w.weeks].sort((a, b) => a - b); let best = 0, run = 0, prev = -9;
     for (const x of ws) { run = x === prev + 1 ? run + 1 : 1; prev = x; best = Math.max(best, run); }
     return { name: w.name, userId: w.userId, weeks: best };
-  }).filter((x) => x.weeks >= MIN.streakWeeks).sort((a, b) => b.weeks - a.weeks || a.name.localeCompare(b.name))[0] ?? null;
+  }).filter((x) => x.weeks >= MIN.streakWeeks).sort((a, b) => b.weeks - a.weeks || a.name.localeCompare(b.name));
+  const streak = streakAll[0] ?? null;
 
   if (yr) {
     yr.courses = courseGames.size;
     const mp = [...courseGames.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0];
     yr.mostPlayedCourse = mp ? { course: mp[0], games: mp[1] } : null;
     yr.regulars = [...roundsBy.values()].filter((r) => r.count >= 5).length;
+    yr.topRounds = [...roundsBy.values()].filter((r) => r.count > 0).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)).slice(0, 5).map((r) => ({ name: r.name, count: r.count }));
+    yr.topStreaks = streakAll.slice(0, 5).map((s) => ({ name: s.name, weeks: s.weeks }));
+    yr.topImproved = improvedAll.slice(0, 3).map((x) => ({ name: x.name, from: x.first.v, to: x.last.v, readings: x.readings }));
+    yr.topRivalries = rivalryAll.slice(0, 3).map((r) => ({ a: r.a, b: r.b, aWins: r.aWins, bWins: r.bWins, halved: r.halved, matches: r.played }));
     const bm = yr.gamesByMonth.reduce((best, n, i) => (n > best.games ? { month: i + 1, games: n } : best), { month: 0, games: 0 });
     yr.busiestMonth = bm.games > 0 ? bm : null;
   }

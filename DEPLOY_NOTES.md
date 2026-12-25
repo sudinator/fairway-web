@@ -1,3 +1,22 @@
+## 212.170.261225 — club story polish (owner, Dec 25, after seeing 212.169 on the phone) + "so far" link under Clubs
+
+Deploy THIS build instead of 212.168/212.169; **migration 0256 unchanged**, nothing new to run.
+
+**Owner's list, all done**
+- The story plays **20 s a card** with a countdown filling the current segment, **‹ › arrows** and a **PAUSE / PLAY** button at the bottom; hold still pauses; the last card stops.
+- Best gross: score · name · course · date. Best net the same, with the **gross in brackets**.
+- "How much golf": the members ladder now picks its rungs from the club's own numbers (from 2/3/5/10/20/30/50/100: only rungs with a smaller, non-zero count than the one before; more than four → the first, the last and two spread evenly between) — never a "0 played 50 or more". Under the club-games line: "N individual rounds recorded by M members". The "averaging N rounds each" line is gone (owner: not useful).
+- The regulars: **top five** by club rounds and **top five** streaks (names and figures); the single "most rounds" highlight is gone.
+- Friendliest and nemesis holes: **three each**, as ranked lists (by rate, ≥ 20 plays).
+- Most improved: **top three** (handicap index first → last reading); closest rivalry: **top three**. The report builder keeps the runners-up in `year.topRounds / topStreaks / topImproved / topRivalries`; a snapshot without them (212.169) still renders the single-winner cards.
+- **The link under Clubs, before Dec 31:** the club page card now shows "The club's 2026 story — so far" for the current year until the edition is published. It is built on request by `GET /api/club-story?club=&year=` (service role; only for an ACTIVE member of that club or a BNN admin; never a test club or an inactive club — every refusal is a 404 so nothing is learned from the status; nothing stored, nobody notified; `Cache-Control: private, no-store`). The club page never shows the card for a test club.. From Dec 31 the same card reads the published snapshot. The sheet says "SO FAR THIS YEAR · PUBLISHED DECEMBER 31" at the top while live.
+
+**Cold review:** no P1; fixed the status-code leak, inactive clubs, cache header, last-card progress, pause cleared on ‹ ›, progress bar clear of the ×, rung spread, rivalry tie-break, test-club card, and the ladder fallback for a 212.169 snapshot. On Jan 1 the card becomes "2027 — so far" beside 2026 (a quiet year until the first rounds) — by design.
+
+**Tests:** lib/club-year-rounds.test.ts (41: rungs incl. four-row cap and no zero rung, three friendliest/nemesis, gross on best net), lib/club-story-render.test.tsx (48: lists, brackets, controls, progress). The route has no unit test — it composes tested loaders; staging test below.
+
+**Staging:** Clubs → members pane → "The club's 2026 story — so far" (2–4 s to build) → read every card against the list above; ‹ › and PAUSE; let a card run its 20 s. Admin preview unchanged.
+
 ## 212.169.261225 — the club's year in ROUNDS: "how much golf we played collectively"
 
 **Owner (Dec 24, after seeing 212.168):** the story focused on club games; he wants the club to see how much golf it played collectively — games *and* every individual round: members who played at least one round, 2+, holes played, a gross and net scoring breakdown for the club, how many strokes we all took "to make it more fun and engaging". Mockup approved Dec 24 (Design canvas "Club 2026 story — mockup v2 (all rounds)"). Supersedes 212.168 before it ships: deploy THIS build; **migration 0256 is unchanged** (run it if not yet run; nothing new).

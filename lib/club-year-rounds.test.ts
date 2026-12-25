@@ -37,6 +37,7 @@ eq(x.holes, 90, "holes");
 eq(x.members, 3, "members");
 eq(x.ladder, { atLeast1: 3, atLeast2: 2, atLeast10: 0, atLeast50: 0 }, "ladder: Ann 1, Bob 2, Cy 2");
 eq(x.perMember, 1.7, "rounds per member");
+eq(x.rungs, [{ atLeast: 1, members: 3 }, { atLeast: 2, members: 2 }], "rungs: only rungs this club fills, never a zero row");
 eq([x.firstRound, x.lastRound], ["2026-03-14", "2026-12-20"], "first and last");
 eq(x.roundsByMonth, [0, 0, 1, 0, 0, 0, 3, 0, 0, 0, 0, 1], "rounds by month");
 eq(x.busiestMonth, { month: 7, rounds: 3, members: 2 }, "busiest month: July, Bob and Cy");
@@ -54,7 +55,7 @@ eq(x.gross.median, 81, "median gross");
 eq(x.gross.bands, { under80: 2, eighties: 1, nineties: 1, hundredPlus: 1 }, "gross bands");
 eq(x.gross.best, { score: 72, name: "Ann", course: "Pinch Brook", date: "2026-03-14" }, "best gross: the earliest 72");
 eq(x.net.bands, { underPar: 1, levelTo4: 2, five2nine: 1, tenPlus: 1 }, "net bands: Bob's 72−18 under; Ann and Bob's 90−18 level; Cy's 81 +9; Cy's 108");
-eq(x.net.best, { toPar: -18, name: "Bob", course: "Bowling Green", date: "2026-07-05" }, "best net: Bob's 72 off 18");
+eq(x.net.best, { toPar: -18, name: "Bob", course: "Bowling Green", date: "2026-07-05", gross: 72 }, "best net: Bob's 72 off 18 (gross kept for the brackets)");
 eq(x.net.avgToPar, 5.4, "average net to par: (0 + 0 + −18 + 9 + 36) / 5");
 eq(x.holeResults, { eagle: 1, birdie: 3, par: 36 + 6, bogey: 18 + 4, double: 18 + 2, worse: 2 }, "hole results");
 eq(x.parOrBetterPct, Math.round((46 / 90) * 100), "par or better");
@@ -72,6 +73,18 @@ for (let i = 0; i < 20; i++) { many.push({ id: `m${i}`, user_id: `u${i}`, displa
 const m = buildClubRounds(2026, many, manyHoles);
 eq(m.friendliest, { course: "Home", hole: 5, birdies: 20, plays: 20, pct: 100 }, "friendliest hole");
 eq(m.nemesis, { course: "Home", hole: 10, overPar: 60, plays: 20, vsPar: 3 }, "nemesis hole (+3.0 on average)");
+eq(m.friendliestHoles.length, 1, "friendliest list holds only holes with a birdie");
+eq(m.nemesisHoles.length, 1, "nemesis list holds only holes over par");
+eq(m.rungs, [{ atLeast: 1, members: 20 }], "twenty members with one round each: a single rung");
+// rungs cap at four rows and keep the top rung
+const spread: YearRoundRow[] = []; const spreadHoles: YearHoleRow[] = [];
+const per = [1, 1, 1, 2, 2, 3, 5, 5, 10, 12, 20, 25, 30, 55, 60, 101];
+per.forEach((cnt, ui) => { for (let k = 0; k < cnt; k++) { const id = `s${ui}-${k}`; spread.push({ id, user_id: `p${ui}`, display_name: `P${ui}`, played_at: `2026-${String(1 + (k % 12)).padStart(2, "0")}-${String(1 + Math.floor(k / 12)).padStart(2, "0")}T12:00:00Z`, course: `C${k % 7}`, course_handicap: 0 }); spreadHoles.push(...card(id, even)); } });
+const sp = buildClubRounds(2026, spread, spreadHoles);
+eq(sp.rungs.length, 4, "at most four rungs");
+eq(sp.rungs[0], { atLeast: 1, members: 16 }, "first rung: everyone");
+eq(sp.rungs[3], { atLeast: 100, members: 1 }, "last rung: the top of the club");
+eq(sp.rungs.every((r, i) => i === 0 || r.members < sp.rungs[i - 1].members), true, "each rung strictly smaller");
 eq(e.year, 2026, "the year travels with the extras");
 
 console.log(`club-year-rounds: ${n} passed`);

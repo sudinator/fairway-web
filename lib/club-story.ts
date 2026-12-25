@@ -10,11 +10,11 @@ export type ClubStoryCard =
   | { kind: "numbers"; games: number; rounds: number; members: number; regulars: number; courses: number; holesPlayed: number }
   | { kind: "months"; gamesByMonth: number[]; busiest: { month: number; games: number } | null }
   | { kind: "courses"; courses: number; mostPlayed: { course: string; games: number } | null; toughest: ClubReport["toughestCourse"] }
-  | { kind: "regular"; mostRounds: ClubReport["mostRounds"]; streak: ClubReport["longestStreak"] }
+  | { kind: "regular"; mostRounds: ClubReport["mostRounds"]; streak: ClubReport["longestStreak"]; topRounds?: { name: string; count: number }[]; topStreaks?: { name: string; weeks: number }[] }
   | { kind: "scores"; bestGross: ClubReport["bestGross"]; bestNet: ClubReport["bestNet"]; shortenedRounds: number }
   | { kind: "birdies"; grossBirdies: number; inGames?: boolean; mostNetBirdies: ClubReport["mostNetBirdies"]; mostBirdiedHole: ClubReport["mostBirdiedHole"]; nemesisHole: ClubReport["nemesisHole"] }
-  | { kind: "improved"; mostImproved: ClubReport["mostImproved"]; standouts: ClubReport["standouts"] }
-  | { kind: "rivalry"; rivalry: ClubReport["closestRivalry"] }
+  | { kind: "improved"; mostImproved: ClubReport["mostImproved"]; standouts: ClubReport["standouts"]; topImproved?: { name: string; from: number; to: number; readings: number }[] }
+  | { kind: "rivalry"; rivalry: ClubReport["closestRivalry"]; topRivalries?: { a: string; b: string; aWins: number; bWins: number; halved: number; matches: number }[] }
   | { kind: "standings"; rows: NonNullable<ClubReport["standings"]> }
   | { kind: "closing"; year: number; club: string }
   | { kind: "quiet"; club: string; year: number; games: number }
@@ -61,10 +61,10 @@ export function buildClubStory(r: ClubReport): ClubStory {
     ];
     if (r.games > 0) cards.push({ kind: "games", games: r.games, rounds: r.rounds, members: r.members, regulars: y.regulars, firstGame: y.firstGame, lastGame: y.lastGame });
     if (r.games > 0 && y.courses > 0) cards.push({ kind: "courses", courses: y.courses, mostPlayed: y.mostPlayedCourse, toughest: r.toughestCourse });
-    if (r.mostRounds || r.longestStreak) cards.push({ kind: "regular", mostRounds: r.mostRounds, streak: r.longestStreak });
+    if (r.mostRounds || r.longestStreak) cards.push({ kind: "regular", mostRounds: r.mostRounds, streak: r.longestStreak, topRounds: y.topRounds, topStreaks: y.topStreaks });
     if (r.mostNetBirdies || r.mostBirdiedHole || r.nemesisHole) cards.push({ kind: "birdies", grossBirdies: y.grossBirdies, inGames: true, mostNetBirdies: r.mostNetBirdies, mostBirdiedHole: r.mostBirdiedHole, nemesisHole: r.nemesisHole });
-    if (r.mostImproved || r.standouts.count > 0) cards.push({ kind: "improved", mostImproved: r.mostImproved, standouts: r.standouts });
-    if (r.closestRivalry) cards.push({ kind: "rivalry", rivalry: r.closestRivalry });
+    if (r.mostImproved || r.standouts.count > 0) cards.push({ kind: "improved", mostImproved: r.mostImproved, standouts: r.standouts, topImproved: y.topImproved });
+    if (r.closestRivalry) cards.push({ kind: "rivalry", rivalry: r.closestRivalry, topRivalries: y.topRivalries });
     if (r.standings && r.standings.length > 0) cards.push({ kind: "standings", rows: r.standings });
     cards.push({ kind: "closing", year, club: r.club });
     return { club: r.club, year, cards, share };
