@@ -1,5 +1,5 @@
 {
-  "total": 448124,
+  "total": 448131,
   "suites": {
     "(unnamed suites)": 522,
     "add player blocked": 4,
@@ -112,11 +112,11 @@
     "scramble screens": 59,
     "scramble simulation": 1,
     "screen render": 67,
-    "season entry": 6,
+    "season entry": 9,
     "season rounds": 10,
     "season standings": 15,
     "season standings screen": 18,
-    "season wrapped": 24,
+    "season wrapped": 28,
     "segment schemes": 8,
     "segments": 20,
     "setup draft lifecycle": 10,
