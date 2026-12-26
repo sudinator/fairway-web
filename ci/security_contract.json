@@ -1042,7 +1042,7 @@
    "using": "((user_id = auth.uid()) OR (EXISTS ( SELECT 1\n   FROM (tee_times t\n     JOIN group_members gm ON ((gm.group_id = t.group_id)))\n  WHERE ((t.id = tee_time_rsvps.tee_time_id) AND (gm.user_id = auth.uid()) AND (gm.status = 'active'::text) AND (gm.role = ANY (ARRAY['admin'::text, 'owner'::text]))))) OR (EXISTS ( SELECT 1\n   FROM tee_times t3\n  WHERE ((t3.id = tee_time_rsvps.tee_time_id) AND (t3.created_by = auth.uid())))))"
   },
   "tee_time_rsvps.ttr_insert": {
-   "check": "((EXISTS ( SELECT 1\n   FROM (tee_times t\n     JOIN group_members gm ON ((gm.group_id = t.group_id)))\n  WHERE ((t.id = tee_time_rsvps.tee_time_id) AND (gm.user_id = auth.uid()) AND (gm.status = 'active'::text)))) AND ((user_id = auth.uid()) OR (EXISTS ( SELECT 1\n   FROM (tee_times t2\n     JOIN group_members gm2 ON ((gm2.group_id = t2.group_id)))\n  WHERE ((t2.id = tee_time_rsvps.tee_time_id) AND (gm2.user_id = auth.uid()) AND (gm2.status = 'active'::text) AND (gm2.role = ANY (ARRAY['admin'::text, 'owner'::text]))))) OR (EXISTS ( SELECT 1\n   FROM tee_times t3\n  WHERE ((t3.id = tee_time_rsvps.tee_time_id) AND (t3.created_by = auth.uid()))))))",
+   "check": "((EXISTS ( SELECT 1\n   FROM tee_times t\n  WHERE ((t.id = tee_time_rsvps.tee_time_id) AND tee_time_visible(t.group_id, t.competition_id, auth.uid())))) AND ((user_id = auth.uid()) OR (EXISTS ( SELECT 1\n   FROM (tee_times t2\n     JOIN group_members gm2 ON ((gm2.group_id = t2.group_id)))\n  WHERE ((t2.id = tee_time_rsvps.tee_time_id) AND (gm2.user_id = auth.uid()) AND (gm2.status = 'active'::text) AND (gm2.role = ANY (ARRAY['admin'::text, 'owner'::text]))))) OR (EXISTS ( SELECT 1\n   FROM tee_times t3\n  WHERE ((t3.id = tee_time_rsvps.tee_time_id) AND (t3.created_by = auth.uid()))))))",
    "cmd": "a",
    "roles": "public",
    "using": null
@@ -1051,7 +1051,7 @@
    "check": null,
    "cmd": "r",
    "roles": "public",
-   "using": "(EXISTS ( SELECT 1\n   FROM (tee_times t\n     JOIN group_members gm ON ((gm.group_id = t.group_id)))\n  WHERE ((t.id = tee_time_rsvps.tee_time_id) AND (gm.user_id = auth.uid()) AND (gm.status = 'active'::text))))"
+   "using": "(EXISTS ( SELECT 1\n   FROM tee_times t\n  WHERE ((t.id = tee_time_rsvps.tee_time_id) AND tee_time_readable(t.group_id, t.competition_id, t.created_by, auth.uid()))))"
   },
   "tee_time_rsvps.ttr_update": {
    "check": null,
@@ -1075,7 +1075,7 @@
    "check": null,
    "cmd": "r",
    "roles": "public",
-   "using": "(EXISTS ( SELECT 1\n   FROM group_members gm\n  WHERE ((gm.group_id = tee_times.group_id) AND (gm.user_id = auth.uid()) AND (gm.status = 'active'::text))))"
+   "using": "tee_time_readable(group_id, competition_id, created_by, auth.uid())"
   },
   "tee_times.tt_update": {
    "check": null,

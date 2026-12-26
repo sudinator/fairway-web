@@ -78,13 +78,16 @@
         "all"
       ],
       "body": "Save scores on your phone when the signal drops, then sync when connected. Phone alerts keep your group in the loop."
+    },
+    {
+      "title": "Tee Times",
+      "body": "Post a round, collect In / Out / Maybe, name a captain, send reminders, make the game from the sign-ups. A tee time for a Ryder Cup goes to its roster only.",
+      "editions": [
+        "all"
+      ]
     }
   ],
   "tgcExclusives": [
-    {
-      "title": "Tee Times",
-      "body": "Schedule, collect RSVPs, name a captain, send reminders, export to WhatsApp."
-    },
     {
       "title": "The money game",
       "body": "Automatic Stableford bet settlement; winners and losers split, posted to Money."

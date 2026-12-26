@@ -36,6 +36,8 @@ export type CompetitionPlayer = {
   display_name: string;
   avatar_url?: string | null;
   handicap_index?: number | null;
+  /** 212.177 (0258): one captain per team, named on the Cup */
+  is_captain?: boolean;
 };
 
 export type CompetitionSession = {
@@ -48,6 +50,8 @@ export type CompetitionSession = {
   scramble_team_size?: number | null;
   /** 212.141 (0244): a Lowdown session's scores that count per hole (1–4). */
   lowdown_count?: number | null;
+  /** 212.177 (0258): the tee time this session was made from — its RSVPs are the session's field */
+  tee_time_id?: string | null;
   session_order: number;
   play_date: string;
   points_per_match: number;

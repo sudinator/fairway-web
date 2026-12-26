@@ -17,7 +17,11 @@ type TeeTime = {
   title: string | null; kind: string | null; course: string | null; play_date: string;
   tee_off_times: string[] | null; signup_opens_at: string | null; signup_deadline: string | null;
   max_spots: number | null; notes: string | null; status: string; captain_user_id: string | null; game_id: string | null;
+  competition_id?: string | null;   // 212.177: a tee time for a Ryder Cup — its roster alone sees it
 };
+/** 212.177: the Cups a tee time can be for, and the sessions tee times feed */
+type CupLite = { id: string; name: string; status: string };
+type CupSessionLite = { id: string; competition_id: string; name: string; session_order: number; tee_time_id: string | null };
 type Rsvp = { id: string; tee_time_id: string; user_id: string; choice: "in" | "out" | "maybe"; guest_names: string[]; signup_order: number | null };
 type Member = { id: string; display_name: string; avatar_url: string | null; handicap_index: number | null };
 
@@ -65,6 +69,15 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
   onOpenGame?: (gameId: string) => void;
 }) {
   const [tees, setTees] = useState<TeeTime[]>([]);
+  const [cupSessions, setCupSessions] = useState<CupSessionLite[]>([]);   // 212.177
+  const [cupNames, setCupNames] = useState<Record<string, string>>({});
+  /** "Trip Cup · session 2" / "Trip Cup — not in a session yet" / null for a club tee time with no session */
+  const cupTag = (t: TeeTime): string | null => {
+    const sess = cupSessions.find((x) => x.tee_time_id === t.id);
+    if (sess) return `${cupNames[sess.competition_id] || "Ryder Cup"} · session ${sess.session_order}`;
+    if (t.competition_id) return `${cupNames[t.competition_id] || "Ryder Cup"} — roster only, not in a session yet`;
+    return null;
+  };
   const [rsvps, setRsvps] = useState<Rsvp[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
   useEffect(() => { setTeeNameSet(members); }, [members]);
@@ -106,7 +119,14 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
       let rs: any[] = [];
       try { rs = await fetchAllIn<any>(supabase, "tee_time_rsvps", "tee_time_id", ids); } catch { rs = []; }
       setRsvps(rs as Rsvp[]);
-    } else setRsvps([]);
+      // 212.177: the Cup a tee time is for, and the session it feeds
+      try { setCupSessions((await fetchAllIn<any>(supabase, "competition_sessions", "tee_time_id", ids)) as CupSessionLite[]); } catch { setCupSessions([]); }
+    } else { setRsvps([]); setCupSessions([]); }
+    try {
+      // bounded: one club's Cups
+      const { data: cs } = await supabase.from("competitions").select("id, name, status").eq("group_id", activeGroupId);
+      setCupNames(Object.fromEntries(((cs || []) as CupLite[]).map((c) => [c.id, c.name])));
+    } catch { setCupNames({}); }
     const rpc = await rpcAll(supabase, "group_roster", { p_group: activeGroupId }, "id");
     setMembers(((rpc.data as any[]) || []).map((m) => ({ id: m.id, display_name: m.display_name, avatar_url: m.avatar_url, handicap_index: m.handicap_index })));
     // bounded: one club's course library
@@ -341,6 +361,7 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
           </div>
           <div style={{ fontSize: 11, fontWeight: 800, color: C.gold, letterSpacing: 0.4, marginTop: 10 }}>TEE TIME #{sel.seq ?? "—"}</div>
           <div style={{ fontSize: 22, fontWeight: 800, marginTop: 3 }}>{teeName(sel)}</div>
+          {cupTag(sel) && <div data-tee-cup-tag style={{ fontSize: 12, color: C.gold, fontWeight: 800, marginTop: 4 }}>🏆 {cupTag(sel)}{sel.competition_id ? " · roster only" : ""}</div>}
           <div style={{ fontSize: 13, opacity: 0.78, marginTop: 3 }}>
             {fmtFull(sel.play_date)}{sel.tee_off_times?.length ? ` · ${sel.tee_off_times.join("/")}` : ""}{sel.course ? ` · ${sel.course}` : ""}
           </div>
@@ -509,6 +530,7 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
                       <div style={{ fontSize: 11, fontWeight: 800, color: C.cream }}>TEE TIME #{t.seq ?? "—"}</div>
                       <div style={{ fontSize: 15, fontWeight: 700, color: C.cream }}>{teeName(t)}</div>
                       <div style={{ fontSize: 12, color: C.sage }}>{[t.course, (t.tee_off_times || []).join("/")].filter(Boolean).join(" · ")}</div>
+                      {cupTag(t) && <div data-tee-cup-tag style={{ fontSize: 11, color: C.gold, fontWeight: 800, marginTop: 2 }}>🏆 {cupTag(t)}</div>}
                     </div>
                     <button onClick={(e) => { e.stopPropagation(); open(t.id); }} style={{ ...btn(true), fontSize: 12, padding: "7px 12px" }}>RSVP</button>
                   </div>
@@ -536,6 +558,7 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
                       <div style={{ display: "flex", gap: 6, marginTop: 5, flexWrap: "wrap", alignItems: "center" }}>
                         <span style={{ fontSize: 11, fontWeight: 800, borderRadius: 6, padding: "2px 7px", background: k.bg, color: k.fg }}>{k.label}</span>
                         {t.max_spots != null && <span style={{ fontSize: 11, color: C.sage }}>{used} / {t.max_spots} spots{over ? ` · waitlist ${used - t.max_spots}` : ""}</span>}
+                        {cupTag(t) && <span data-tee-cup-tag style={{ fontSize: 11, color: C.gold, fontWeight: 800 }}>🏆 {cupTag(t)}</span>}
                       </div>
                     </div>
                     {mine ? <span style={{ fontSize: 11, fontWeight: 800, borderRadius: 14, padding: "3px 9px", background: CHOICE[mine.choice].c + "22", color: CHOICE[mine.choice].c }}>{CHOICE[mine.choice].label.toUpperCase()}</span> : <span style={{ color: C.sage, fontSize: 18 }}>›</span>}
@@ -610,6 +633,17 @@ function CreateForm({ user, groupId, editing, existingSeqs, onCancel, onCreated 
   const [times, setTimes] = useState((editing?.tee_off_times || []).join(", "));
   const [course, setCourse] = useState(editing?.course || "");
   const [maxSpots, setMaxSpots] = useState(editing?.max_spots != null ? String(editing.max_spots) : "12");
+  const [cups, setCups] = useState<CupLite[]>([]);                                       // 212.177: this club's Ryder Cups, for "Who's it for"
+  const [competitionId, setCompetitionId] = useState<string>(editing?.competition_id || "");
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      // bounded: one club's Cups that aren't finished
+      const { data } = await supabase.from("competitions").select("id, name, status").eq("group_id", groupId).neq("status", "complete").order("start_date", { ascending: false });
+      if (live) setCups(((data || []) as CupLite[]));
+    })();
+    return () => { live = false; };
+  }, [groupId]);
   const [deadline, setDeadline] = useState(editing?.signup_deadline ? editing.signup_deadline.slice(0, 10) : "");
   const [notes, setNotes] = useState(editing?.notes || "");
   const [busy, setBusy] = useState(false);
@@ -638,7 +672,7 @@ function CreateForm({ user, groupId, editing, existingSeqs, onCancel, onCreated 
   }, [date, editing]);
 
   // ---- Resume an interrupted tee-time (device-local draft, new tee times only) ----
-  type TeeDraftData = { kind: string; title: string; date: string; times: string; course: string; maxSpots: string; deadline: string; notes: string };
+  type TeeDraftData = { kind: string; title: string; date: string; times: string; course: string; maxSpots: string; deadline: string; notes: string; competitionId?: string };
   const isNew = !editing;
   const teeDraftKey = `bnn_teetime_draft:${groupId}`;
   const teeHasProgress = (d: TeeDraftData) => !!(d.course || d.date || d.title.trim() || d.notes.trim() || d.times.trim());
@@ -657,6 +691,7 @@ function CreateForm({ user, groupId, editing, existingSeqs, onCancel, onCreated 
     resumingRef.current = true;
     setKind(data.kind); setTitle(data.title); setDate(data.date); setTimes(data.times);
     setCourse(data.course); setMaxSpots(data.maxSpots); setDeadline(data.deadline); setNotes(data.notes);
+    setCompetitionId(data.competitionId || "");
     setTeeDraft(null); setTeeDraftDismissed(true); teeHydratedRef.current = true;
   };
   const startFreshTee = () => {
@@ -665,7 +700,7 @@ function CreateForm({ user, groupId, editing, existingSeqs, onCancel, onCreated 
 
   useEffect(() => {
     if (!isNew || !teeHydratedRef.current) return;
-    const data: TeeDraftData = { kind, title, date, times, course, maxSpots, deadline, notes };
+    const data: TeeDraftData = { kind, title, date, times, course, maxSpots, deadline, notes, competitionId };
     if (teeHasProgress(data)) saveFormDraft(teeDraftKey, data);
   }, [kind, title, date, times, course, maxSpots, deadline, notes]);
 
@@ -690,7 +725,7 @@ function CreateForm({ user, groupId, editing, existingSeqs, onCancel, onCreated 
     }
     setBusy(true); setErr(null);
     if (editing) {
-      const { error } = await supabase.from("tee_times").update({ kind, title: title.trim() || null, course: course || null, play_date: date, tee_off_times: parsedTimes, signup_deadline: deadline ? new Date(deadline + "T23:59:59.999").toISOString() : null, max_spots: cap, notes: notes.trim() || null, updated_at: new Date().toISOString() }).eq("id", editing.id);
+      const { error } = await supabase.from("tee_times").update({ competition_id: competitionId || null, kind, title: title.trim() || null, course: course || null, play_date: date, tee_off_times: parsedTimes, signup_deadline: deadline ? new Date(deadline + "T23:59:59.999").toISOString() : null, max_spots: cap, notes: notes.trim() || null, updated_at: new Date().toISOString() }).eq("id", editing.id);
       setBusy(false);
       if (error) { setErr("Couldn't save — please try again."); return; }
       onCreated(); return;
@@ -705,6 +740,7 @@ function CreateForm({ user, groupId, editing, existingSeqs, onCancel, onCreated 
       max_spots: cap,
       notes: notes.trim() || null,
       status: "upcoming",
+      competition_id: competitionId || null,   // 212.177
     };
     const { data: created, error } = await supabase.from("tee_times").insert(payload).select("id, seq").single();
     setBusy(false);
@@ -737,6 +773,14 @@ function CreateForm({ user, groupId, editing, existingSeqs, onCancel, onCreated 
       )}
       {label("Type")}
       <select value={kind} onChange={(e) => setKind(e.target.value)} style={{ ...inputStyle, width: "100%" }}>{KINDS.map((k) => <option key={k.k} value={k.k}>{k.label}</option>)}</select>
+      {cups.length > 0 && <>
+        {label("Who's it for")}
+        <select data-tee-audience value={competitionId} onChange={(e) => setCompetitionId(e.target.value)} style={{ ...inputStyle, width: "100%" }}>
+          <option value="">The whole club</option>
+          {cups.map((c) => <option key={c.id} value={c.id}>{c.name} — Ryder Cup roster only</option>)}
+        </select>
+        {hint(competitionId ? "Only the Cup's roster sees this tee time, gets the notice and the reminders (plus you and the club's admins). The rest of the club sees nothing." : "Everyone in the club sees it and is told about it. The notice goes out when you post — pick the audience before posting.")}
+      </>}
       {label("Title (optional)")}
       <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Saturday Meadow" style={{ ...inputStyle, width: "100%" }} />
       {label("Play date")}

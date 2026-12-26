@@ -1,5 +1,5 @@
 {
-  "total": 448137,
+  "total": 448143,
   "suites": {
     "(unnamed suites)": 522,
     "add player blocked": 4,
@@ -138,6 +138,7 @@
     "test clubs": 2,
     "trifecta card render": 8,
     "trifecta results row": 20,
+    "trip sign-ups": 6,
     "unsubscribe route": 12,
     "update safety": 38,
     "your data card": 6

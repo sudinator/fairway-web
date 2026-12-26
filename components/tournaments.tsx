@@ -417,7 +417,9 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
 
   // ---- Resume an interrupted setup (device-local draft) ----
   const teeTimeId = seed?.teeTimeId ?? null;
-  const draftSourceId = teeTimeId ?? (seed?.competitionSession ? `cup-${seed.competitionSession.competitionId}-${seed.competitionSession.sessionOrder}` : null);
+  // 212.177: a Cup session's draft is the Cup's, even when the session came from a tee time (the Tee Times tab's own
+  // "make game" draft for that tee time must not resume here and skip the Cup seed)
+  const draftSourceId = seed?.competitionSession ? `cup-${seed.competitionSession.competitionId}-${seed.competitionSession.sessionOrder}` : teeTimeId;
   const [draftAvailable, setDraftAvailable] = useState<SetupDraft | null>(null); // an unfinished draft offered on the banner
   const [draftDismissed, setDraftDismissed] = useState(false);
   const [pendingFavName, setPendingFavName] = useState<string | null>(null); // restore the course once favorites load

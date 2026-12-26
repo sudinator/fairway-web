@@ -1,3 +1,19 @@
+## 212.177.261226 — Trip sign-ups (Release A): tee times for every club, trip-only tee times, Cup sessions from a tee time, captains
+
+Stacks on 212.176. **Migration 0258** (`0258_trip_signups.sql`): staging first, then production, before the code. No data change. Mockups: canvas "Trip sign-ups to Cup matchups — mockups" (owner, Dec 26).
+
+**Owner, Dec 26: a 12-player January trip, six rounds over four days, not everyone plays every round; "tee time notifications should go only to the people in the trip"; "we have Ryder Cup functionality, just some things need to be added".**
+
+- **Tee Times for every club** (owner: "we might as well use it") — the tab was TGC-only; the feature was always multi-club. Help cards updated (one-pagers regenerated).
+- **A tee time for a Ryder Cup** — "Who's it for" on a new or edited tee time: the whole club, or one of the club's Cups. For a Cup: only its roster sees the tee time and its RSVPs, can RSVP (or be RSVP'd), gets the new-tee-time notice and the deadline reminder; the rest of the club sees nothing. `tee_times.competition_id`; `tee_time_visible()`; policies, `notify_tee_new`, `send_tee_reminders`, `upsert_tee_time_rsvp` all narrowed. Rows and the detail show "🏆 Trip Cup · session 2" or "— roster only, not in a session yet".
+- **A Cup session from a tee time** — the session form offers FROM A TEE TIME (this Cup's trip tee times and the club's, not yet taken); choosing one fills the date and name. The session card shows **Field: 9 of 12 in · Red 5 · Blue 4**, maybes, who's sitting out, and "uneven sides" when they differ. "Set up this session's game" seeds the game with the **field** (whoever is in) and the tee time's course, and links the tee time to the game; it waits while fewer than two are in. `competition_sessions.tee_time_id` (one session per tee time; same club; a trip tee time only feeds its own Cup).
+- **Captains** — on the Cup's TEAMS, the organizer taps "Set captain" (one per team; a "C" marks them). `competition_players.is_captain`; allowed after the roster locks. Release B gives captains the pairings step.
+- Not in this release: the pairings step and seeding the game's matchups (Release B, early January); the live Cup page's field line for sessions without a game.
+
+**Cold review:** no P1 left. Fixed: the poster and club admins always see a trip tee time even off the roster (`tee_time_readable`); a tee time under a session can't be re-targeted to another Cup; switching a club tee time to a Cup drops non-roster RSVPs; a locked schedule keeps its tee times; the tee-time draft keeps the audience; a Cup session's setup draft stays the Cup's; captain change clears the team first. Known: the new-tee-time notice goes out on posting only — pick the audience before posting (the form says so).
+
+**Tests:** ci/assert-trip-signups.sql (notice and reminder audiences, poster off the roster, re-targeting refused, RSVPs dropped on switch, locked schedule, visibility, RSVP by RPC and by insert, cross-club refusals, one session per tee time, captains incl. after lock) in the fresh-database chain; lib/trip-signups.test.tsx (the field from sign-ups). Security-contract snapshot updated (new helper + two trigger functions, narrowed policies).
+
 ## 212.176.261225 — the scoring banner says WHICH device is primary
 
 Stacks on 212.175. **Migration 0257** (`0257_scoring_device_label.sql`): staging first, then production, before the code. Replaces `claim_scoring_device(uuid,uuid,boolean)` with `claim_scoring_device(uuid,uuid,boolean,text)` (4th argument optional — every existing caller still works); adds `scoring_devices.label`. Security contract snapshot updated for the signature change (that one EXECUTE grant moved, nothing else).

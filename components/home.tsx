@@ -1135,7 +1135,7 @@ export function Home({ session }: { session: any }) {
             {(() => {
               const more: { key: Tab; label: string; show: boolean }[] = [
                 { key: "money", label: "Money", show: !!activeGroup },
-                { key: "teetimes", label: "Tee Times", show: !!activeGroup && effectiveGroupId(activeGroupId) === TGC_GROUP_ID },
+                { key: "teetimes", label: "Tee Times", show: !!activeGroup },   // 212.177 (owner): every club
                 { key: "groups", label: "Clubs", show: showGroupsTab },
                 { key: "admin", label: "Admin ★", show: !!profile?.is_admin || activeGroup?.role === "admin" },
                 { key: "help", label: "Help", show: true },
