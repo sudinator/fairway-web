@@ -14,6 +14,7 @@
     "competition_players",
     "competition_schedule_events",
     "competition_session_pairings",
+    "tee_time_invites",
     "competition_sessions",
     "competitions",
     "course_api_check_log",

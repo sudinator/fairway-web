@@ -1,5 +1,5 @@
 {
-  "total": 448167,
+  "total": 448189,
   "suites": {
     "(unnamed suites)": 522,
     "add player blocked": 4,
@@ -135,6 +135,7 @@
     "sync/column tests": 6,
     "team colour dot": 10,
     "team rounds": 11,
+    "tee kinds and invites": 22,
     "tee yardage": 7,
     "test clubs": 2,
     "trifecta card render": 8,

@@ -1,5 +1,6 @@
 "use client";
 
+import { TeeKindsEditor } from "@/components/tee-kinds-editor";
 import { askConfirm } from "@/components/confirm";
 import { ClubPendingSignups } from "@/components/club-pending-signups";
 import { ClubLatestReport } from "@/components/club-latest-report";
@@ -330,6 +331,8 @@ export function GroupsPanel({ user, groups, activeGroupId, onGroupsChanged, onAc
             )}
           </div>
           <div style={{ color: C.sage, fontSize: 12, marginTop: 3 }}>Your role: {active.role}</div>
+
+          {isAdmin && <TeeKindsEditor groupId={active.id} groupName={active.name} />}
 
           {isAdmin && (
             <div style={{ marginTop: 16 }}>
