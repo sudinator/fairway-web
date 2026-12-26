@@ -99,6 +99,9 @@ export default function CupLivePage() {
   const nameById: Record<string, string> = {};
   for (const s of data.sessions) for (const p of s.players) nameById[p.id] = (p as { display_name?: string | null }).display_name || "\u2014";
   const nameOf = (id: string) => nameById[id] || "\u2014";
+  // 212.178: names by USER id, for the captains' plan (the roster is one row per person)
+  const nameByUser: Record<string, string> = Object.fromEntries((data.players as { user_id: string; display_name?: string | null }[]).map((p) => [p.user_id, p.display_name || "\u2014"]));
+  const userName = (id: string) => nameByUser[id] || "\u2014";
   const leader = ctx.total.decidedA === ctx.total.decidedB ? null : (ctx.total.decidedA > ctx.total.decidedB ? "A" : "B");
 
   return (
@@ -161,7 +164,7 @@ export default function CupLivePage() {
       {data.sessions.map((s, i) => {
         const sc = ctx.scores[i];
         return (
-          <SessionCard key={s.id} s={s} sc={sc} nameOf={nameOf} aColor={aColor} bColor={bColor}
+          <SessionCard key={s.id} s={s} sc={sc} nameOf={nameOf} userName={userName} rosterIds={(data.players || []).map((p: { user_id: string }) => p.user_id)} aColor={aColor} bColor={bColor}
             aName={cup.team_a_name} bName={cup.team_b_name} />
         );
       })}
@@ -173,10 +176,12 @@ export default function CupLivePage() {
   );
 }
 
-function SessionCard({ s, sc, nameOf, aColor, bColor, aName, bName }: {
+function SessionCard({ s, sc, nameOf, userName, rosterIds, aColor, bColor, aName, bName }: {
   s: LiveCupSession; sc: ReturnType<typeof liveCupContext>["scores"][number];
-  nameOf: (id: string) => string; aColor: string; bColor: string; aName: string; bName: string;
+  nameOf: (id: string) => string; userName: (userId: string) => string; rosterIds: string[]; aColor: string; bColor: string; aName: string; bName: string;
 }) {
+  // 212.178: who is in the field but in no planned match and not playing along
+  const sitOut = (x: LiveCupSession) => (x.field || []).filter((id) => !(x.plan?.matches || []).some((m) => m.a.includes(id) || m.b.includes(id)) && !(x.plan?.play_along || []).includes(id) && rosterIds.includes(id));
   // Not-started sessions still render, and still open: a viewer should be able to see WHO is playing
   // and what the format is before a ball is struck (product decision, Sep 2026).
   const [open, setOpen] = useState(!sc.notStarted);
@@ -211,9 +216,28 @@ function SessionCard({ s, sc, nameOf, aColor, bColor, aName, bName }: {
               </div>
               {sc.matches.map((m) => <MatchRow key={m.key} m={m} nameOf={nameOf} aColor={aColor} bColor={bColor} />)}
             </div>
+          ) : s.plan && s.plan.matches.some((m) => m.a.length && m.b.length) ? (
+            // 212.178: the captains' plan, before the game exists
+            <div style={{ marginTop: 6 }}>
+              <div style={{ display: "flex", gap: 8, color: C.faint, fontSize: 11, fontWeight: 800, letterSpacing: 1, marginBottom: 2 }}>
+                <span style={{ flex: 1 }}>{aName.toUpperCase()}</span><span style={{ flex: 1, textAlign: "right" }}>{bName.toUpperCase()}</span>
+              </div>
+              {s.plan.matches.filter((m) => m.a.length || m.b.length).map((m) => (
+                <div key={m.n} data-plan-match={m.n} style={{ display: "flex", gap: 8, fontSize: 13, padding: "8px 0", borderTop: "1px solid rgba(255,255,255,0.08)" }}>
+                  <span style={{ flex: 1, color: aColor, fontWeight: 700 }}>{m.a.map(userName).join(" & ") || "—"}</span>
+                  <span style={{ color: C.faint }}>v</span>
+                  <span style={{ flex: 1, textAlign: "right", color: bColor, fontWeight: 700 }}>{m.b.map(userName).join(" & ") || "—"}</span>
+                </div>
+              ))}
+              <div style={{ color: C.faint, fontSize: 11, marginTop: 6 }}>
+                Planned by the captains{s.plan.a_confirmed_at && s.plan.b_confirmed_at ? ", both confirmed" : s.plan.a_confirmed_at || s.plan.b_confirmed_at ? ", one side confirmed" : ""}.
+                {s.plan.play_along.length ? ` Plays along, not scored: ${s.plan.play_along.map(userName).join(", ")}.` : ""}
+                {s.plan.a_confirmed_at && s.plan.b_confirmed_at && sitOut(s).length ? ` Sitting out: ${sitOut(s).map(userName).join(", ")}.` : ""}
+              </div>
+            </div>
           ) : (
             <div style={{ color: C.faint, fontSize: 12, marginTop: 8 }}>
-              Matchups aren&rsquo;t set yet.
+              Matchups aren&rsquo;t set yet.{s.field && s.field.length ? ` ${s.field.length} signed up${s.tee_time?.course ? ` for ${s.tee_time.course}` : ""}.` : ""}
             </div>
           )}
         </>

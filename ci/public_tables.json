@@ -13,6 +13,7 @@
     "club_reports",
     "competition_players",
     "competition_schedule_events",
+    "competition_session_pairings",
     "competition_sessions",
     "competitions",
     "course_api_check_log",

@@ -932,7 +932,14 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
     const known = draftLineup ? Object.keys(draftLineup.team) : [];
     if (draftLineup && !ids.some((id: string) => !known.includes(id)) && !known.some((id) => !ids.includes(id))) return;
     const cupSide = (x: any): string | null => (session && x.user_id ? (seed?.participantTeams?.[x.user_id] ?? null) : null);   // 212.68: the Cup set the sides
-    applyLineup(draft.players.map((x: any) => ({ ...x, team: cupSide(x) ?? draftLineup?.team[x.id] ?? null, tee_group: draftLineup?.group[x.id] ?? null })));
+    // 212.178: the captains' plan sets the groups the first time (a resumed draft keeps its own)
+    const planned = seed?.lineup && !draftLineup ? seed.lineup : null;
+    applyLineup(draft.players.map((x: any) => ({ ...x, team: cupSide(x) ?? draftLineup?.team[x.id] ?? null, tee_group: (planned && x.user_id ? planned.groups[x.user_id] : undefined) ?? draftLineup?.group[x.id] ?? null })));
+    if (planned && planned.pairs.length) {
+      const rowOf = new Map(draft.players.filter((x: any) => x.user_id).map((x: any) => [x.user_id, pkey(x)]));
+      const pairings = planned.pairs.map((p) => ({ a: rowOf.get(p.a), b: rowOf.get(p.b) })).filter((p): p is { a: string; b: string } => !!p.a && !!p.b);
+      if (pairings.length) setDraftLineup((l) => ({ team: l?.team ?? {}, group: l?.group ?? {}, foursomes: l?.foursomes ?? [], pairings }));
+    }
   }, [createSection, teamGroupOneStep, draftKeys.join("|")]);
   const oneStepReviewLines = () => {
     if (matchOneStep && draft) {

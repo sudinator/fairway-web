@@ -80,6 +80,7 @@
     "lib/season-standings-screen.test.tsx",
     "lib/cup-roster-row.test.tsx",
     "lib/trip-signups.test.tsx",
+    "lib/cup-pairings.test.tsx",
     "lib/manual-handicap-clear.test.ts",
     "lib/course-handicap-one-source.test.tsx",
     "lib/recap-additions.test.tsx",

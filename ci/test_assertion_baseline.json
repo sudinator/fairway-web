@@ -1,5 +1,5 @@
 {
-  "total": 448143,
+  "total": 448167,
   "suites": {
     "(unnamed suites)": 522,
     "add player blocked": 4,
@@ -41,6 +41,7 @@
     "create game complete": 3,
     "create-game format": 12,
     "cup on the recap": 8,
+    "cup pairings": 24,
     "cup roster row": 5,
     "cup scramble": 13,
     "device identity": 9,

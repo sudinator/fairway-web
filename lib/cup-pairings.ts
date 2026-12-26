@@ -1,0 +1,122 @@
+// lib/cup-pairings.ts — 212.178 (owner, Dec 26, the January trip): the captains' pairings plan for a Cup session, before
+// its game exists. One row per session (0259): matches [{n, a: [user ids], b: [user ids]}], play_along, and when each side
+// confirmed. This file is the arithmetic: how many a side the format wants, what is still wrong with a plan, and how a
+// finished plan becomes the game's line-up (tee groups, and singles pairings) for the Create Game flow.
+import type { CompetitionPlayer, CompetitionSession } from "@/lib/competition";
+import { groupShapesOk, teamSizesFitGroups } from "@/lib/grouping";
+
+export type PlanMatch = { n: number; a: string[]; b: string[] };
+export type PairingsPlan = { matches: PlanMatch[]; play_along: string[]; a_confirmed_at: string | null; b_confirmed_at: string | null };
+export type SessionFormat = CompetitionSession["format"];
+
+export const emptyPlan = (): PairingsPlan => ({ matches: [], play_along: [], a_confirmed_at: null, b_confirmed_at: null });
+
+/** How many a side one match of this format wants (scramble / Lowdown: the session's team size). */
+export function sideSize(format: SessionFormat, teamSize?: number | null): number {
+  switch (format) {
+    case "match": return 1;
+    case "scramble": case "lowdown": return Math.max(1, Math.min(4, Number(teamSize ?? 2)));
+    case "colosseum": return 0;   // everyone plays everyone: no pairings to plan
+    default: return 2;            // fourball, alt_shot, trifecta
+  }
+}
+
+/** Owner's rules for sides that don't match: four-ball (and trifecta) take 2 v 1; alternate shot needs pairs, the extra
+ *  player plays along unscored; singles need equal sides, the odd player sits out. */
+export function unevenRule(format: SessionFormat): "one_v_two" | "play_along" | "sit_out" | "none" {
+  if (format === "fourball" || format === "trifecta") return "one_v_two";
+  if (format === "alt_shot") return "play_along";
+  if (format === "match") return "sit_out";
+  return "none";
+}
+
+/** The matches a side's field allows. Four-ball family: Create Game takes 2 v 2 groups with at most ONE 2 v 1
+ *  (lib/grouping teamSizesFitGroups: 4 v 3, 6 v 5 …), so when the sides fit, ceil(bigger / 2); otherwise as many 2 v 2
+ *  as the smaller side gives and someone sits out. Other formats: floor(smaller side / size). */
+export function matchesFor(format: SessionFormat, inA: number, inB: number, teamSize?: number | null): number {
+  const n = sideSize(format, teamSize);
+  if (!n) return 0;
+  if (!inA || !inB) return 0;
+  if (unevenRule(format) === "one_v_two") return teamSizesFitGroups(format, inA, inB) ? Math.ceil(Math.max(inA, inB) / n) : Math.floor(Math.min(inA, inB) / n);
+  return Math.floor(Math.min(inA, inB) / n);
+}
+
+export type PlanCheck = {
+  /** the plan is complete for both sides */
+  ok: boolean;
+  /** what is still wrong, in order */
+  problems: string[];
+  /** players in the field a side hasn't placed */
+  unplacedA: string[]; unplacedB: string[];
+  /** matches that will be seeded 1 v 2 (four-ball family) */
+  oneVTwo: number[];
+};
+
+export function checkPlan(plan: PairingsPlan, format: SessionFormat, inA: string[], inB: string[], names: Record<string, string>, teamSize?: number | null): PlanCheck {
+  const size = sideSize(format, teamSize);
+  const rule = unevenRule(format);
+  const nm = (id: string) => names[id] || "a player";
+  const placedA = new Set(plan.matches.flatMap((m) => m.a)), placedB = new Set(plan.matches.flatMap((m) => m.b));
+  const along = new Set(plan.play_along);
+  const field = new Set([...inA, ...inB]);
+  // a placed player who has since gone out (or left the roster) must be replaced
+  const dropped = plan.matches.flatMap((m) => [...m.a, ...m.b]).filter((id) => !field.has(id));
+  const overlap = plan.play_along.filter((id) => placedA.has(id) || placedB.has(id));
+  const unplacedA = inA.filter((id) => !placedA.has(id) && !along.has(id)), unplacedB = inB.filter((id) => !placedB.has(id) && !along.has(id));
+  const problems: string[] = [];
+  const oneVTwo: number[] = [];
+  if (!size) return { ok: true, problems, unplacedA, unplacedB, oneVTwo };
+  const matches = plan.matches.filter((m) => m.a.length || m.b.length);
+  if (!matches.length) problems.push("No matches yet.");
+  if (dropped.length) problems.push(`Dropped out: ${dropped.map(nm).join(", ")} — replace them.`);
+  if (overlap.length) problems.push(`In a match and playing along: ${overlap.map(nm).join(", ")} — one or the other.`);
+  for (const m of matches) {
+    const a = m.a.length, b = m.b.length;
+    if (!a || !b) { problems.push(`Match ${m.n}: ${!a ? "no one" : "only one side"} set.`); continue; }
+    if (a > size || b > size) problems.push(`Match ${m.n}: at most ${size} a side.`);
+    if (a !== b) {
+      if (rule === "one_v_two" && Math.max(a, b) === 2 && Math.min(a, b) === 1) oneVTwo.push(m.n);
+      else if (rule === "one_v_two") problems.push(`Match ${m.n}: ${a} v ${b} — four-ball groups are 2 v 2, or one 2 v 1.`);
+      else problems.push(`Match ${m.n}: ${a} v ${b} — ${rule === "play_along" ? "alternate shot needs pairs; the extra player plays along" : rule === "sit_out" ? "singles are one against one; the odd player sits out" : "sides must match"}.`);
+    } else if (a < size) problems.push(`Match ${m.n}: ${a} v ${b} — this format plays ${size} v ${size}${rule === "one_v_two" ? ", or one 2 v 1" : ""}.`);
+  }
+  // the four-ball family: Create Game allows at most ONE 2 v 1 group (lib/grouping) — a second odd player sits out
+  if (rule === "one_v_two" && matches.length && matches.every((m) => m.a.length && m.b.length) && !groupShapesOk(format, matches.map((m) => [m.a.length, m.b.length] as [number, number]))) {
+    problems.push("Only one match can be 2 v 1; the other odd player sits out this round.");
+  }
+  if (rule === "play_along") {
+    // alternate shot: anyone in the field who isn't placed must be marked as playing along (or the side isn't finished)
+    if (unplacedA.length || unplacedB.length) problems.push(`Not placed: ${[...unplacedA, ...unplacedB].map(nm).join(", ")} — pair them or mark them as playing along.`);
+  } else if (rule === "sit_out") {
+    const spareA = inA.length - placedA.size, spareB = inB.length - placedB.size;
+    if (spareA !== spareB && (unplacedA.length || unplacedB.length)) problems.push(`Sitting out: ${[...unplacedA, ...unplacedB].map(nm).join(", ")} (singles need equal sides).`);
+    else if (unplacedA.length || unplacedB.length) problems.push(`Not placed: ${[...unplacedA, ...unplacedB].map(nm).join(", ")}.`);
+  } else if (unplacedA.length || unplacedB.length) problems.push(`Not placed: ${[...unplacedA, ...unplacedB].map(nm).join(", ")}.`);
+  return { ok: problems.length === 0, problems, unplacedA, unplacedB, oneVTwo };
+}
+
+/** What the Create Game flow is seeded with: a tee group per match for both sides (the four-ball family's foursomes
+ *  follow from the groups), singles pairings by user id, and who is left out of the game (plays along, or sits out). */
+export type SeedLineup = { groups: Record<string, number>; pairs: { a: string; b: string }[]; exclude: string[] };
+export function planToLineup(plan: PairingsPlan, format: SessionFormat, inA: string[], inB: string[]): SeedLineup {
+  const groups: Record<string, number> = {};
+  const pairs: { a: string; b: string }[] = [];
+  const field = new Set([...inA, ...inB]);
+  const matches = plan.matches.map((m) => ({ n: m.n, a: m.a.filter((id) => field.has(id)), b: m.b.filter((id) => field.has(id)) })).filter((m) => m.a.length && m.b.length).sort((x, y) => x.n - y.n);
+  matches.forEach((m, i) => {
+    for (const id of [...m.a, ...m.b]) groups[id] = i + 1;
+    if (format === "match") for (let k = 0; k < Math.min(m.a.length, m.b.length); k++) pairs.push({ a: m.a[k], b: m.b[k] });
+  });
+  const placed = new Set(Object.keys(groups));
+  const exclude = [...plan.play_along, ...inA.filter((id) => !placed.has(id) && !plan.play_along.includes(id)), ...inB.filter((id) => !placed.has(id) && !plan.play_along.includes(id))];
+  return { groups, pairs, exclude: Array.from(new Set(exclude)) };
+}
+
+/** "Red confirmed · Blue pending" */
+export function planStatus(plan: PairingsPlan | null, teamA: string, teamB: string): string {
+  if (!plan || !plan.matches.some((m) => m.a.length || m.b.length)) return "Pairings not started";
+  const a = plan.a_confirmed_at ? "confirmed" : "pending", b = plan.b_confirmed_at ? "confirmed" : "pending";
+  return `${teamA} ${a} · ${teamB} ${b}`;
+}
+
+export const rosterNames = (roster: CompetitionPlayer[]): Record<string, string> => Object.fromEntries(roster.map((p) => [p.user_id, p.display_name]));

@@ -7,6 +7,8 @@ import { balanceTeams, balanceSummary } from "@/lib/balance-teams";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase";
 import { C } from "@/lib/golf";
+import { PairingsPanel } from "@/components/cup-pairings";
+import { checkPlan, planToLineup, rosterNames, type PairingsPlan } from "@/lib/cup-pairings";
 import { Avatar, Eyebrow, ShortDateInput, btn, inputStyle } from "@/components/ui";
 import { ShareControl } from "@/components/game/scorecard-views";
 import { clearAllGameScores, clearActiveGame, loadActiveGame } from "@/lib/draft";
@@ -284,6 +286,7 @@ function CompetitionDetail({ competitionId, user, canManage, isSystemAdmin, onBa
   const [teeTimeId, setTeeTimeId] = useState<string>("");
   const [teeTimes, setTeeTimes] = useState<TeeTimeLite[]>([]);
   const [fields, setFields] = useState<Record<string, SessionField>>({});   // by session id
+  const [plans, setPlans] = useState<Record<string, PairingsPlan>>({});     // 212.178: the captains' pairings, by session id
   const [pointsPerMatch, setPointsPerMatch] = useState("1");
   const [scheduleBusy, setScheduleBusy] = useState(false);
   const [lifecycleBusy, setLifecycleBusy] = useState(false);
@@ -320,6 +323,10 @@ function CompetitionDetail({ competitionId, user, canManage, isSystemAdmin, onBa
       const next: Record<string, SessionField> = {};
       for (const sess of rawSessions) if (sess.tee_time_id) next[sess.id] = sessionField(rosterRows, ((rs || []) as { tee_time_id: string; user_id: string; choice: string }[]).filter((r) => r.tee_time_id === sess.tee_time_id), list.find((t) => t.id === sess.tee_time_id) || null);
       setFields(next);
+      // 212.178: the captains' plans for sessions without a game
+      const planIds = rawSessions.filter((x) => !x.game_id).map((x) => x.id);
+      const { data: pl } = planIds.length ? await supabase.from("competition_session_pairings").select("session_id, matches, play_along, a_confirmed_at, b_confirmed_at").in("session_id", planIds) : { data: [] as any[] };   // bounded: a Cup's sessions
+      setPlans(Object.fromEntries(((pl || []) as any[]).map((r) => [r.session_id, { matches: Array.isArray(r.matches) ? r.matches : [], play_along: Array.isArray(r.play_along) ? r.play_along : [], a_confirmed_at: r.a_confirmed_at ?? null, b_confirmed_at: r.b_confirmed_at ?? null }])));
     } catch { /* the field is a convenience; the Cup still loads */ }
     const ids = rawSessions.map((s) => s.game_id).filter((x): x is string => !!x);
     let games: Game[] = [], players: Player[] = [], altScores: AltShotScoreRow[] = [], postedRounds: { game_id: string }[] = [];
@@ -401,20 +408,42 @@ function CompetitionDetail({ competitionId, user, canManage, isSystemAdmin, onBa
     await load();
   };
 
+  // 212.178: the captains' pairings — RPCs do the checking (own side, roster, field, frozen once the game exists)
+  const rpcOrThrow = async (name: string, args: Record<string, unknown>) => { const { error } = await supabase.rpc(name, args); if (error) throw new Error(error.message); await load(); };
+  const iAmCaptain = (side: "A" | "B") => roster.some((p) => p.user_id === user.id && p.team_key === side && p.is_captain);
+
   const createSessionGame = (session: CompetitionSession) => {
     const participantTeams: Record<string, "A" | "B"> = Object.fromEntries(roster.map((p) => [p.user_id, p.team_key]));
     // 212.177: a session from a tee time is seeded with its FIELD (whoever is in), not the whole roster
     const field = session.tee_time_id ? fields[session.id] : null;
     const tt = session.tee_time_id ? teeTimes.find((t) => t.id === session.tee_time_id) || null : null;
-    onCreateGame({
+    const inA = (field ? field.inA : roster.filter((p) => p.team_key === "A")).map((p) => p.user_id), inB = (field ? field.inB : roster.filter((p) => p.team_key === "B")).map((p) => p.user_id);
+    // 212.178: the captains' plan becomes the line-up; whoever plays along or sits out is left out of the game
+    const plan = plans[session.id];
+    const lineup = plan && plan.matches.some((m) => m.a.length && m.b.length) ? planToLineup(plan, session.format, inA, inB) : null;
+    const members = [...inA, ...inB].filter((id) => !lineup || !lineup.exclude.includes(id));
+    if (lineup) {
+      // an incomplete plan would leave players out of the game: say who, and ask
+      const check = checkPlan(plan, session.format, inA, inB, rosterNames(roster), session.scramble_team_size);
+      const left = lineup.exclude.filter((id) => !plan.play_along.includes(id));
+      if (!check.ok || left.length) {
+        const nm = rosterNames(roster);
+        const msg = [!check.ok ? `The pairings aren't finished: ${check.problems.join(" ")}` : "", left.length ? `Left out of the game: ${left.map((id) => nm[id] || "a player").join(", ")}.` : "", "Set up the game with the pairings as they are?"].filter(Boolean).join("\n\n");
+        return void askConfirm(msg).then((yes) => { if (yes) go(); });
+      }
+    }
+    const comp = competition;
+    function go() { onCreateGame({
       teeTimeId: session.tee_time_id || undefined,
-      playDate: session.play_date, course: tt?.course ?? null, memberIds: field ? [...field.inA, ...field.inB].map((p) => p.user_id) : roster.map((p) => p.user_id), guests: [],
-      name: `${competition.name} · ${session.name}`,
+      lineup: lineup ?? undefined,
+      playDate: session.play_date, course: tt?.course ?? null, memberIds: members, guests: [],
+      name: `${comp.name} · ${session.name}`,
       gameType: session.format,
-      teamNames: { A: competition.team_a_name, B: competition.team_b_name },
+      teamNames: { A: comp.team_a_name, B: comp.team_b_name },
       participantTeams,
-      competitionSession: { sessionId: session.id, competitionId: competition.id, name: session.name, sessionOrder: session.session_order, format: session.format, scrambleTeamSize: session.format === "scramble" || session.format === "lowdown" ? (session.scramble_team_size ?? 2) : undefined, lowdownCount: session.format === "lowdown" ? (session.lowdown_count ?? 1) : undefined, playDate: session.play_date, pointsPerMatch: Number(session.points_per_match), plannedMatchCount: Number(session.planned_match_count || 0) },
-    });
+      competitionSession: { sessionId: session.id, competitionId: comp.id, name: session.name, sessionOrder: session.session_order, format: session.format, scrambleTeamSize: session.format === "scramble" || session.format === "lowdown" ? (session.scramble_team_size ?? 2) : undefined, lowdownCount: session.format === "lowdown" ? (session.lowdown_count ?? 1) : undefined, playDate: session.play_date, pointsPerMatch: Number(session.points_per_match), plannedMatchCount: Number(session.planned_match_count || 0) },
+    }); }
+    go();
   };
 
   const lockSchedule = async () => {
@@ -632,8 +661,18 @@ function CompetitionDetail({ competitionId, user, canManage, isSystemAdmin, onBa
               {!s.game_id && f.inA.length !== f.inB.length ? <div style={{ color: C.gold, fontSize: 11, marginTop: 2 }}>Uneven sides — the captains decide the odd match.</div> : null}
             </> : <div style={{ color: C.sage, fontSize: 11, marginTop: 3 }}>Sign-ups not loaded.</div>}
           </div>; })() : null}
+          {!s.game_id && s.format !== "colosseum" && (manage || iAmCaptain("A") || iAmCaptain("B") || plans[s.id]) ? (() => {
+            const f = s.tee_time_id ? fields[s.id] : null;
+            const inA = (f ? f.inA : roster.filter((p) => p.team_key === "A")).map((p) => p.user_id), inB = (f ? f.inB : roster.filter((p) => p.team_key === "B")).map((p) => p.user_id);
+            return <PairingsPanel session={s} teamA={competition.team_a_name} teamB={competition.team_b_name} aColor={aColor} bColor={bColor} roster={roster} inA={inA} inB={inB} plan={plans[s.id] ?? null}
+              canEditA={manage || iAmCaptain("A")} canEditB={manage || iAmCaptain("B")} canPlayAlong={manage || iAmCaptain("A") || iAmCaptain("B")}
+              onSetSide={(side, slots) => rpcOrThrow("set_session_pairings", { p_session: s.id, p_side: side, p_slots: slots })}
+              onConfirm={(side, confirmed) => rpcOrThrow("confirm_session_pairings", { p_session: s.id, p_side: side, p_confirmed: confirmed })}
+              onPlayAlong={(ids) => rpcOrThrow("set_session_play_along", { p_session: s.id, p_ids: ids })} />;
+          })() : null}
           {manage && !locked ? <button onClick={() => editPlannedSession(s)} style={{ ...btn(false), marginTop: 9, padding: "8px 12px", fontSize: 11 }}>Edit schedule</button> : null}
-          {!s.game_id && manage ? (() => { const f = s.tee_time_id ? fields[s.id] : null; const thin = !!f && (f.inA.length + f.inB.length) < 2; return <button disabled={thin} onClick={() => createSessionGame(s)} style={{ ...btn(true), width: "100%", marginTop: 10, fontSize: 12, opacity: thin ? .6 : 1 }}>{thin ? "Set up this session’s game — waiting for sign-ups" : "Set up this session’s game"}</button>; })() : null}
+          {!s.game_id && manage ? (() => { const f = s.tee_time_id ? fields[s.id] : null; const thin = !!f && (f.inA.length + f.inB.length) < 2; const pl = plans[s.id]; const planned = !!pl && pl.matches.some((m) => m.a.length && m.b.length); const unconfirmed = planned && !(pl.a_confirmed_at && pl.b_confirmed_at);
+            return <button disabled={thin} onClick={() => createSessionGame(s)} style={{ ...btn(true), width: "100%", marginTop: 10, fontSize: 12, opacity: thin ? .6 : 1 }}>{thin ? "Set up this session’s game — waiting for sign-ups" : unconfirmed ? "Set up this session’s game (pairings not confirmed by both captains)" : planned ? "Set up this session’s game with the pairings" : "Set up this session’s game"}</button>; })() : null}
           {s.game_id && s.score.matchCount !== Number(s.planned_match_count) ? <div style={{ color: C.gold, fontSize: 11, marginTop: 8 }}>Setup needs attention: this game currently has {s.score.matchCount} of {s.planned_match_count} planned matches.</div> : null}
           {s.format === "colosseum" && s.score.matches.length ? <div style={{ color: C.sage, fontSize: 11, marginTop: 8 }}>{s.score.decidedCount} of {s.score.matchCount} matches decided — open the game for the table and every player&apos;s matches.</div> : null}
           {s.score.matches.length && s.format !== "colosseum" ? <div style={{ borderTop: `1px solid ${C.borderGreen}`, marginTop: 10, paddingTop: 6 }}>{s.score.matches.map((m) => {

@@ -110,6 +110,8 @@ export type GameSeed = {
   gameType?: GameType;
   teamNames?: { A: string; B: string };
   participantTeams?: Record<string, "A" | "B">;
+  /** 212.178: the captains' pairings plan — a tee group per match (by user id), singles pairings, and who is left out */
+  lineup?: { groups: Record<string, number>; pairs: { a: string; b: string }[]; exclude: string[] };
   competitionSession?: {
     sessionId: string;
     competitionId: string;

@@ -79,6 +79,7 @@
   "claim_scoring_device(uuid,uuid,boolean,text)": "authenticated",
   "club_pending_signups(uuid)": "authenticated",
   "club_round_standings_data(uuid,integer)": "authenticated",
+  "confirm_session_pairings(uuid,text,boolean)": "authenticated",
   "course_api_status(text[])": "authenticated",
   "course_field_averages(uuid,text)": "authenticated",
   "course_owner_groups(uuid)": "authenticated",
@@ -220,6 +221,8 @@
   "set_my_display_name(text)": "authenticated",
   "set_my_scorer(uuid,boolean)": "authenticated",
   "set_player_bets(uuid,boolean)": "authenticated",
+  "set_session_pairings(uuid,text,jsonb)": "authenticated",
+  "set_session_play_along(uuid,uuid[])": "authenticated",
   "set_tee_group(uuid,smallint)": "authenticated",
   "set_tee_groups(uuid,jsonb)": "authenticated",
   "set_tee_time_captain(uuid,uuid)": "authenticated",
@@ -302,6 +305,12 @@
    "cmd": "r",
    "roles": "authenticated",
    "using": "(EXISTS ( SELECT 1\n   FROM competitions c\n  WHERE ((c.id = competition_schedule_events.competition_id) AND (is_group_member(c.group_id, auth.uid()) OR is_admin()))))"
+  },
+  "competition_session_pairings.competition_session_pairings_select": {
+   "check": null,
+   "cmd": "r",
+   "roles": "authenticated",
+   "using": "(EXISTS ( SELECT 1\n   FROM (competition_sessions s\n     JOIN competitions c ON ((c.id = s.competition_id)))\n  WHERE ((s.id = competition_session_pairings.session_id) AND (is_group_member(c.group_id, auth.uid()) OR is_admin()))))"
   },
   "competition_sessions.competition_sessions_delete": {
    "check": null,
@@ -1117,6 +1126,7 @@
   "authenticated:club_reports": "SELECT",
   "authenticated:competition_players": "DELETE,INSERT,SELECT,UPDATE",
   "authenticated:competition_schedule_events": "SELECT",
+  "authenticated:competition_session_pairings": "SELECT",
   "authenticated:competition_sessions": "DELETE,INSERT,SELECT,UPDATE",
   "authenticated:competitions": "DELETE,INSERT,SELECT,UPDATE",
   "authenticated:course_change_requests": "SELECT",
