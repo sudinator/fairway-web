@@ -1,4 +1,4 @@
-## 212.187 — next: Lowdown groups step (any 2–4 mix, teams unchanged) and Lowdown match ledger (hole by hole, both teams' counted scores) — owner's items 3 and 4, mocked up on the 212.187 card
+## 212.188 — later: a Ryder Cup Lowdown's matches editable in Manage Game (today: set at Create / the captains' plan); hand-set Lowdown groups kept in the local draft.
 
 ## 212.186 — plays along
 - Done (owner, Dec 27): a player who plays along (own card, counts for nothing); the Cup session's planned matches follow what was made, logged, even when locked.

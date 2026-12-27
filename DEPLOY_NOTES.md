@@ -1,3 +1,32 @@
+## 212.188.261227 — Lowdown: the match ledger, and groups apart from the teams
+
+Stacks on 212.187. No migration. The owner's items 3 and 4 from the Dec 27 end-to-end test.
+
+- **Lowdown match ledger** (owner: "I cannot see the scores for the opposing team — even though it shows the match play
+  score I cannot follow how we got there"). Cause: tapping a match on the Lowdown board opened the viewer's own team card;
+  the other team's counted scores appeared nowhere. Now a match opens its ledger — hole by hole, each team's members'
+  nets with the counted ones highlighted (best N), ◀ ▶ who won the hole, the running state — with each team's card one
+  tap further. The live page shows the same ledger under every match in play (components/game/lowdown-ledger.tsx, one
+  engine with the board: lib/lowdown's cards and match).
+- **Lowdown groups apart from the teams** (owner: 12 players in a 3 v 3 Lowdown "needs to be 3 foursomes if the course
+  won't allow 4 threesomes to go out but there is no way to do this"). Cause: a Lowdown's tee groups were derived from
+  its teams like a scramble's ("a team never splits") and no groups editor was offered. A Lowdown is own-ball: a team
+  scores from its members' cards wherever they play. Now: Create Game's Teams step gets the groups builder under the
+  team builder (free, any 2–4 mix; Build even groups; Start over = each team in its own group again); Manage Game's
+  Groups tab is the same free builder for a Lowdown. Scoring unchanged. Scramble untouched.
+  Known limit: a Ryder Cup Lowdown's MATCHES (team v team) are set at Create Game / by the captains' plan; Manage Game's
+  Groups tab no longer doubles as the match editor for it (it was the 3-v-3-slots builder). Change the matches by
+  recreating the game before scoring, as for alternate-shot pairs. Hand-set groups aren't kept in a resumed local draft
+  (it falls back to each team in its own group).
+- Cold review (independent agent): the ledger read a shotgun start in hole order (wrong hole winners) → rows walk the
+  play order, as the singles/Colosseum views do, tested with a start on 2; saving a Lowdown's teams re-derived every
+  group → a team edit now only groups players with no group yet; a Cup Lowdown with no matches lost its "build the
+  matches" dice → kept when there are none; Setup certified groups as done with none set → done only when everyone is
+  grouped; the team builder's own "groups on the course" block hidden for a Lowdown; a re-suggested field drops hand-set
+  groups. Not done: the match column uses "2 UP" in the leader's colour (no names); club-Lowdown groups builder doesn't
+  tag each player's team; ledger shows all holes (long on a 4 v 4 phone) — next pass.
+- Tests: lib/lowdown-ledger.test.tsx (11).
+
 ## 212.187.261227 — Feedback from the end-to-end test: closed tee time, final session, who is in a round
 
 Stacks on 212.186. **Migration 0262** (staging, then production, before the code). Three of the owner's five Dec 27 items;

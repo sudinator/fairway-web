@@ -18,6 +18,7 @@ domain = {
   'draftGroups',   # 212.41: one-step teams — saved in the local draft (oneStepTeams)
   'draftLineup',   # 212.43: the four-ball family's line-up — saved in the local draft (oneStepLineup)
   'draftAlong',    # 212.186: who plays along — saved in the local draft (oneStepAlong)
+  'draftTeeGroups',   # 212.188: a Lowdown's groups set apart from its teams (not in the local draft: a resumed draft follows the teams again)
 
 }
 context = {'favorites','profileIdx','groupRoster'}

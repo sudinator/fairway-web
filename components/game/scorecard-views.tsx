@@ -959,7 +959,10 @@ export function GroupsBuilder({ game, players, onSetTeeGroup, onSetUnitGroup, on
   const teamGroupsOwnStructure = sh.usesTeams && (game.game_type === "fourball" || game.game_type === "alt_shot" || game.game_type === "trifecta" || game.game_type === "scramble"
     || sh.skinsStyle === "team_2v2");   // 212.5: + a Ryder Cup scramble; 212.65: + best-ball team skins (a 2 v 2 game — its groups ARE its matches)
   const scoringStarted = players.some((p) => (p.scores || []).some((x) => x != null) || p.group_locked) || !!game.alt_shot_scoring_started_at;
-  if (sh.usesFoursomes && foursomes.length && !teamGroupsOwnStructure) {
+  // 212.188 (owner, Dec 27: a 3 v 3 Lowdown with 12 players had to go out as four threesomes): a Lowdown's teams are who
+  // SCORES together, own ball — who RIDES together is free, any 2–4 mix, so its units are the players, not its teams
+  const lowdownFree = game.game_type === "lowdown";
+  if (sh.usesFoursomes && foursomes.length && !teamGroupsOwnStructure && !lowdownFree) {
     units = foursomes.map((f, i) => ({
       id: f.id || `f${i}`,
       label: f.name || `Foursome ${i + 1}`,
@@ -1007,7 +1010,9 @@ export function GroupsBuilder({ game, players, onSetTeeGroup, onSetUnitGroup, on
     <div style={{ background: C.greenLight, borderRadius: 14, padding: 16, marginTop: 12 }}>
       <Eyebrow>GROUPS · WHO TEES OFF TOGETHER</Eyebrow>
       <div style={{ color: C.sage, fontSize: 12, marginTop: 8 }}>
-        {teamGroupsOwnStructure
+        {lowdownFree
+          ? "Who tees off together — any mix of 2 to 4. A Lowdown team scores from its members' own cards wherever they play, so the groups needn't follow the teams."
+          : teamGroupsOwnStructure
           ? "Assign each player to a playing group. For Four-Ball and Alternate Shot, the two teams inside that group automatically define the match — no separate Matchups step."
           : foursomes.length
           ? "Each foursome is already a group — set the group number to order who tees off first."
@@ -1029,7 +1034,7 @@ export function GroupsBuilder({ game, players, onSetTeeGroup, onSetUnitGroup, on
           {onClearGroups && players.some((p) => p.tee_group != null) ? <GroupsStartOver onClear={onClearGroups} blocked={clearGroupsBlocked} disabled={randomizing} /> : null}
         </div>
       ) : null}
-      {onRandomize && (teamGroupsOwnStructure || !foursomes.length) && !pairings.length && (
+      {onRandomize && (teamGroupsOwnStructure || !foursomes.length || lowdownFree) && !pairings.length && (
         <div style={{ marginTop: 12 }}>
           <button
             onClick={() => { if (canRandomize) onRandomize(); }}

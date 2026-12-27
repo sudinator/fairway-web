@@ -152,7 +152,7 @@ export function ScrambleTeamsBuilder({ game, players, readOnly, onSave, teamSize
   // keeps one card for every team in it. Shown from the players' SAVED tee groups (what scoring uses); a change pins
   // every team's group (foursomes[].tee) so later team edits keep the plan; lib/scramble-teams applies the rules.
   const teams = mode === "field" ? groups.filter((g) => g.a.length + g.b.length > 0) : [];
-  const showGroups = teams.length >= 2 && teams.some((g) => g.a.length + g.b.length <= 2);
+  const showGroups = !lowdown && teams.length >= 2 && teams.some((g) => g.a.length + g.b.length <= 2);   // 212.188: a Lowdown's groups are free — their own editor
   const plan = scrambleTeeGroups(groups, mode, captains);
   const groupOf = (g: ScrambleGroup) => {
     const saved = [...g.a, ...g.b].map((k) => byKey.get(k)?.tee_group).filter((x): x is number => typeof x === "number");

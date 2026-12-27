@@ -61,6 +61,7 @@
     "lib/compact-team-editor.test.tsx",
     "lib/odd-field.test.ts",
     "lib/plays-along.test.tsx",
+    "lib/lowdown-ledger.test.tsx",
     "lib/groups-start-over.test.tsx",
     "lib/names.test.ts",
     "lib/late-scores.test.ts",

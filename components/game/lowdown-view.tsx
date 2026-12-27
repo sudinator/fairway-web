@@ -21,6 +21,8 @@ import { ResultsSection } from "@/components/game/colosseum-view";
 import { fmtHalf } from "@/lib/colosseum";
 import { pkey } from "@/lib/game-shape";
 import { shortNamer } from "@/lib/short-names";
+import { LowdownMatchLedger } from "@/components/game/lowdown-ledger";   // 212.188
+import { teamColour } from "@/lib/game-colors";
 import type { Game, Player } from "@/lib/game-types";
 
 const toPar = (n: number) => (n === 0 ? "E" : n > 0 ? `+${n}` : String(n));
@@ -36,6 +38,7 @@ export function LowdownView({ game, players, user, embedded = false }: { game: G
   embedded?: boolean }) {
   const r = lowdownResults(game as never, players as never);
   const [open, setOpen] = useState<string | null>(null);
+  const [openMatch, setOpenMatch] = useState<string | null>(null);   // 212.188: a match's ledger ("a-b")
   const me = players.find((p) => p.user_id === user.id);
   const myKey = me ? pkey(me) : null;
   const mine = r.cards.find((c) => myKey && c.members.includes(myKey)) ?? null;
@@ -46,7 +49,27 @@ export function LowdownView({ game, players, user, embedded = false }: { game: G
   const best = lowdownSubtitle(r.count, r.pool);
   const opened = open ? r.cards.find((c) => c.key === open) : null;
   if (!r.cards.length) return <div data-lowdown-view style={{ color: C.sage, fontSize: 13, marginTop: embedded ? 8 : 18 }}>The teams aren&apos;t made yet — Setup → Teams.</div>;
-  if (opened) return <TeamCard game={game} card={opened} nameOf={(k) => short(nameOf(k))} onBack={() => setOpen(null)} />;
+  if (opened) return <TeamCard game={game} card={opened} nameOf={(k) => short(nameOf(k))} onBack={() => { setOpen(null); }} />;
+  // 212.188 (owner, Dec 27: "I cannot see the scores for the opposing team … I cannot follow how we got there"): tap a
+  // match → its ledger, both teams hole by hole; each team's card is one tap further
+  const om = openMatch ? r.matches.find((m) => `${m.a}-${m.b}` === openMatch) : null;
+  if (om) {
+    const a = r.cards.find((c) => c.key === om.a)!, b = r.cards.find((c) => c.key === om.b)!;
+    const ts = Array.isArray(game.teams) && game.teams.length === 2 ? (game.teams as { key: string; name: string; color?: string | null }[]) : null;
+    const colA = ts && a.side === "a" ? teamColour(ts[0], 0) : undefined, colB = ts && b.side === "b" ? teamColour(ts[1], 1) : undefined;
+    return (
+      <div data-lowdown-match-ledger style={{ marginTop: embedded ? 8 : 18 }}>
+        <button type="button" data-lowdown-back onClick={() => setOpenMatch(null)} style={{ ...btn(false), fontSize: 13 }}>‹ Lowdown</button>
+        <div style={{ color: C.cream, fontSize: 15, fontWeight: 800, marginTop: 8 }}>{om.name ? `${om.name} · ` : ""}{a.name} v {b.name}</div>
+        <div style={{ color: C.sage, fontSize: 12, marginTop: 2 }}>{om.status.thru === 0 ? "Not started" : matchStateLabel(om.status, om.status.lead)}{!om.status.decided && om.status.thru ? ` · thru ${om.status.thru}` : ""} · {best}</div>
+        <div style={{ marginTop: 8 }}><LowdownMatchLedger a={a} b={b} match={om} holes={(game.holes_meta || []) as { n: number; par: number }[]} nameOf={(k) => short(nameOf(k))} aColor={colA} bColor={colB} /></div>
+        <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+          <button type="button" data-lowdown-open-card={a.key} onClick={() => setOpen(a.key)} style={{ ...btn(false), flex: 1, fontSize: 12 }}>{a.name} card ›</button>
+          <button type="button" data-lowdown-open-card={b.key} onClick={() => setOpen(b.key)} style={{ ...btn(false), flex: 1, fontSize: 12 }}>{b.name} card ›</button>
+        </div>
+      </div>
+    );
+  }
 
   const head = embedded
     ? <div style={{ color: C.sage, fontSize: 11 }}>{r.cards.length} teams · {best}{r.rotation ? " · sit-outs rotate" : ""}</div>
@@ -94,12 +117,12 @@ export function LowdownView({ game, players, user, embedded = false }: { game: G
       ) : null}
       {r.mode === "match" ? (
         <div data-lowdown-matches style={{ marginTop: 10 }}>
-          {r.matches.map((m) => <MatchRow key={`${m.a}-${m.b}`} m={m} cards={r.cards} mineKey={mine?.key ?? null} members={members} onOpen={setOpen} />)}
+          {r.matches.map((m) => <MatchRow key={`${m.a}-${m.b}`} m={m} cards={r.cards} mineKey={mine?.key ?? null} members={members} onOpen={() => setOpenMatch(`${m.a}-${m.b}`)} />)}
         </div>
       ) : null}
       <div style={{ color: C.sage, fontSize: 11, marginTop: 8, lineHeight: 1.5 }}>
         Own ball, net off each player&apos;s card; each hole a team counts its {r.count === 1 ? "best net score" : `best ${r.count} net scores`}{r.mode === "stroke" ? `, shown to par through the holes it has completed` : "; the lower team total wins the hole"}.
-        {r.rotation ? " Uneven teams sit one player out a hole, in turn." : ""} Tap a team for its card.
+        {r.rotation ? " Uneven teams sit one player out a hole, in turn." : ""} {r.mode === "match" ? "Tap a match for its hole-by-hole ledger, both teams." : "Tap a team for its card."}
       </div>
     </div>
   );

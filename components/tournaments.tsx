@@ -372,6 +372,8 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
   const [skinsMode, setSkinsMode] = useState<"carryover" | "split">("carryover");
   // 212.41: the one-step draft's teams (and the fixed ids its guests get) — kept in the local draft with everything else
   const [draftGroups, setDraftGroups] = useState<ScrambleGroup[] | null>(null);
+  // 212.188: a Lowdown's tee groups, when the organizer sets them apart from the teams (null = follow the teams, as before)
+  const [draftTeeGroups, setDraftTeeGroups] = useState<Record<string, number | null> | null>(null);
   const [draftResuggested, setDraftResuggested] = useState(false);
   const draftIds = React.useRef<Record<string, string>>({});
   // 212.43: the four-ball family's draft line-up — each player's team and group (by draft row id) and the 2 v 2 foursomes
@@ -786,7 +788,9 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
       return { game, players, rows, assignments };
     }
     const game = { ...base, foursomes: draftGroups ?? [] };
-    const assignments = SO.scrambleTeeAssignments(game as never, rows as never, draftGroups ?? []);
+    const derived = SO.scrambleTeeAssignments(game as never, rows as never, draftGroups ?? []);
+    // 212.188: a Lowdown's groups may be set apart from its teams (who rides together ≠ who scores together)
+    const assignments = gameType === "lowdown" && draftTeeGroups ? rows.map((r: any) => ({ player: r.id as string, group: (draftTeeGroups[r.id] ?? null) as number | null })) : derived;
     const players = rows.map((r: any) => ({ ...r, tee_group: assignments.find((t) => t.player === r.id)?.group ?? null, no_show: false, plays_along: !!draftAlong[r.id], scores: [] }));
     return { game, players, rows, assignments };
   })();
@@ -798,7 +802,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
     : teamGroupOneStep ? teamGroupLineupProblem(lineupKind, draft.players as never, (draft.game.foursomes ?? []) as never)
     : matchOneStep ? matchLineupProblem(gameType as GC.GameTypeOpt, { teamMode, players: draft.players as never, pairings: (draft.game.pairings ?? []) as never, teams: (draft.game.teams ?? null) as never, keyOf: pkey as never })
     : !(draftGroups ?? []).length ? "Put the players into teams."
-    : gameType === "lowdown" ? lowdownSetupProblem(draftGroups, draftFieldKeys, { count: lowdownCount, exact: cupLowdownSize, sideNames: session ? [team1, team2] : undefined, noShows: draftAlongRows })   // 212.141
+    : gameType === "lowdown" ? (lowdownSetupProblem(draftGroups, draftFieldKeys, { count: lowdownCount, exact: cupLowdownSize, sideNames: session ? [team1, team2] : undefined, noShows: draftAlongRows }) ?? (draftTeeGroups ? groupsProblem(draft.players as never) : null))   // 212.141; 212.188 free groups
     : scrambleSetupProblem(draftGroups, draftFieldKeys, scrambleModeNow, { size: scrambleTeamSize === 1 ? 1 : null, method: scrambleTeamSize === 1 ? "agreed" : scrambleHandicap, exact: cupScrambleSize, sideNames: session ? [team1, team2] : undefined, noShows: draftAlongRows });
   // 212.186: whoever the captains' plan leaves out of the matches (plays along, sits out) is IN the game, playing along —
   // ticked once the rows exist, in every format; a resumed draft keeps what it saved
@@ -829,6 +833,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
         ? cupScrambleMatches(tp.filter((x) => x.side === "A"), tp.filter((x) => x.side === "B"), ((session.scrambleTeamSize ?? 2) as 2 | 3 | 4))   // 212.141: a Cup Lowdown too
         : (balanceScrambleTeams(tp, size, scrambleModeNow) ?? []));
       setDraftResuggested(!!draftGroups);
+      setDraftTeeGroups(null);   // 212.188: new teams, new groups
     } else if ([...placed].some((k) => !keys.includes(k))) {
       setDraftGroups(draftGroups.map((g) => ({ ...g, a: g.a.filter((k) => keys.includes(k)), b: g.b.filter((k) => keys.includes(k)) })).filter((g) => g.a.length + g.b.length > 0));
     }
@@ -900,6 +905,16 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
     // 212.58: the matchups builder saves on every change — into the draft
     onSetPairings: async (pairings: { a: string; b: string }[]) => { setDraftLineup((l) => ({ team: l?.team ?? {}, group: l?.group ?? {}, foursomes: l?.foursomes ?? [], pairings })); },
     onSetTeam: async (pl: any, team: string | null) => { updateLineup((ps) => ps.map((x: any) => (x.id === pl.id ? { ...x, team } : x))); },
+    // 212.188: a Lowdown's groups, apart from its teams — starting from the derived groups the first time
+    onSetLowdownTeeGroup: async (pl: any, group: number | null) => { if (!draft) return; setDraftTeeGroups((g) => ({ ...(g ?? Object.fromEntries(draft.players.map((x: any) => [x.id, x.tee_group ?? null]))), [pl.id]: group })); },
+    onLowdownEvenGroups: async () => {
+      if (!draft) return;
+      const field: GPlayer[] = draft.players.filter((x: any) => !x.no_show).map((x: any) => ({ id: x.id, userId: x.user_id ?? null, isGuest: !!x.is_guest, guestOf: x.guest_of ?? null }));
+      const r = randomTeeGroups(field, 4);
+      const by = new Map(r.assignments.map((a) => [a.playerId, a.group]));
+      setDraftTeeGroups(Object.fromEntries(draft.players.map((x: any) => [x.id, by.get(x.id) ?? null])));
+    },
+    onLowdownGroupsFollowTeams: async () => { setDraftTeeGroups(null); },
     // 212.186: plays along — out of every unit and matchup (the foursomes re-derive without them; their pairing is dropped)
     onSetPlaysAlong: async (pl: any, next: boolean) => {
       setDraftAlong((a) => ({ ...a, [pl.id]: next }));
@@ -2010,6 +2025,15 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
             </div>
             {draftResuggested ? <div data-teams-resuggested style={{ color: C.gold, fontSize: 12, marginBottom: 10 }}>The players changed, so the teams were suggested again.</div> : null}
             <DraftTeamsBuilder game={draft.game as any} players={draft.players as any} readOnly={false} onSave={(g) => setDraftGroups(g)} onSetPlaysAlong={draftHandlers.onSetPlaysAlong} teamSize={gameType === "lowdown" ? (cupLowdownSize ?? lowdownTeamSize) : (cupScrambleSize ?? scrambleSizeNow)} />
+            {/* 212.188 (owner, Dec 27): a Lowdown's groups are who RIDES together — free, any 2–4 mix; the teams above are who scores together */}
+            {gameType === "lowdown" && (draftGroups ?? []).length ? (
+              <div data-lowdown-groups style={{ marginTop: 12 }}>
+                <GroupsBuilder game={draft.game as any} players={draft.players as any} onSetTeeGroup={draftHandlers.onSetLowdownTeeGroup}
+                  onSetUnitGroup={async (members, group) => { for (const m of members) await draftHandlers.onSetLowdownTeeGroup(m, group); }}
+                  onRandomize={draftHandlers.onLowdownEvenGroups} onClearGroups={draftHandlers.onLowdownGroupsFollowTeams} canRandomize />
+                <div style={{ color: C.sage, fontSize: 11, marginTop: 6 }}>{draftTeeGroups ? "Groups set by hand — Start over puts the groups back with the teams." : "Groups follow the teams, as suggested. Move anyone, or build even groups, to go out as foursomes."}</div>
+              </div>
+            ) : null}
           </div>
         )}
         {createSection === "review" && oneStep && (
@@ -3361,8 +3385,12 @@ function GameRoom({
     const { error } = await supabase.from("games").update({ foursomes: groups }).eq("id", game.id);
     if (error) { notifyError("Couldn't save the teams — please try again."); return; }
     // 212.34: teams that play together share a tee group (one card, one scorer) — lib/scramble-teams scrambleTeeGroups
-    const assignments = SO.scrambleTeeAssignments(game, players, groups);   // 212.39: lib/structure-ops (moved verbatim)
-    const { error: tErr } = await supabase.rpc("set_tee_groups", { p_game: game.id, p_assignments: assignments });
+    // 212.188: a Lowdown's groups are set apart from its teams (Groups tab) — a team edit only groups players who have
+    // no group yet (the first save, or someone new); groups already set by hand stay
+    const derived = SO.scrambleTeeAssignments(game, players, groups);   // 212.39: lib/structure-ops (moved verbatim)
+    const assignments = game.game_type === "lowdown" && players.some((p) => p.tee_group != null)
+      ? derived.filter((a) => players.find((p) => p.id === a.player)?.tee_group == null) : derived;
+    const { error: tErr } = assignments.length ? await supabase.rpc("set_tee_groups", { p_game: game.id, p_assignments: assignments }) : { error: null };
     if (tErr) notifyError("Teams saved, but the tee groups didn't update — please try again.");
     await load();
   };
@@ -3435,7 +3463,7 @@ function GameRoom({
   };
 
   const randomizeGroups = async () => {
-    if ((game?.game_type === "scramble" || game?.game_type === "lowdown") && Array.isArray(game.teams) && game.teams.length === 2) return buildCupScrambleGroups();
+    if ((game?.game_type === "scramble" || (game?.game_type === "lowdown" && !(game.foursomes ?? []).length)) && Array.isArray(game.teams) && game.teams.length === 2) return buildCupScrambleGroups();   // 212.188: a Lowdown with matches shuffles its free groups below; without, the dice still builds the matches
     if (!game || !canRandomize || !(await allowSetupChange({ type: "randomize_groups" }))) return;
     const teamFormat = (game.game_type === "fourball" || game.game_type === "alt_shot" || game.game_type === "trifecta") && Array.isArray(game.teams) && game.teams.length === 2;
     let assignments: { playerId: string; group: number }[];
@@ -3503,7 +3531,7 @@ function GameRoom({
   };
 
   const balanceMatchups = async () => {
-    if ((game?.game_type === "scramble" || game?.game_type === "lowdown") && Array.isArray(game.teams) && game.teams.length === 2) return buildCupScrambleGroups();
+    if ((game?.game_type === "scramble" || (game?.game_type === "lowdown" && !(game.foursomes ?? []).length)) && Array.isArray(game.teams) && game.teams.length === 2) return buildCupScrambleGroups();   // 212.188: a Lowdown with matches shuffles its free groups below; without, the dice still builds the matches
     if (!game || !canRandomize || !(await allowSetupChange({ type: "randomize_groups" }))) return;
     const teamFormat = (game.game_type === "fourball" || game.game_type === "alt_shot" || game.game_type === "trifecta") && Array.isArray(game.teams) && game.teams.length === 2;
     if (!teamFormat) return;
