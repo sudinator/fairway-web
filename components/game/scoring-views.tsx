@@ -416,9 +416,14 @@ export function MatchSetupBuilder({ game, players, teams, blocked, blockedReason
     const current = drafts[row]?.[side] || "";
     const opponent = drafts[row]?.[side === "a" ? "b" : "a"] || "";
     const teamKey = isTeam ? teams![side === "a" ? 0 : 1].key : null;
+    // 212.191: team singles with uneven sides — one player on the smaller side may take a second match
+    const sideCount = (k: string) => activePlayers.filter((p) => p.team === k).length;
+    const smaller = isTeam && teamKey ? sideCount(teamKey) < sideCount(teams![side === "a" ? 1 : 0].key) : false;
+    const timesUsed = (key: string) => drafts.filter((d) => d.a === key || d.b === key).length;
+    const anyDoubled = activePlayers.some((p) => timesUsed(pkey(p)) > 1);
     return activePlayers.filter((p) => {
       const key = pkey(p);
-      return (!teamKey || p.team === teamKey) && key !== opponent && (!used.has(key) || key === current);
+      return (!teamKey || p.team === teamKey) && key !== opponent && (!used.has(key) || key === current || (smaller && !anyDoubled && timesUsed(key) === 1));
     }).sort((a, b) => a.display_name.localeCompare(b.display_name));
   };
 

@@ -167,10 +167,17 @@ export function matchupsProblem(t: GameTypeOpt, o: { teamMode: boolean; players:
     const [na, nb] = teams.map((x) => ps.filter((p) => p.team === x.key).length);
     // 212.136: a team Colosseum has no matchups to set — everyone on one side plays everyone on the other, any sizes
     if (t === "colosseum") return na && nb ? null : "Both sides need players.";
-    if (na !== nb) return `The teams need the same number of players — now ${teams[0].name} ${na} v ${teams[1].name} ${nb}.`;
     const keyTeam = new Map(ps.map((p) => [o.keyOf(p), p.team]));
     if (pairs.some((x) => keyTeam.get(x.a) === keyTeam.get(x.b))) return "Each matchup pairs one player from each team.";
-    if (pairs.length < na) return `Set all ${na} matchups — ${pairs.length} so far.`;
+    // 212.191 (owner, Dec 27): uneven sides in singles — one player of the smaller side may play two matches (the
+    // captains' choice), so the bigger side is fully matched; otherwise the odd player plays along (not in ps here)
+    const times = new Map<string, number>(); pairs.flatMap((x) => [x.a, x.b]).forEach((k) => times.set(k, (times.get(k) ?? 0) + 1));
+    const doubled = [...times.entries()].filter(([, n]) => n > 1);
+    if (doubled.length > 1 || doubled.some(([, n]) => n > 2)) return "Only one player may play two matches.";
+    const big = Math.max(na, nb), smallKey = na < nb ? teams[0].key : na > nb ? teams[1].key : null;
+    if (doubled.length && (!smallKey || keyTeam.get(doubled[0][0]) !== smallKey)) return "Only a player on the smaller side may play two matches.";
+    if (na !== nb && !doubled.length) return `The teams are ${teams[0].name} ${na} v ${teams[1].name} ${nb} — give one ${na < nb ? teams[0].name : teams[1].name} player a second match, or mark the odd player as playing along.`;
+    if (pairs.length < big) return `Set all ${big} matchups — ${pairs.length} so far.`;
     return null;
   }
   if (t === "match") {
@@ -206,7 +213,12 @@ export const groupsNeeded = (n: number) => (n <= 4 ? 1 : Math.ceil(n / 4));
 /** 212.61: groups for match play — the matches, two to a group (an odd count leaves one twosome). */
 export function groupsFromMatches(pairings: { a: string; b: string }[]): Map<string, number> {
   const by = new Map<string, number>();
-  pairings.filter((x) => x.a && x.b).forEach((x, i) => { const g = Math.floor(i / 2) + 1; by.set(x.a, g); by.set(x.b, g); });
+  // 212.191: a player in two matches (singles, uneven sides) keeps both in one group — a threesome; the rest two to a group
+  const live = pairings.filter((x) => x.a && x.b);
+  const shared = live.filter((x) => live.some((y) => y !== x && (y.a === x.a || y.b === x.b || y.a === x.b || y.b === x.a)));
+  let g = 0;
+  if (shared.length) { g = 1; shared.forEach((x) => { by.set(x.a, g); by.set(x.b, g); }); }
+  live.filter((x) => !shared.includes(x)).forEach((x, i) => { const gg = g + Math.floor(i / 2) + 1; by.set(x.a, gg); by.set(x.b, gg); });
   return by;
 }
 

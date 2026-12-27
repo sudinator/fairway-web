@@ -1,3 +1,33 @@
+## 212.191.261227 — Singles with uneven sides: one player may play two matches, if the captains agree
+
+Stacks on 212.190. **Migration 0263** (staging, then production, before the code). Owner, Dec 27: "the odd singles
+player playing a second match — we should enable in the Ryder Cup as an option if the captains agree."
+- Captains' pairings panel: in a singles session with uneven sides, a player on the SMALLER side can be picked for a
+  second match ("(2nd match)" in the slot list) — one player, two matches at most; the captains agree by confirming as
+  before. The other way out, the odd player playing along, stays. Server rule to match (set_session_pairings): singles
+  only, smaller side only, one player, twice at most.
+- The hand-off keeps the doubled player's two matches in one group (a threesome); Create Game's matchups rule accepts
+  3 v 2 when every bigger-side player is matched (its message names both ways out); the matchups builder offers the
+  smaller side's player again, once; "Build groups — two matches each" keeps his two matches together. The Cup engine
+  already scores a player in two matches (club singles did) — both count for points; Review reads "3 of 3 planned ✓".
+- Four-ball and trifecta 2 v 1 unchanged (owner). Tests: ci/assert-singles-double-up.sql (fresh-db chain);
+  lib/cup-pairings.test.tsx (+5), lib/uneven-cup-workflow.test.tsx (+4: 3 v 2 doubled, scored Blue 2–1).
+
+## 212.190.261227 — The uneven Ryder Cup, tested end to end, every format
+
+Stacks on 212.189. No migration; no product change — two tests that now run in the bar and the fresh-database chain
+(owner, Dec 27: "an automated workflow test to go through each game type and ensure that in the event of uneven teams
+the game can be played and the code handles it properly — start with the Ryder Cup and follow it all the way through").
+- lib/uneven-cup-workflow.test.tsx (61 checks): for singles 3 v 2, four-ball 5 v 4, trifecta 5 v 4, alternate shot 5 v 4,
+  scramble 5 v 4 (teams of 2), Lowdown 5 v 4 (teams of 2) and Colosseum 4 v 3 — the captains' plan (the odd player must
+  be marked plays-along; then complete), the hand-off, Create Game's line-up checks, the rider placed with a group (never
+  a fifth on a cart), the Review line (a notice, not a block), and the Cup scoring engine on real hole scores (the rider
+  shoots 1s and changes nothing; Red's 4s beat Blue's 5s; the match count is what was made).
+- ci/assert-uneven-cup-workflow.sql: the 5 v 4 trifecta on the database — roster, session, captains' plan with the rider
+  (who can't then be placed in a match), create_game_complete with the rider on his own card (group 3), the session link
+  (the validate trigger accepts a plays-along row), the planned count 9 → 6 logged, scores on every card, the game
+  complete, the session final.
+
 ## 212.189.261227 — A player playing along always has a card
 
 Stacks on 212.188. No migration. Owner, Dec 27 (a 9-player trifecta, one playing along): "tells me that one player

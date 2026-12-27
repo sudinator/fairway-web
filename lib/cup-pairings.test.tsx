@@ -46,6 +46,14 @@ ok(matchesFor("fourball", 4, 3) === 2 && matchesFor("fourball", 3, 2) === 1 && m
   const c = checkPlan(plan([{ n: 1, a: ["a1"], b: ["b1"] }, { n: 2, a: ["a2"], b: ["b2"] }]), "match", ["a1", "a2", "a3"], ["b1", "b2"], names);
   ok(!c.ok && c.problems[0].startsWith("Not placed: Vik") && c.problems[0].includes("playing along"), "singles: the unplaced odd player must be paired or marked as playing along (212.187: every format)");
   ok(checkPlan(plan([{ n: 1, a: ["a1"], b: ["b1"] }, { n: 2, a: ["a2"], b: ["b2"] }], { play_along: ["a3"] }), "match", ["a1", "a2", "a3"], ["b1", "b2"], names).ok, "singles: marked plays-along, the plan is complete");
+  // 212.191: or one player of the SMALLER side plays two matches — the bigger side fully matched, nobody out
+  const dbl = plan([{ n: 1, a: ["a1"], b: ["b1"] }, { n: 2, a: ["a2"], b: ["b2"] }, { n: 3, a: ["a3"], b: ["b1"] }]);
+  ok(checkPlan(dbl, "match", ["a1", "a2", "a3"], ["b1", "b2"], names).ok, "singles 3 v 2: Blue's b1 in two matches completes the plan");
+  const l3 = planToLineup(dbl, "match", ["a1", "a2", "a3"], ["b1", "b2"]);
+  ok(l3.pairs.length === 3 && l3.exclude.length === 0 && l3.groups["a1"] === l3.groups["a3"] && l3.groups["b1"] === l3.groups["a1"] && l3.groups["a2"] !== l3.groups["a1"], `the doubled player's two matches share a group (got ${JSON.stringify(l3.groups)})`);
+  ok(!checkPlan(plan([{ n: 1, a: ["a1"], b: ["b1"] }, { n: 2, a: ["a1"], b: ["b2"] }]), "match", ["a1", "a2", "a3"], ["b1", "b2"], names).ok, "a bigger-side player can't double up");
+  ok(checkPlan(plan([{ n: 1, a: ["a1"], b: ["b1"] }, { n: 2, a: ["a2"], b: ["b1"] }, { n: 3, a: ["a3"], b: ["b2"] }, { n: 4, a: ["a1"], b: ["b2"] }]), "match", ["a1", "a2", "a3"], ["b1", "b2"], names).problems.some((p) => p.includes("only one player may double up")), "two players doubled → refused");
+  ok(!checkPlan(plan([{ n: 1, a: ["a1", "a2"], b: ["b1", "b2"] }, { n: 2, a: ["a3", "a1"], b: ["b1", "b2"] }]), "fourball", ["a1", "a2", "a3"], ["b1", "b2"], names).ok, "four-ball: nobody plays twice");
   const l = planToLineup(plan([{ n: 1, a: ["a1"], b: ["b1"] }, { n: 2, a: ["a2"], b: ["b2"] }]), "match", ["a1", "a2", "a3"], ["b1", "b2"]);
   ok(l.pairs.length === 2 && l.pairs[0].a === "a1" && l.pairs[0].b === "b1" && l.exclude.join() === "a3", "singles plan seeds pairings by user id and leaves the odd player out");
   const two = checkPlan(plan([{ n: 1, a: ["a1", "a2"], b: ["b1"] }]), "match", ["a1", "a2"], ["b1"], names);

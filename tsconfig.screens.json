@@ -62,6 +62,7 @@
     "lib/odd-field.test.ts",
     "lib/plays-along.test.tsx",
     "lib/lowdown-ledger.test.tsx",
+    "lib/uneven-cup-workflow.test.tsx",
     "lib/groups-start-over.test.tsx",
     "lib/names.test.ts",
     "lib/late-scores.test.ts",

@@ -62,6 +62,12 @@ export function checkPlan(plan: PairingsPlan, format: SessionFormat, inA: string
   // a placed player who has since gone out (or left the roster) must be replaced
   const dropped = plan.matches.flatMap((m) => [...m.a, ...m.b]).filter((id) => !field.has(id));
   const overlap = plan.play_along.filter((id) => placedA.has(id) || placedB.has(id));
+  // 212.191 (owner, Dec 27): singles — ONE player of the smaller side may play two matches, so nobody sits out; the
+  // captains agree by confirming. Anyone else twice, or a bigger-side player twice, is a problem.
+  const times = new Map<string, number>();
+  plan.matches.flatMap((m) => [...m.a, ...m.b]).forEach((id) => times.set(id, (times.get(id) ?? 0) + 1));
+  const doubled = [...times.entries()].filter(([, n]) => n > 1).map(([id]) => id);
+  const smaller = inA.length === inB.length ? [] : inA.length < inB.length ? inA : inB;
   const unplacedA = inA.filter((id) => !placedA.has(id) && !along.has(id)), unplacedB = inB.filter((id) => !placedB.has(id) && !along.has(id));
   const problems: string[] = [];
   const oneVTwo: number[] = [];
@@ -70,6 +76,12 @@ export function checkPlan(plan: PairingsPlan, format: SessionFormat, inA: string
   if (!matches.length) problems.push("No matches yet.");
   if (dropped.length) problems.push(`Dropped out: ${dropped.map(nm).join(", ")} — replace them.`);
   if (overlap.length) problems.push(`In a match and playing along: ${overlap.map(nm).join(", ")} — one or the other.`);
+  if (doubled.length) {
+    if (format !== "match") problems.push(`In two matches: ${doubled.map(nm).join(", ")} — only singles lets a player double up.`);
+    else if (doubled.length > 1) problems.push(`In two matches: ${doubled.map(nm).join(", ")} — only one player may double up.`);
+    else if (!smaller.includes(doubled[0])) problems.push(`${nm(doubled[0])} is in two matches — only a player on the smaller side may double up.`);
+    else if ((times.get(doubled[0]) ?? 0) > 2) problems.push(`${nm(doubled[0])} is in ${times.get(doubled[0])} matches — two at most.`);
+  }
   for (const m of matches) {
     const a = m.a.length, b = m.b.length;
     if (!a || !b) { problems.push(`Match ${m.n}: ${!a ? "no one" : "only one side"} set.`); continue; }
@@ -98,8 +110,11 @@ export function planToLineup(plan: PairingsPlan, format: SessionFormat, inA: str
   const pairs: { a: string; b: string }[] = [];
   const field = new Set([...inA, ...inB]);
   const matches = plan.matches.map((m) => ({ n: m.n, a: m.a.filter((id) => field.has(id)), b: m.b.filter((id) => field.has(id)) })).filter((m) => m.a.length && m.b.length).sort((x, y) => x.n - y.n);
+  const groupOf: number[] = [];   // 212.191: a doubled player's two matches share a group (a threesome)
   matches.forEach((m, i) => {
-    for (const id of [...m.a, ...m.b]) groups[id] = i + 1;
+    const earlier = [...m.a, ...m.b].map((id) => groups[id]).find((g) => g != null);
+    groupOf[i] = earlier ?? (Math.max(0, ...groupOf) + 1);
+    for (const id of [...m.a, ...m.b]) if (groups[id] == null) groups[id] = groupOf[i];
     if (format === "match") for (let k = 0; k < Math.min(m.a.length, m.b.length); k++) pairs.push({ a: m.a[k], b: m.b[k] });
   });
   const placed = new Set(Object.keys(groups));

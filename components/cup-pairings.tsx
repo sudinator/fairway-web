@@ -57,6 +57,11 @@ export function PairingsPanel({ session, teamA, teamB, aColor, bColor, roster, i
     const field = side === "A" ? inA : inB;
     const can = side === "A" ? canEditA : canEditB;
     const taken = used(side);
+    // 212.191: singles — a player on the SMALLER side may be picked for a second match (one player, two matches at most)
+    const smallerSide = session.format === "match" && (side === "A" ? inA.length < inB.length : inB.length < inA.length);
+    const counts = new Map<string, number>(); plan.matches.flatMap((x) => (side === "A" ? x.a : x.b)).forEach((id) => counts.set(id, (counts.get(id) ?? 0) + 1));
+    const someoneDoubled = [...counts.values()].some((n) => n > 1);
+    const mayDouble = (id: string) => smallerSide && !someoneDoubled && (counts.get(id) ?? 0) === 1;
     const slots = Math.max(size, ids.length);
     return (
       <div data-pairing-side={side} data-pairing-match={m.n} style={{ background: C.green, border: `1px solid ${can ? (side === "A" ? aColor : bColor) : C.borderGreen}`, borderRadius: 10, padding: 8, minHeight: 44 }}>
@@ -69,7 +74,7 @@ export function PairingsPanel({ session, teamA, teamB, aColor, bColor, roster, i
               style={{ ...inputStyle, width: "100%", marginTop: k ? 6 : 0, fontSize: 13, minHeight: 44 }}>
               <option value="">{k < size ? "— pick —" : "— remove —"}</option>
               {gone ? <option value={cur}>{names[cur] || cur} (dropped out — replace)</option> : null}
-              {field.filter((id) => id === cur || (!taken.has(id) && !along.has(id))).map((id) => <option key={id} value={id}>{names[id] || id}</option>)}
+              {field.filter((id) => id === cur || (!taken.has(id) && !along.has(id)) || mayDouble(id)).map((id) => <option key={id} value={id}>{names[id] || id}{id !== cur && taken.has(id) ? " (2nd match)" : ""}</option>)}
             </select>
           );
         })}
@@ -89,7 +94,7 @@ export function PairingsPanel({ session, teamA, teamB, aColor, bColor, roster, i
     <div data-cup-pairings style={{ marginTop: 10, background: C.greenLight, border: `1px solid ${C.gold}`, borderRadius: 12, padding: 12 }}>
       <div style={{ color: C.gold, fontSize: 11, letterSpacing: 1.2, fontWeight: 800 }}>PAIRINGS · {planStatus(planIn, teamA, teamB).toUpperCase()}</div>
       <div style={{ color: C.sage, fontSize: 12, marginTop: 4 }}>
-        {inA.length} v {inB.length} in · {size} a side{rule === "one_v_two" ? " · an odd player takes on two (1 v 2), or plays along" : " · an odd player plays along, not scored"}
+        {inA.length} v {inB.length} in · {size} a side{rule === "one_v_two" ? " · an odd player takes on two (1 v 2), or plays along" : session.format === "match" && inA.length !== inB.length ? " · the odd player plays along, or one on the smaller side plays two matches" : " · an odd player plays along, not scored"}
       </div>
       {/* 212.187: no tee time → the captains say who is playing; unticked = not in this round (the roster is 12, the field may be 9) */}
       {!session.tee_time_id && (onSetAbsent || (plan.absent ?? []).length) ? (() => {

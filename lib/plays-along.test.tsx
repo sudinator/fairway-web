@@ -30,7 +30,7 @@ const keyOf = (p: { user_id: string | null; id: string }) => p.user_id ?? p.id;
 const mp = matchupsProblem("match", { teamMode: true, players: singles as never, pairings: [{ a: "u1", b: "u3" }, { a: "u2", b: "u4" }], teams: [{ key: "A", name: "Red" }, { key: "B", name: "Blue" }], keyOf: keyOf as never });
 ok(mp === null, `team singles: 3 v 2 with one playing along is 2 v 2 and ready (got ${mp})`);
 const mpOff = matchupsProblem("match", { teamMode: true, players: singles.map((p) => ({ ...p, plays_along: false })) as never, pairings: [{ a: "u1", b: "u3" }, { a: "u2", b: "u4" }], teams: [{ key: "A", name: "Red" }, { key: "B", name: "Blue" }], keyOf: keyOf as never });
-ok((mpOff || "").includes("same number"), `the same field with nobody playing along is 3 v 2 and blocked (got ${mpOff})`);
+ok((mpOff || "").includes("3 v Blue 2") && (mpOff || "").includes("second match"), `the same field with nobody playing along is 3 v 2 and blocked, with both ways out named (got ${mpOff})`);
 // groups: the plays-along player rides with any group (counts for the 4 cap) or none; never a lone group member
 ok(groupsProblem([pl(1, "A", 1), pl(2, "B", 1), pl(3, "A", 1, true)]) === null, "a group of two plus one playing along is fine");
 ok((groupsProblem([pl(1, "A", 1), pl(2, "B", 1), pl(3, "A", 1), pl(4, "B", 1), pl(5, "A", 1, true)]) || "").includes("5 players"), "five on a cart is still too many");
