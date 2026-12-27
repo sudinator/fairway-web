@@ -17,6 +17,7 @@ domain = {
   'skinsTeamStyle','skinsMode','team1','team2','teamColours','scrambleTeamSize','scrambleHandicap','scrambleMinDrives','scrambleAllowance','lowdownTeamSize','lowdownCount','lowdownRotation','teamVersus','scrambleSize','selectedPlayers','guestPlayers','teeAssignments',
   'draftGroups',   # 212.41: one-step teams — saved in the local draft (oneStepTeams)
   'draftLineup',   # 212.43: the four-ball family's line-up — saved in the local draft (oneStepLineup)
+  'draftAlong',    # 212.186: who plays along — saved in the local draft (oneStepAlong)
 
 }
 context = {'favorites','profileIdx','groupRoster'}
@@ -26,7 +27,8 @@ runtime = {'busy','err','draftAvailable','draftDismissed','pendingFavName','crea
 expected_state = domain | context | transient | runtime
 expected_refs = {'hydratedRef','resumedRef','guestsSeeded','latestDraftRef','doneRef',
                  'draftIds',   # 212.41: the one-step draft's fixed player ids — saved with the teams (oneStepTeams.ids)
-                 'lowdownApplied'}   # 212.141: the Lowdown's allowance default has run once (a resumed draft keeps its allowance)
+                 'lowdownApplied',   # 212.141: the Lowdown's allowance default has run once (a resumed draft keeps its allowance)
+                 'alongSeeded'}   # 212.186: the Cup plan's plays-along players have been ticked once   # 212.141: the Lowdown's allowance default has run once (a resumed draft keeps its allowance)
 
 missing = expected_state - actual_state
 unclassified = actual_state - expected_state

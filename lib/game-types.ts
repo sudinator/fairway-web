@@ -85,6 +85,7 @@ export type Player = {
   sand?: (boolean | null)[]; // greenside bunker per hole (for sand-save %)
   team?: string | null; // team key ("A"/"B") for team match play
   no_show?: boolean | null; // organizer-flagged no-show (four-ball: scored net double bogey)
+  plays_along?: boolean | null; // 212.186: on the course on their own card; counts for nothing in the team game or Cup
   is_guest?: boolean | null; // a guest player added for this game only
   guest_of?: string | null; // sponsoring member's user id (guests only) — keeps guests with their host when grouping
   bets?: boolean | null; // in the TGC money game (default true; guests default false)
@@ -113,7 +114,7 @@ export type GameSeed = {
   teamNames?: { A: string; B: string };
   participantTeams?: Record<string, "A" | "B">;
   /** 212.178: the captains' pairings plan — a tee group per match (by user id), singles pairings, and who is left out */
-  lineup?: { groups: Record<string, number>; pairs: { a: string; b: string }[]; exclude: string[] };
+  lineup?: { groups: Record<string, number>; pairs: { a: string; b: string }[]; /** 212.186: in the game, playing along (own card, no match) */ exclude: string[] };
   competitionSession?: {
     sessionId: string;
     competitionId: string;
@@ -128,3 +129,7 @@ export type GameSeed = {
     plannedMatchCount?: number;
   };
 };
+
+/** 212.186: a player who counts for nothing in the game's contest — a no-show, or one who plays along (0261). Their card
+ *  is still theirs (a plays-along round posts to their history); every team, match and result reads skip them. */
+export const outOfPlay = (p: { no_show?: boolean | null; plays_along?: boolean | null } | null | undefined) => !!p?.no_show || !!p?.plays_along;

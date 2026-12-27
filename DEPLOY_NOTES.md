@@ -1,3 +1,56 @@
+## 212.186.261227 — Plays along: a side one short, before or after the game exists
+
+Stacks on 212.185. **Migration 0261** (staging, then production, before the code).
+
+Owner, Dec 27, after seeing that an uneven field (6 v 5 after a drop-out) blocked Create in singles, alternate shot, Colosseum
+and scramble/Lowdown ("5 matches — the session planned 6"): "we need the ability to pick a player that will sit out and
+whose scores won't count, even though they will play the round and keep their score on the group card … even if the
+schedule is locked, things can happen where players don't show up."
+
+- **Plays along** — a player status (game_players.plays_along). On the course, in any group or none, keeping a full
+  card; the round posts to their own history and handicap. They count for nothing in the contest: no match, no team
+  score, out of the Colosseum field (scores or not), out of season standings and the recap, in no four-ball side,
+  alternate-shot pair or scramble team. Tagged PLAYS ALONG on the card, the group list and the lineup.
+- **Where it's set** — Create Game: a square "Along" toggle after each name in the team editor (singles, four-ball
+  family) and the scramble/Lowdown team builder; when the game comes from a Cup session, whoever the captains' plan left
+  out of the matches (plays along / sits out) arrives already ticked and IN the game (they used to be dropped). Manage
+  Game: "Plays along" beside No-show on each player; turning it on after the game exists drops their match — the
+  stranded opponent plays along too, or, when each side has a stranded player, the two are offered to each other as a
+  new match (one tap). No-show stays what it is: not on the course, no card.
+- **The planned-match line** — fewer matches than planned is a gold notice, not a block ("5 matches — the session
+  planned 6; creating the game sets it to 5 (Vikram plays along)"); more than planned still blocks. On Create, and when
+  someone is marked plays-along later, the session's planned count is set to the matches actually made through
+  `set_session_actual_matches` — logged in the Cup's schedule events with who, when, old → new and the reason, and
+  allowed while the schedule is LOCKED (down only; the lock refuses everything else). Points available and the clinch
+  maths follow. The Cup page shows the last two changes under the session.
+- Checks that skip a plays-along player: matchups (team singles equal sides), groups (they count for the 4-a-cart cap, not
+  the 2 floor, and need no group), the four-ball family's derived units, the Review lines, balance-by-handicap.
+- Server: setup-lock and non-organizer guards treat plays_along as no_show (organizer only; frozen on an ended game);
+  get_live_scorecard / get_live_lineup / get_live_competition send it; `competition_schedule_events` gains
+  action 'matches_adjusted' + session_id/old_count/new_count. Security contract updated (one new RPC, authenticated).
+- Groups: a plays-along player rides with any group — a "Rides with group N" picker under PLAYS ALONG in the team-groups
+  builder, their own unit in the match-play groups builder; the auto-builders (balanced matchups, even groups, Cup
+  scramble teams) leave them where they are. Once scoring has started, a player already in a matchup or group can only
+  be marked No-show (the server freezes matchups and groups then); the policy says so.
+- Cold review (independent agent): P1 "plays-along player couldn't be put on a group card" → the riders picker above;
+  P2 "toggle after scoring hit the server's frozen-matchups guard" → blocked in the policy, flag written before structure;
+  P2 "scramble/Lowdown Cup sessions lost the plan's play-along" → one seeding effect for every format; P2 auto-builders;
+  P2 Stableford/stroke leaderboard ranked them → filtered; game-row text "Played along"; re-pair ignores team-less players
+  and clears alternate-shot first drivers; draftAlong reset on format change / start fresh; SQL test covers the linked
+  game's organizer. Not unit-tested: the Manage Game re-pair flow (inline in tournaments.tsx) — exercise it on staging.
+- Tests: ci/assert-plays-along.sql (fresh-db chain); lib/plays-along.test.tsx (23).
+
+## 212.185.261227 — The team after every name when building groups and matchups; Cup Review counts every format
+
+Stacks on 212.183 (212.184 was cut and superseded before upload — same content minus the four-ball fix below). No migration. Owner, Dec 27 (after the Cup flow worked end to end): "for team matches when assigning groups put the team name after each player so it is easier to create groups — all formats where teams are playing, Ryder Cup or not."
+
+- **Groups builder** (four-ball, alternate shot, trifecta, match play groups; Create Game and Manage Game): each player's team name follows the name in the team's colour — on the unit rows ("Amit Sud RED"), on both players of a match unit ("Amit Sud RED v Mo BLUE"), and in each group card's member list.
+- **Scramble / Lowdown team builder**: the Cup side after the name in the player list.
+- **Matchups builder** (match play, skins teams): "· Red" after the name in each side's picker.
+Any game with two teams gets it, Cup or club.
+- **Cup Colosseum could not be created** (owner, 10:43): Review said "0 matches — the session planned 36" because the planned-match check counted pairings, which Colosseum doesn't have. It now counts A × B (every player on one side v every player on the other), so 6 v 6 reads "36 of 36 planned ✓".
+- Checked the same line for every session format (owner, 10:56): four-ball/trifecta counted only exact 2 v 2 groups, so a 2 v 1 group (uneven sides, allowed since 212.178) was missed and would block Create the same way. Now every group with players on both sides counts. Singles, scramble, Lowdown, alternate shot were already right.
+
 ## 212.183.261227 — A Cup tee time with no session never makes a club game
 
 Stacks on 212.182. No migration. Owner, Dec 27 morning: started from a Cup tee time, created a Colosseum, and got the club's Teams step ("Team 1 / Team 2", everyone "no team yet"). That screen is the club path — it appears only when the tee time is marked for the Cup but **not yet picked by a Cup session**, so the Cup hand-off (212.180) had nothing to hand off to and the old club Create game showed. Now a Cup tee time without a session shows "This tee time is for <Cup> but isn't a session yet — in the Cup, add a session and pick it under FROM A TEE TIME" with Open the Cup ›, and no club create. Also: on a Cup session's Teams step the sides are re-applied from the roster even over a resumed draft (nobody can be "no team yet").

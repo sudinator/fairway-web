@@ -123,7 +123,7 @@ export function LiveLineupView({ data, err, platform = "other", teamStyle = "ban
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ color: C.green, fontSize: 15, fontWeight: 800, display: "flex", alignItems: "center", gap: 8 }}>
                       {teamStyle === "chip" && col ? <span style={{ background: col, color: "#FBFAF4", fontSize: 11, fontWeight: 800, letterSpacing: 1, padding: "4px 10px", borderRadius: 999 }}>{r.team === (teams[0]?.key ?? "A") ? (teams[0]?.name || "A").toUpperCase() : (teams[1]?.name || "B").toUpperCase()}</span> : null}
-                      <span>{noSplit(r.name, r.noShow ? <span style={{ color: "#676253", fontWeight: 500 }}> · no-show</span> : null)}</span>
+                      <span>{noSplit(r.name, r.noShow ? <span style={{ color: "#676253", fontWeight: 500 }}> · no-show</span> : r.playsAlong ? <span style={{ color: "#676253", fontWeight: 500 }}> · plays along</span> : null)}</span>
                     </div>
                     <div style={{ color: "#676253", fontSize: 12, marginTop: 1 }}>{[r.tee ? `${r.tee} tees` : null, r.teamName].filter(Boolean).join(" · ")}</div>
                   </div>

@@ -21,6 +21,8 @@ SERVER_TESTS = {   # action → (database test, the words of its server check)
     "set_tee_group":    ("ci/assert-group-changes-after-scores.sql", "a player with scores was moved"),
     "clear_groups":     ("ci/assert-group-changes-after-scores.sql", "Start over cleared a scored player"),
     "randomize_groups": ("ci/assert-group-changes-after-scores.sql", "a player from a locked group was moved"),
+    # 212.186: plays-along is blocked only where its structure edit would be — the server's frozen matchups / foursomes (the flag itself is organizer-only: ci/assert-plays-along.sql)
+    "toggle_plays_along": ("ci/assert-setup-locks.sql", "rule 7: matchups changed after scoring"),
 }
 actions = re.findall(r'\|\s*\{\s*type:\s*"(\w+)"', policy)
 blocking = set()

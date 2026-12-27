@@ -224,6 +224,7 @@
   "set_my_display_name(text)": "authenticated",
   "set_my_scorer(uuid,boolean)": "authenticated",
   "set_player_bets(uuid,boolean)": "authenticated",
+  "set_session_actual_matches(uuid,integer,text)": "authenticated",
   "set_session_pairings(uuid,text,jsonb)": "authenticated",
   "set_session_play_along(uuid,uuid[])": "authenticated",
   "set_tee_group(uuid,smallint)": "authenticated",

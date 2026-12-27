@@ -110,8 +110,9 @@ export function visibleGames<T extends { players_notified_at?: string | null; cr
 /** 212.43: what a four-ball-family line-up still needs before "Create game" (null = ready). Mirrors Manage Game's
  * readiness: everyone on a team and in a group, every group exactly two a side, and in alternate shot who drives first. */
 export function teamGroupLineupProblem(gameType: GameTypeOpt,
-  players: { id: string; display_name: string; team: string | null; tee_group: number | null }[],
+  allPlayers: { id: string; display_name: string; team: string | null; tee_group: number | null; plays_along?: boolean | null }[],
   foursomes: { id: string; name?: string; a?: string[] | null; b?: string[] | null; a_first?: string | null; b_first?: string | null }[]): string | null {
+  const players = allPlayers.filter((p) => !p.plays_along);   // 212.186: plays along = not in any unit; a group is optional for them
   if (!players.length) return "Add players first.";
   // the root cause first: no grouping can fix an odd alternate-shot field
   if (gameType === "alt_shot" && players.length % 2 === 1) return "Alternate shot needs an even number of players — each side shares one ball between two.";
@@ -140,12 +141,12 @@ export function matchLineupProblem(t: GameTypeOpt, o: Parameters<typeof matchups
   // v1.0 — Stableford, stroke play, skins and match play went straight to the scorecard with everyone keeping their own card;
   // groups were for organizers who wanted one person keeping a foursome's card (Manage Game → Groups). If groups ARE used,
   // they must be complete and sized 2–4 (groupsProblem), and a matchup can't be split (matchupsProblem).
-  const ps = o.players.filter((p) => !p.no_show);
+  const ps = o.players.filter((p) => !p.no_show && !p.plays_along);
   return matchupsProblem(t, o) ?? (ps.some((p) => p.tee_group != null) ? groupsProblem(ps) : null);
 }
 /** The matchups part alone (Review's Matchups line): teams, pairings, and no matchup split across groups. */
-export function matchupsProblem(t: GameTypeOpt, o: { teamMode: boolean; players: { id: string; team?: string | null; no_show?: boolean | null; tee_group?: number | null }[]; pairings: { a: string; b: string }[]; teams: { key: string; name: string }[] | null; keyOf: (p: { id: string }) => string }): string | null {
-  const ps = o.players.filter((p) => !p.no_show);
+export function matchupsProblem(t: GameTypeOpt, o: { teamMode: boolean; players: { id: string; team?: string | null; no_show?: boolean | null; plays_along?: boolean | null; tee_group?: number | null }[]; pairings: { a: string; b: string }[]; teams: { key: string; name: string }[] | null; keyOf: (p: { id: string }) => string }): string | null {
+  const ps = o.players.filter((p) => !p.no_show && !p.plays_along);   // 212.186: plays along = not in the contest
   const pairs = o.pairings.filter((x) => x.a && x.b && x.a !== x.b);
   if (ps.length < 2) return "Add at least 2 players.";
   // 212.60 (owner, Oct 27): groups are optional, but a matchup's two players must be in the SAME group (or both ungrouped)
@@ -182,13 +183,16 @@ export function matchupsProblem(t: GameTypeOpt, o: { teamMode: boolean; players:
  * groups are REQUIRED once there are more than four players: everyone in a group, groups of 2 to 4. Four or fewer play
  * as one group and need nothing set. (A matchup's two players sharing a group is checked by matchLineupProblem.)
  */
-export function groupsProblem(ps: { tee_group?: number | null }[]): string | null {
-  const grouped = ps.filter((p) => p.tee_group != null);
+export function groupsProblem(ps: { tee_group?: number | null; plays_along?: boolean | null }[]): string | null {
+  // 212.186: a player who plays along rides with any group, or none (their own card) — they count for the 4 cap, not the 2 floor
+  const field = ps.filter((p) => !p.plays_along);
+  const grouped = field.filter((p) => p.tee_group != null);
   if (!grouped.length) return null;   // 212.63: no groups at all is fine — everyone keeps their own card, as in v1.0
-  const left = ps.length - grouped.length;
+  const left = field.length - grouped.length;
   if (left) return `Put everyone in a group — ${left} ${left === 1 ? "player" : "players"} still without one.`;
   const sizes = new Map<number, number>(); grouped.forEach((p) => sizes.set(p.tee_group!, (sizes.get(p.tee_group!) ?? 0) + 1));
-  const big = [...sizes.entries()].find(([, n]) => n > 4); if (big) return `Group ${big[0]} has ${big[1]} players — groups are 2 to 4.`;
+  const all = new Map<number, number>(); ps.filter((p) => p.tee_group != null).forEach((p) => all.set(p.tee_group!, (all.get(p.tee_group!) ?? 0) + 1));
+  const big = [...all.entries()].find(([, n]) => n > 4); if (big) return `Group ${big[0]} has ${big[1]} players — groups are 2 to 4.`;
   const lone = [...sizes.entries()].find(([, n]) => n < 2); if (lone) return `Group ${lone[0]} has only 1 player — groups are 2 to 4.`;
   return null;
 }
@@ -221,7 +225,11 @@ export function cupSessionHint(format: "fourball" | "alt_shot" | "match" | "trif
 }
 
 /** 212.68 — Review's planned-match line: the session planned N matches; the line-up makes M (a trifecta foursome = 3). */
-export function plannedMatchesLine(planned: number | undefined, made: number): { ok: boolean; value: string } {
+export function plannedMatchesLine(planned: number | undefined, made: number, along?: string[]): { ok: boolean; warn?: boolean; value: string } {
   if (!planned) return { ok: true, value: `${made} ${made === 1 ? "match" : "matches"}` };
-  return made === planned ? { ok: true, value: `${made} of ${planned} planned ✓` } : { ok: false, value: `${made} ${made === 1 ? "match" : "matches"} — the session planned ${planned}` };
+  if (made === planned) return { ok: true, value: `${made} of ${planned} planned ✓` };
+  // 212.186 (owner, Dec 27): FEWER matches than planned is a notice, not a block — someone plays along or a side is short,
+  // and creating the game sets the session to what was made (logged). MORE than planned still blocks: wrong format or roster.
+  if (made > 0 && made < planned) return { ok: true, warn: true, value: `${made} ${made === 1 ? "match" : "matches"} — the session planned ${planned}; creating the game sets it to ${made}${along?.length ? ` (${along.join(", ")} ${along.length === 1 ? "plays" : "play"} along)` : ""}` };
+  return { ok: false, value: `${made} ${made === 1 ? "match" : "matches"} — the session planned ${planned}` };
 }

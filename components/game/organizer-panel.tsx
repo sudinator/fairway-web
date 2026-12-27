@@ -100,6 +100,8 @@ export type OrganizerPanelProps = {
   onSetManualHandicap?: (p: Player, value: number | null) => Promise<void>;
   onRemove: (p: Player) => Promise<void>;
   onToggleNoShow: (p: Player) => Promise<void>;
+  /** 212.186: plays along — keeps their card, counts for nothing */
+  onTogglePlaysAlong?: (p: Player) => Promise<void>;
   onSetTeam: (p: Player, team: string | null) => Promise<void>;
   /** Balanced teams by playing handicap (203.0); returns what changed, or null if cancelled/unavailable. */
   onBalanceTeams?: () => Promise<{ changed: number; summary: string; unrated: string[] } | null>;
@@ -146,6 +148,7 @@ export function OrganizerPanel({
   onSetManualHandicap,
   onRemove,
   onToggleNoShow,
+  onTogglePlaysAlong,
   onSetTeam,
   onBalanceTeams,
   onAutoScore,
@@ -492,6 +495,16 @@ export function OrganizerPanel({
                         {p.no_show ? "No-show ✓" : "No-show"}
                       </button>
                     )}
+                    {onTogglePlaysAlong && !p.no_show ? (
+                      <button data-plays-along={p.display_name}
+                        style={{ background: "none", border: `1px solid ${p.plays_along ? C.gold : C.borderCard}`, borderRadius: 6, color: p.plays_along ? C.gold : C.sage, fontWeight: 800, cursor: "pointer", padding: "8px 12px", fontSize: 12 }}
+                        disabled={blocked({ type: "toggle_plays_along", player: p, next: !p.plays_along })}
+                        title={reasonFor({ type: "toggle_plays_along", player: p, next: !p.plays_along }) || "Plays along: keeps their card, counts for nothing in this game"}
+                        onClick={() => onTogglePlaysAlong(p)}
+                      >
+                        {p.plays_along ? "Plays along ✓" : "Plays along"}
+                      </button>
+                    ) : null}
                     {p.user_id !== game.created_by && (
                       <button
                         style={{ background: "none", border: `1px solid ${C.borderCard}`, borderRadius: 6, color: C.overRedDark, fontWeight: 800, cursor: "pointer", padding: "6px 8px", fontSize: 12 }}
@@ -799,7 +812,7 @@ export function OrganizerPanel({
             )}
             {game.status !== "ended" && game.game_type === "skins" && onSetSkinsMode && (() => {
               const indiv = shapeOf(game).skinsStyle === "individual";
-              const splitBlocked = indiv && players.filter((p) => !p.no_show).length > 4;
+              const splitBlocked = indiv && players.filter((p) => !p.no_show && !p.plays_along).length > 4;
               return (
                 <div style={{ marginTop: 12 }}>
                   <div style={{ color: C.sage, fontSize: 12 }}>When a hole ties</div>

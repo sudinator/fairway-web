@@ -287,6 +287,8 @@ function CompetitionDetail({ competitionId, user, canManage, isSystemAdmin, onBa
   const [teeTimes, setTeeTimes] = useState<TeeTimeLite[]>([]);
   const [fields, setFields] = useState<Record<string, SessionField>>({});   // by session id
   const [plans, setPlans] = useState<Record<string, PairingsPlan>>({});     // 212.178: the captains' pairings, by session id
+  // 212.186: planned-match changes (0261 'matches_adjusted'), by session id, newest first — shown under the session
+  const [adjustments, setAdjustments] = useState<Record<string, { old_count: number; new_count: number; reason: string | null; created_at: string }[]>>({});
   const [captainBusy, setCaptainBusy] = useState(false);                     // 212.180: one captain change at a time
   const [pointsPerMatch, setPointsPerMatch] = useState("1");
   const [scheduleBusy, setScheduleBusy] = useState(false);
@@ -329,6 +331,12 @@ function CompetitionDetail({ competitionId, user, canManage, isSystemAdmin, onBa
       const { data: pl } = planIds.length ? await supabase.from("competition_session_pairings").select("session_id, matches, play_along, a_confirmed_at, b_confirmed_at").in("session_id", planIds) : { data: [] as any[] };   // bounded: a Cup's sessions
       setPlans(Object.fromEntries(((pl || []) as any[]).map((r) => [r.session_id, { matches: Array.isArray(r.matches) ? r.matches : [], play_along: Array.isArray(r.play_along) ? r.play_along : [], a_confirmed_at: r.a_confirmed_at ?? null, b_confirmed_at: r.b_confirmed_at ?? null }])));
     } catch { /* the field is a convenience; the Cup still loads */ }
+    try {
+      const { data: ev } = await supabase.from("competition_schedule_events").select("session_id, old_count, new_count, reason, created_at").eq("competition_id", competitionId).eq("action", "matches_adjusted").order("created_at", { ascending: false }).limit(200);   // bounded: a Cup's own log
+      const by: Record<string, { old_count: number; new_count: number; reason: string | null; created_at: string }[]> = {};
+      for (const r of (ev || []) as any[]) if (r.session_id) (by[r.session_id] ??= []).push({ old_count: Number(r.old_count), new_count: Number(r.new_count), reason: r.reason ?? null, created_at: String(r.created_at) });
+      setAdjustments(by);
+    } catch { /* the log is a convenience */ }
     const ids = rawSessions.map((s) => s.game_id).filter((x): x is string => !!x);
     let games: Game[] = [], players: Player[] = [], altScores: AltShotScoreRow[] = [], postedRounds: { game_id: string }[] = [];
     if (ids.length) {
@@ -422,17 +430,17 @@ function CompetitionDetail({ competitionId, user, canManage, isSystemAdmin, onBa
     const field = session.tee_time_id ? fields[session.id] : null;
     const tt = session.tee_time_id ? teeTimes.find((t) => t.id === session.tee_time_id) || null : null;
     const inA = (field ? field.inA : roster.filter((p) => p.team_key === "A")).map((p) => p.user_id), inB = (field ? field.inB : roster.filter((p) => p.team_key === "B")).map((p) => p.user_id);
-    // 212.178: the captains' plan becomes the line-up; whoever plays along or sits out is left out of the game
+    // 212.178: the captains' plan becomes the line-up. 212.186: whoever plays along or sits out is IN the game, playing
+    // along — on the course on their own card, in no match (Create Game lists them ticked "Along")
     const plan = plans[session.id];
     const lineup = plan && plan.matches.some((m) => m.a.length && m.b.length) ? planToLineup(plan, session.format, inA, inB) : null;
-    const members = [...inA, ...inB].filter((id) => !lineup || !lineup.exclude.includes(id));
+    const members = [...inA, ...inB];
     if (lineup) {
-      // an incomplete plan would leave players out of the game: say who, and ask
+      // an incomplete plan would leave players out of the matches: say who, and ask
       const check = checkPlan(plan, session.format, inA, inB, rosterNames(roster), session.scramble_team_size);
-      const left = lineup.exclude.filter((id) => !plan.play_along.includes(id));
-      if (!check.ok || left.length) {
+      if (!check.ok) {
         const nm = rosterNames(roster);
-        const msg = [!check.ok ? `The pairings aren't finished: ${check.problems.join(" ")}` : "", left.length ? `Left out of the game: ${left.map((id) => nm[id] || "a player").join(", ")}.` : "", "Set up the game with the pairings as they are?"].filter(Boolean).join("\n\n");
+        const msg = [`The pairings aren't finished: ${check.problems.join(" ")}`, lineup.exclude.length ? `Playing along, in no match: ${lineup.exclude.map((id) => nm[id] || "a player").join(", ")}.` : "", "Set up the game with the pairings as they are?"].filter(Boolean).join("\n\n");
         return void askConfirm(msg).then((yes) => { if (yes) go(); });
       }
     }
@@ -704,6 +712,9 @@ function CompetitionDetail({ competitionId, user, canManage, isSystemAdmin, onBa
           {!s.game_id && manage ? (() => { const f = s.tee_time_id ? fields[s.id] : null; const thin = !!f && (f.inA.length + f.inB.length) < 2; const pl = plans[s.id]; const planned = !!pl && pl.matches.some((m) => m.a.length && m.b.length); const unconfirmed = planned && !(pl.a_confirmed_at && pl.b_confirmed_at);
             return <button disabled={thin} onClick={() => createSessionGame(s)} style={{ ...btn(true), width: "100%", marginTop: 10, fontSize: 12, opacity: thin ? .6 : 1 }}>{thin ? "Set up this session’s game — waiting for sign-ups" : unconfirmed ? "Set up this session’s game (pairings not confirmed by both captains)" : planned ? "Set up this session’s game with the pairings" : "Set up this session’s game"}</button>; })() : null}
           {s.game_id && s.score.matchCount !== Number(s.planned_match_count) ? <div style={{ color: C.gold, fontSize: 11, marginTop: 8 }}>Setup needs attention: this game currently has {s.score.matchCount} of {s.planned_match_count} planned matches.</div> : null}
+          {(adjustments[s.id] ?? []).slice(0, 2).map((a, i) => (
+            <div key={i} data-matches-adjusted style={{ color: C.gold, fontSize: 11, marginTop: i ? 3 : 8 }}>Planned matches {a.old_count} → {a.new_count}{a.reason ? ` — ${a.reason}` : ""} · {formatDate(a.created_at.slice(0, 10))}</div>
+          ))}
           {s.format === "colosseum" && s.score.matches.length ? <div style={{ color: C.sage, fontSize: 11, marginTop: 8 }}>{s.score.decidedCount} of {s.score.matchCount} matches decided — open the game for the table and every player&apos;s matches.</div> : null}
           {s.score.matches.length && s.format !== "colosseum" ? <div style={{ borderTop: `1px solid ${C.borderGreen}`, marginTop: 10, paddingTop: 6 }}>{s.score.matches.map((m) => {
             const status = !m.started ? "Not started" : m.decided ? (m.result || (m.lead === 0 ? "Halved" : `${Math.abs(m.lead)} UP`)) : (m.lead === 0 ? `All square thru ${m.thru}` : `${m.winnerTeam === "A" ? competition.team_a_name : competition.team_b_name} ${Math.abs(m.lead)} UP thru ${m.thru}`);

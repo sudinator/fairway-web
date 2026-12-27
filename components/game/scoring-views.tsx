@@ -146,7 +146,7 @@ export function SkinsView({ game, players, user, isCreator, mode, onChanged }: {
   const teamName = (key: string | null | undefined) => teams?.find((t) => t.key === key)?.name || "—";
   const skinPlayerOf = (uid: string): SkinPlayer | null => {
     const p = playerOf(uid);
-    return p ? { id: pkey(p), name: p.display_name, gross: p.scores || [], ch: chBasis(p, game.course_par, game.holes_meta?.length), noShow: !!p.no_show } : null;
+    return p ? { id: pkey(p), name: p.display_name, gross: p.scores || [], ch: chBasis(p, game.course_par, game.holes_meta?.length), noShow: !!p.no_show || !!p.plays_along } : null;
   };
   const ORANGE = "#E8730C";
 
@@ -184,7 +184,7 @@ export function SkinsView({ game, players, user, isCreator, mode, onChanged }: {
     const cards = foursomes.map((f) => {
       const members: FourballMember[] = [...f.a, ...f.b].map((uid) => {
         const p = playerOf(uid);
-        return { id: uid, gross: p?.scores || [], ch: p ? chBasis(p, game.course_par, game.holes_meta?.length) : null, noShow: !!p?.no_show };
+        return { id: uid, gross: p?.scores || [], ch: p ? chBasis(p, game.course_par, game.holes_meta?.length) : null, noShow: !!p?.no_show || !!p?.plays_along };
       });
       const result = computeTeamBestBallSkins(matchHoles(game, players, [...f.a, ...f.b]), members, f.a, f.b, game.allowance_pct ?? 100, game.team_score_mode === "aggregate" ? "aggregate" : "best_ball", skinsTieOf(game));
       return { f, result };
@@ -391,7 +391,7 @@ export function MatchSetupBuilder({ game, players, teams, blocked, blockedReason
   onStartOver?: () => Promise<void>;
 }) {
   const isTeam = !!(teams && teams.length === 2);
-  const activePlayers = players.filter((p) => !p.no_show);
+  const activePlayers = players.filter((p) => !p.no_show && !p.plays_along);   // 212.186
   const desiredRows = isTeam
     ? Math.max(...teams!.map((t) => activePlayers.filter((p) => p.team === t.key).length), 1)
     : Math.max(1, Math.ceil(activePlayers.length / 2));
@@ -406,7 +406,8 @@ export function MatchSetupBuilder({ game, players, teams, blocked, blockedReason
 
   const playerByKey = (key: string) => players.find((p) => pkey(p) === key) || null;
   const playingHandicap = (p: Player) => applyAllowance(chBasis(p, game.course_par, game.holes_meta?.length), game.allowance_pct ?? 100);
-  const optionLabel = (p: Player) => `${p.display_name} · PH ${playingHandicap(p)}`;
+  // 212.184: the team after the name in the pickers too (each side's picker already lists only that team)
+  const optionLabel = (p: Player) => `${p.display_name}${isTeam && p.team ? ` · ${(teams || []).find((t) => t.key === p.team)?.name || p.team}` : ""} · PH ${playingHandicap(p)}`;
   const used = new Set(drafts.flatMap((pair) => [pair.a, pair.b]).filter(Boolean));
   const unassigned = activePlayers.filter((p) => !used.has(pkey(p)));
   const readyCount = drafts.filter((pair) => pair.a && pair.b && pair.a !== pair.b).length;
@@ -1169,8 +1170,8 @@ export function FourballView({
       if (!ta || !tb || ta === tb) return;
       const r = computeTrifecta(matchHoles(game, players, [...f.a, ...f.b]), members4(f), f.a, f.b, game.allowance_pct ?? 100, teamScoreMode, !!f.swap);
       r.contests.forEach((c) => {
-        const aLive = c.aIds.some((id) => !playerOf(id)?.no_show);
-        const bLive = c.bIds.some((id) => !playerOf(id)?.no_show);
+        const aLive = c.aIds.some((id) => !playerOf(id)?.no_show && !playerOf(id)?.plays_along);
+        const bLive = c.bIds.some((id) => !playerOf(id)?.no_show && !playerOf(id)?.plays_along);
         if (!aLive || !bLive) return;
         rem += c.settled ? 0 : 1; // one point per contest
       });

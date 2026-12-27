@@ -399,13 +399,12 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
         const inA = inIds.filter((id) => teamOf[id] === "A"), inB = inIds.filter((id) => teamOf[id] === "B");
         const plan: PairingsPlan | null = planRow ? { matches: Array.isArray(planRow.matches) ? planRow.matches : [], play_along: Array.isArray(planRow.play_along) ? planRow.play_along : [], a_confirmed_at: planRow.a_confirmed_at ?? null, b_confirmed_at: planRow.b_confirmed_at ?? null } : null;
         const lineup = plan && plan.matches.some((m) => m.a.length && m.b.length) ? planToLineup(plan, full.format, inA, inB) : null;
-        const members = inIds.filter((id) => !lineup || !lineup.exclude.includes(id));
+        const members = inIds;   // 212.186: whoever the plan leaves out of the matches plays along — in the game, on their own card
         if (lineup && plan) {
-          // same gate as the Cup's own button: an unfinished plan would leave players out — say who, and ask
+          // same gate as the Cup's own button: an unfinished plan — say what, and ask
           const check = checkPlan(plan, full.format, inA, inB, nameOf, full.scramble_team_size);
-          const left = lineup.exclude.filter((id) => !plan.play_along.includes(id));
-          if (!check.ok || left.length) {
-            const msg = [!check.ok ? `The pairings aren't finished: ${check.problems.join(" ")}` : "", left.length ? `Left out of the game: ${left.map((id) => nameOf[id]).join(", ")}.` : "", "Set up the game with the pairings as they are?"].filter(Boolean).join("\n\n");
+          if (!check.ok) {
+            const msg = [`The pairings aren't finished: ${check.problems.join(" ")}`, lineup.exclude.length ? `Playing along, in no match: ${lineup.exclude.map((id) => nameOf[id]).join(", ")}.` : "", "Set up the game with the pairings as they are?"].filter(Boolean).join("\n\n");
             setBusy(false);
             if (!(await askConfirm(msg))) return;
             setBusy(true);

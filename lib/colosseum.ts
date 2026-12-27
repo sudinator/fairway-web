@@ -53,7 +53,7 @@ export const cupColosseumMatchCount = (players: { team?: string | null }[]) =>
 
 /** In the field: everyone who is playing, plus a player marked Out who has already scored — their matches stand on the
  *  holes played (the singles rule); a no-show who never scored is simply not in the field. */
-export const inField = (p: ColosseumPlayer) => !p.no_show || (p.scores || []).some((x) => x != null && x > 0);
+export const inField = (p: ColosseumPlayer) => !p.plays_along && (!p.no_show || (p.scores || []).some((x) => x != null && x > 0));   // 212.186: plays along = never in the field
 /** The ONE match-count rule (the header, the line-up, the view, the Cup): n(n−1)/2, or |A| × |B| with two sides. */
 export function colosseumMatchCountFor(game: { game_type: string; teams?: unknown }, players: ColosseumPlayer[]): number {
   const field = players.filter(inField);

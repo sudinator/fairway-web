@@ -274,7 +274,7 @@ export function scoreCompetitionGame(game: Game, players: Player[], altShotScore
     } else {
       const members: FourballMember[] = [...f.a, ...f.b].map((id) => {
         const p = playerOf(id);
-        return { id, gross: p?.scores || [], ch: p ? chBasis(p, game.course_par, holesCount) : null, noShow: !!p?.no_show };
+        return { id, gross: p?.scores || [], ch: p ? chBasis(p, game.course_par, holesCount) : null, noShow: !!p?.no_show || !!p?.plays_along };
       });
       if (game.game_type === "trifecta") {
         if (f.a.length !== 2 || f.b.length !== 2) continue;

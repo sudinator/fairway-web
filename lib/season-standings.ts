@@ -60,7 +60,7 @@ export function seasonStandings(games: Game[], playersByGame: Record<string, Pla
     if (game.status !== "ended" || !STANDINGS_FORMATS.has(game.game_type)) continue;
     const players = playersByGame[game.id] ?? [];
     const holes = game.holes_meta?.length ?? 18;
-    const finishers = players.filter((p) => !p.no_show && PS.playerThru(p) >= holes);
+    const finishers = players.filter((p) => !p.no_show && !p.plays_along && PS.playerThru(p) >= holes);
     if (!finishers.length) continue;
     // every own-ball game: a game played, points, gross / net, birdies & eagles
     // 212.150 review: standings stay at the FULL course handicap (as before, and as bestNet below) — the recap's nets moved

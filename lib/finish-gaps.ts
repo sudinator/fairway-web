@@ -14,7 +14,7 @@ export function computeFinishGaps(scope: Player[], holesMeta: Game["holes_meta"]
   const meta = holesMeta || [];
   const out: FinishGap[] = [];
   for (const pl of scope) {
-    if (pl.no_show) continue;
+    if (pl.no_show || pl.plays_along) continue;
     const sc = pl.scores || []; const pu = pl.putts || []; const fw = pl.fairways || [];
     const cells = meta.map((m, i) => ({ i, par: m.par, n: m.n, s: sc[i] }));
     const entered = cells.filter((c) => c.s != null && (c.s as number) > 0);

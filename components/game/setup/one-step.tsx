@@ -19,7 +19,7 @@ export function PlayerCountHint({ hint }: { hint: { text: string; ok: boolean } 
   );
 }
 
-export type ReviewLine = { ok: boolean; label: string; value: string };
+export type ReviewLine = { ok: boolean; warn?: boolean; label: string; value: string };   // 212.186: warn = a gold notice that doesn't block
 /** Review step: everything that will be saved, and the two ways to create. Nothing is saved before this. */
 export function OneStepReview({ lines, problem, busy, onCreate, onCreateLater, onCancel }: {
   lines: ReviewLine[]; problem: string | null; busy: boolean;
@@ -31,7 +31,7 @@ export function OneStepReview({ lines, problem, busy, onCreate, onCreateLater, o
       <div style={{ background: C.greenLight, borderRadius: 12, padding: 14, border: `1px solid ${C.borderGreen}` }}>
         {lines.map((l, i) => (
           <div key={l.label} style={{ display: "flex", alignItems: "center", gap: 9, padding: "8px 12px", borderBottom: i < lines.length - 1 ? "1px solid rgba(255,255,255,.08)" : "none" }}>
-            <span style={{ color: l.ok ? "#5BD08A" : C.gold, fontWeight: 800 }}>{l.ok ? "✓" : "!"}</span>
+            <span style={{ color: l.ok && !l.warn ? "#5BD08A" : C.gold, fontWeight: 800 }}>{l.ok && !l.warn ? "✓" : "!"}</span>
             <span style={{ color: C.sage, fontSize: 12, minWidth: 76 }}>{l.label}</span>
             <span style={{ color: C.cream, fontSize: 12.5, fontWeight: 700, marginLeft: "auto", textAlign: "right" }}>{l.value}</span>
           </div>

@@ -501,7 +501,7 @@ export function ShareLineupModal({
                   <div style={{ display: "flex", alignItems: "flex-start", gap: 10, background: col ? tint(col) : "transparent", padding: "8px 12px" }}>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ color: C.green, fontSize: 14, fontWeight: 800 }}>{r.name}</div>
-                      <div style={{ color: "#676253", fontSize: 11, marginTop: 1 }}>{[r.tee ? `${r.tee} tees` : null, r.teamName, r.noShow ? "no-show" : null].filter(Boolean).join(" · ")}</div>
+                      <div style={{ color: "#676253", fontSize: 11, marginTop: 1 }}>{[r.tee ? `${r.tee} tees` : null, r.teamName, r.noShow ? "no-show" : r.playsAlong ? "plays along" : null].filter(Boolean).join(" · ")}</div>
                     </div>
                     <div style={{ textAlign: "right", flex: "none" }}>
                       <div style={{ color: C.green, fontSize: 17, fontWeight: 800, fontFamily: "Georgia, serif", lineHeight: 1 }}>{r.playingHandicap ?? "—"}</div>

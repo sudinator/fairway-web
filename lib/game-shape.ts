@@ -23,7 +23,7 @@ export type TeamDef = { key: string; name: string };
 export type FoursomeDef = { id: string; name: string; a: string[]; b: string[]; swap?: boolean; a_first?: string | null; b_first?: string | null };
 export type PairDef = { a: string; b: string };
 export type ShapeGame = { game_type: GameType; teams?: TeamDef[] | null; foursomes?: FoursomeDef[] | null };
-export type ShapePlayer = { id: string; user_id: string | null; team?: string | null; no_show?: boolean | null; course_handicap: number | null; handicap_index?: number | null; slope?: number | null; rating?: number | null };
+export type ShapePlayer = { id: string; user_id: string | null; team?: string | null; no_show?: boolean | null; plays_along?: boolean | null; course_handicap: number | null; handicap_index?: number | null; slope?: number | null; rating?: number | null };
 export type DotGame = ShapeGame & {
   allowance_pct?: number | null;
   course_par: number | null;
@@ -347,7 +347,7 @@ export function dotStrokes(
       const ids = new Set([...fs.a, ...fs.b]);
       group = allPlayers.filter((x) => ids.has(pkey(x)));
     }
-    const active = group.filter((x) => !x.no_show);
+    const active = group.filter((x) => !x.no_show && !x.plays_along);
     const ref = active.length ? active : group;
     const low = Math.min(...ref.map((x) => applyAllowance(chBasis(x, game.course_par, game.holes_meta?.length), allowance)));
     return matchStrokesFor(Math.max(0, mine - low), si, allocHoles(game));
@@ -432,7 +432,7 @@ function groupLowStrokes(game: DotGame, me: ShapePlayer, allPlayers: ShapePlayer
     const ids = new Set([...fs.a, ...fs.b]);
     group = allPlayers.filter((x) => ids.has(pkey(x)));
   }
-  const active = group.filter((x) => !x.no_show);
+  const active = group.filter((x) => !x.no_show && !x.plays_along);
   const ref = active.length ? active : group;
   const mine = applyAllowance(chBasis(me, game.course_par, game.holes_meta?.length), allowance);
   let lowP = ref[0];
