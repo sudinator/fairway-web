@@ -1214,11 +1214,12 @@ export function TeamGroupsBuilder({ game, players, onSetTeeGroup, onSetTeamGroup
 
       {along.length ? <div data-plays-along-riders style={{ marginTop: 10, padding: "8px 12px", borderBottom: `1px solid ${C.borderGreen}` }}>
         <div style={{ color: C.gold, fontSize: 11, fontWeight: 800, letterSpacing: 1 }}>PLAYS ALONG</div>
-        <div style={{ color: C.sage, fontSize: 11, marginTop: 4, lineHeight: 1.4 }}>On their own card, in no match — pick the group they ride with.</div>
+        <div style={{ color: C.sage, fontSize: 11, marginTop: 4, lineHeight: 1.4 }}>In no match — pick the group they ride with (their scores go on that group's card), or a group of their own.</div>
         {along.map((p) => <label key={p.id} style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 8, color: C.cream, fontSize: 13, fontWeight: 700 }}><span style={{ flex: 1, minWidth: 0 }}>{p.display_name}</span>
           <select aria-label={`Group for ${p.display_name}`} value={p.tee_group ?? ""} disabled={!onSetTeeGroup || scoringStarted} onChange={(e) => void onSetTeeGroup?.(p, e.target.value === "" ? null : Number(e.target.value))} style={{ ...inputStyle, width: 150, flexShrink: 0, padding: "8px 12px", fontSize: 12 }}>
-            <option value="">Own group</option>
+            <option value="">Pick a group…</option>
             {Array.from({ length: groupCount }, (_, i) => i + 1).map((g) => <option key={g} value={g}>Rides with group {g}</option>)}
+            <option value={groupCount + 1}>Own group (group {groupCount + 1}, their own card)</option>
           </select></label>)}
       </div> : null}
       <div style={{ display: "flex", justifyContent: "space-between", gap: 10, color: C.sage, fontSize: 11, marginTop: 12 }}><b style={{ color: C.cream }}>{readyCount} of {groupCount} groups ready</b><span>{players.filter((p) => !p.no_show).length} players · {groupCount} matches</span></div>

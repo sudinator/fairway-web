@@ -1,3 +1,14 @@
+## 212.189.261227 — A player playing along always has a card
+
+Stacks on 212.188. No migration. Owner, Dec 27 (a 9-player trifecta, one playing along): "tells me that one player
+doesn't have a group even though I have him marked as playing along in his own group. There is also no scoring card for
+this player." Cause: the riders picker's "Own group" meant NO tee group — and in the four-ball family the cards are the
+groups, so no group = no card, and Setup counted him as ungrouped.
+- A rider rides with a group once any groups exist: the builders (balanced matchups, even groups, the Cup plan's groups)
+  put them in the smallest group with room, else a group of their own (lib/grouping placeRiders); the riders picker
+  offers "Rides with group N" or "Own group (group N+1, their own card)"; Review flags a rider without a group.
+- Applies to Create Game (all branches) and Manage Game's builders. Tests: lib/plays-along.test.tsx (+5).
+
 ## 212.188.261227 — Lowdown: the match ledger, and groups apart from the teams
 
 Stacks on 212.187. No migration. The owner's items 3 and 4 from the Dec 27 end-to-end test.

@@ -7,6 +7,7 @@ import { act } from "react";
 import { CompactTeamEditor } from "@/components/game/compact-team-editor";
 import { plannedMatchesLine, groupsProblem, matchupsProblem, teamGroupLineupProblem } from "@/lib/one-step-create";
 import { deriveTeamFoursomesFromGroups } from "@/lib/game-structure";
+import { placeRiders } from "@/lib/grouping";
 import { colosseumMatchCountFor, inField } from "@/lib/colosseum";
 import { outOfPlay } from "@/lib/game-types";
 import { decideSetupChange } from "@/lib/game-setup-policy";
@@ -32,13 +33,20 @@ const mpOff = matchupsProblem("match", { teamMode: true, players: singles.map((p
 ok((mpOff || "").includes("same number"), `the same field with nobody playing along is 3 v 2 and blocked (got ${mpOff})`);
 // groups: the plays-along player rides with any group (counts for the 4 cap) or none; never a lone group member
 ok(groupsProblem([pl(1, "A", 1), pl(2, "B", 1), pl(3, "A", 1, true)]) === null, "a group of two plus one playing along is fine");
-ok(groupsProblem([pl(1, "A", 1), pl(2, "B", 1), pl(3, "A", null, true)]) === null, "a player playing along needs no group (their own card)");
 ok((groupsProblem([pl(1, "A", 1), pl(2, "B", 1), pl(3, "A", 1), pl(4, "B", 1), pl(5, "A", 1, true)]) || "").includes("5 players"), "five on a cart is still too many");
 ok((groupsProblem([pl(1, "A", 1), pl(2, "B", 2), pl(3, "A", 2, true)]) || "").includes("only 1 player"), "a group whose only contestant is alone is still lone");
 // four-ball family: the plays-along player is in no unit and needs no group
 const fb = [pl(1, "A", 1), pl(2, "A", 1), pl(3, "B", 1), pl(4, "B", 1), pl(5, "A", null, true)];
 const fs = [{ id: "g1", name: "Group 1", a: ["x1", "x2"], b: ["x3", "x4"], a_first: "x1", b_first: "x3" }];
-ok(teamGroupLineupProblem("alt_shot", fb as never, fs) === null, `alternate shot: 2 v 2 with a fifth playing along is ready (got ${teamGroupLineupProblem("alt_shot", fb as never, fs)})`);
+// 212.189 (owner: a trifecta's plays-along player "in his own group" had no card): once groups exist, a rider needs one
+ok((teamGroupLineupProblem("alt_shot", fb as never, fs) || "").includes("P5 plays along but isn't in a group"), `alternate shot: the fifth, playing along with no group, is flagged (got ${teamGroupLineupProblem("alt_shot", fb as never, fs)})`);
+ok(teamGroupLineupProblem("alt_shot", fb.map((p) => (p.id === "x5" ? { ...p, tee_group: 2 } : p)) as never, fs) === null, "…and ready once they have a group of their own");
+ok((groupsProblem([pl(1, "A", 1), pl(2, "B", 1), pl(3, "A", null, true)]) || "").includes("playing along isn't in a group"), "match play: a rider without a group is flagged once groups exist");
+const placed = placeRiders([pl(1, "A", 1), pl(2, "B", 1), pl(3, "A", 1), pl(4, "B", 1), pl(5, "A", 2), pl(6, "B", 2), pl(7, "A", null, true), pl(8, "B", null, true)]);
+ok(JSON.stringify(placed) === JSON.stringify([{ id: "x7", group: 2 }, { id: "x8", group: 2 }]), `riders go to the smallest group with room (got ${JSON.stringify(placed)})`);
+const own = placeRiders([pl(1, "A", 1), pl(2, "B", 1), pl(3, "A", 1), pl(4, "B", 1), pl(5, "A", null, true)]);
+ok(JSON.stringify(own) === JSON.stringify([{ id: "x5", group: 2 }]), `a full group → a group of their own (got ${JSON.stringify(own)})`);
+ok(placeRiders([pl(1, "A", null), pl(2, "B", null, true)]).length === 0, "no groups yet → nothing to place");
 // the derived foursomes leave them out even when they ride with the group
 const rides = [pl(1, "A", 1), pl(2, "A", 1), pl(3, "B", 1), pl(4, "B", 1), pl(5, "A", 1, true)];
 const derived = deriveTeamFoursomesFromGroups(rides as never, [{ key: "A", name: "Red" }, { key: "B", name: "Blue" }], null);

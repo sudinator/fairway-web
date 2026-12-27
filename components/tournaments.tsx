@@ -74,7 +74,7 @@ import {
   mergeBackupRow, resultHoles, roundFinished } from "@/lib/golf";
 import { pkey, chBasis, shapeOf, dotStrokes, fullStrokes, strokeSets, hasCourseHandicap } from "@/lib/game-shape";
 import { decideSetupChange, type SetupAction, type SetupDecision } from "@/lib/game-setup-policy";
-import { applyTeamGroupSlotMove, balancedTeamGroups, balancedTeamMatchups, randomTeeGroups, allowsOneShortGroup, teamSizesFitGroups, fieldFitsTeamGroups, type GPlayer } from "@/lib/grouping";
+import { applyTeamGroupSlotMove, balancedTeamGroups, balancedTeamMatchups, randomTeeGroups, placeRiders, allowsOneShortGroup, teamSizesFitGroups, fieldFitsTeamGroups, type GPlayer } from "@/lib/grouping";
 import { notifyError, notifyInfo } from "@/components/toast";
 import { buildLegs, legResult, teamTally, fmtPt, legPoints, DEFAULT_LEG_CONFIG } from "@/lib/legs";
 import type { LegConfig, Leg } from "@/lib/legs";
@@ -790,7 +790,10 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
     const game = { ...base, foursomes: draftGroups ?? [] };
     const derived = SO.scrambleTeeAssignments(game as never, rows as never, draftGroups ?? []);
     // 212.188: a Lowdown's groups may be set apart from its teams (who rides together ≠ who scores together)
-    const assignments = gameType === "lowdown" && draftTeeGroups ? rows.map((r: any) => ({ player: r.id as string, group: (draftTeeGroups[r.id] ?? null) as number | null })) : derived;
+    const assignments0 = gameType === "lowdown" && draftTeeGroups ? rows.map((r: any) => ({ player: r.id as string, group: (draftTeeGroups[r.id] ?? null) as number | null })) : derived;
+    // 212.189: a player playing along rides with a group (smallest with room, else their own) — they have a card too
+    const rides = new Map(placeRiders(rows.map((r: any) => ({ id: r.id as string, tee_group: assignments0.find((t) => t.player === r.id)?.group ?? null, plays_along: !!draftAlong[r.id] }))).map((x) => [x.id, x.group]));
+    const assignments = assignments0.map((a) => (rides.has(a.player) ? { ...a, group: rides.get(a.player)! } : a));
     const players = rows.map((r: any) => ({ ...r, tee_group: assignments.find((t) => t.player === r.id)?.group ?? null, no_show: false, plays_along: !!draftAlong[r.id], scores: [] }));
     return { game, players, rows, assignments };
   })();
@@ -886,7 +889,10 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
     if (!draft) return;
     setDraftLineup((l) => {
       const current = draftRows.map((x: any) => ({ ...x, team: l?.team[x.id] ?? x.team ?? null, tee_group: l ? (l.group[x.id] ?? null) : (x.tee_group ?? null), plays_along: !!draftAlong[x.id] }));
-      const next = change(current);
+      const changed = change(current);
+      // 212.189: a player playing along rides with a group once groups exist (smallest with room, else their own)
+      const rides = new Map(placeRiders(changed as never).map((r) => [r.id, r.group]));
+      const next = changed.map((x: any) => (rides.has(x.id) ? { ...x, tee_group: rides.get(x.id) } : x));
       const game = { ...draft.game, foursomes: l?.foursomes ?? draft.game.foursomes };
       const foursomes = SO.teamPlayFoursomesAfter(game as never, next as never) ?? ((game.foursomes ?? []) as any[]);
       return { team: Object.fromEntries(next.map((x) => [x.id, x.team ?? null])), group: Object.fromEntries(next.map((x) => [x.id, x.tee_group ?? null])), foursomes, pairings: l?.pairings };
@@ -956,7 +962,9 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
       if (!t || t.length !== 2) return;
       const r = balancedTeamMatchups(draft.players.filter((x: any) => !x.no_show && !x.plays_along && x.team).map((x: any) => ({ id: x.id, team: x.team, playingHandicap: playingHcp(x) })), [t[0].key, t[1].key], { oneShortGroup: allowsOneShortGroup(gameType) });
       const by = new Map(r.assignments.map((a) => [a.playerId, a.group]));
-      const next = draft.players.map((x: any) => ({ ...x, tee_group: by.get(x.id) ?? null }));
+      const built = draft.players.map((x: any) => ({ ...x, tee_group: by.get(x.id) ?? null }));
+      const rides = new Map(placeRiders(built as never).map((r) => [r.id, r.group]));   // 212.189
+      const next = built.map((x: any) => (rides.has(x.id) ? { ...x, tee_group: rides.get(x.id) } : x));
       setDraftLineup({ team: Object.fromEntries(next.map((x: any) => [x.id, x.team ?? null])), group: Object.fromEntries(next.map((x: any) => [x.id, x.tee_group ?? null])),
         foursomes: SO.balancedMatchupFoursomes(draft.game as never, next as never, playingHcp as never) });
     },
@@ -3488,8 +3496,11 @@ function GameRoom({
       assignments = result.assignments;
       overflowGuestIds = result.overflowGuestIds;
     }
+    // 212.189: riders (plays along) get the smallest group with room, or their own
+    const ridersHere = teamFormat ? placeRiders(players.map((p) => ({ ...p, tee_group: p.plays_along ? (p.tee_group ?? null) : (assignments.find((a) => a.playerId === p.id)?.group ?? null) })) as never) : [];
+    assignments = [...assignments, ...ridersHere.map((r) => ({ playerId: r.id, group: r.group }))];
     const byId = new Map(assignments.map((a) => [a.playerId, a.group]));
-    setPlayers((prev) => prev.map((p) => (p.no_show || (teamFormat && p.plays_along) ? p : ({ ...p, tee_group: overflowGuestIds.includes(p.id) ? null : (byId.get(p.id) ?? null) })))); // optimistic
+    setPlayers((prev) => prev.map((p) => (p.no_show || (teamFormat && p.plays_along && !byId.has(p.id)) ? p : ({ ...p, tee_group: overflowGuestIds.includes(p.id) ? null : (byId.get(p.id) ?? null) })))); // optimistic
     setGroupOverflow(overflowGuestIds);
     setRandomizing(true);
     try {
@@ -3543,14 +3554,16 @@ function GameRoom({
       [game.teams![0].key, game.teams![1].key],
       { oneShortGroup: allowsOneShortGroup(game.game_type) },   // 212.45: an odd field's one 2 v 1 group
     );
-    const byId = new Map(result.assignments.map((a) => [a.playerId, a.group]));
+    const ridersM = placeRiders(players.map((p) => ({ ...p, tee_group: p.plays_along ? (p.tee_group ?? null) : (result.assignments.find((a) => a.playerId === p.id)?.group ?? null) })) as never);   // 212.189
+    const allAssign = [...result.assignments, ...ridersM.map((r) => ({ playerId: r.id, group: r.group }))];
+    const byId = new Map(allAssign.map((a) => [a.playerId, a.group]));
     const overflow = result.unassignedIds;
-    setPlayers((prev) => prev.map((p) => (p.no_show || p.plays_along ? p : ({ ...p, tee_group: overflow.includes(p.id) ? null : (byId.get(p.id) ?? null) }))));
+    setPlayers((prev) => prev.map((p) => (p.no_show || (p.plays_along && !byId.has(p.id)) ? p : ({ ...p, tee_group: overflow.includes(p.id) ? null : (byId.get(p.id) ?? null) }))));
     setGroupOverflow(overflow);
     setRandomizing(true);
     try {
-      const payload = [...result.assignments.map((a) => ({ player: a.playerId, group: a.group })), ...overflow.map((id) => ({ player: id, group: null }))];
-      const nextPlayers = players.map((p) => p.no_show || p.plays_along ? p : ({ ...p, tee_group: overflow.includes(p.id) ? null : (byId.get(p.id) ?? null) }));
+      const payload = [...allAssign.map((a) => ({ player: a.playerId, group: a.group })), ...overflow.map((id) => ({ player: id, group: null }))];
+      const nextPlayers = players.map((p) => p.no_show || (p.plays_along && !byId.has(p.id)) ? p : ({ ...p, tee_group: overflow.includes(p.id) ? null : (byId.get(p.id) ?? null) }));
       // Trifecta: order each foursome's singles strong v strong — the shared rule (lib/structure-ops, 212.45)
       const next = SO.balancedMatchupFoursomes(game, nextPlayers, ph);
       // 206.1 (finding 4): groups and foursomes in ONE transaction (apply_game_structure, 0184).

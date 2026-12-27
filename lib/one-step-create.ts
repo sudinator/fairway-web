@@ -112,8 +112,11 @@ export function visibleGames<T extends { players_notified_at?: string | null; cr
 export function teamGroupLineupProblem(gameType: GameTypeOpt,
   allPlayers: { id: string; display_name: string; team: string | null; tee_group: number | null; plays_along?: boolean | null }[],
   foursomes: { id: string; name?: string; a?: string[] | null; b?: string[] | null; a_first?: string | null; b_first?: string | null }[]): string | null {
-  const players = allPlayers.filter((p) => !p.plays_along);   // 212.186: plays along = not in any unit; a group is optional for them
+  const players = allPlayers.filter((p) => !p.plays_along);   // 212.186: plays along = not in any unit
   if (!players.length) return "Add players first.";
+  // 212.189: once groups exist a rider needs one too — in this family the cards ARE the groups, so no group = no card
+  const rider = allPlayers.find((p) => p.plays_along && p.tee_group == null);
+  if (rider && players.some((p) => p.tee_group != null)) return `${rider.display_name} plays along but isn't in a group yet — pick the group they ride with (or one of their own).`;
   // the root cause first: no grouping can fix an odd alternate-shot field
   if (gameType === "alt_shot" && players.length % 2 === 1) return "Alternate shot needs an even number of players — each side shares one ball between two.";
   const noTeam = players.filter((p) => !p.team);
@@ -190,6 +193,8 @@ export function groupsProblem(ps: { tee_group?: number | null; plays_along?: boo
   if (!grouped.length) return null;   // 212.63: no groups at all is fine — everyone keeps their own card, as in v1.0
   const left = field.length - grouped.length;
   if (left) return `Put everyone in a group — ${left} ${left === 1 ? "player" : "players"} still without one.`;
+  const rider = ps.find((p) => p.plays_along && p.tee_group == null);   // 212.189: a rider rides with a group, or has one of their own
+  if (rider) return `A player playing along isn't in a group yet — pick the group they ride with (or one of their own).`;
   const sizes = new Map<number, number>(); grouped.forEach((p) => sizes.set(p.tee_group!, (sizes.get(p.tee_group!) ?? 0) + 1));
   const all = new Map<number, number>(); ps.filter((p) => p.tee_group != null).forEach((p) => all.set(p.tee_group!, (all.get(p.tee_group!) ?? 0) + 1));
   const big = [...all.entries()].find(([, n]) => n > 4); if (big) return `Group ${big[0]} has ${big[1]} players — groups are 2 to 4.`;
