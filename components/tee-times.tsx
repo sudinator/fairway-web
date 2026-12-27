@@ -8,6 +8,8 @@ import React, { useEffect, useState, useCallback } from "react";
 import { createClient } from "@/lib/supabase";
 import { C, courseHandicap, effectiveGroupId } from "@/lib/golf";
 import { DEFAULT_KINDS, defaultKind, kindOf as kindOfClub, kindsFor, type TeeKind } from "@/lib/tee-kinds";
+import type { GameSeed } from "@/lib/game-types";
+import { checkPlan, planToLineup, type PairingsPlan } from "@/lib/cup-pairings";
 import { Avatar, btn, inputStyle, Eyebrow, FieldLabel, BottomSheet } from "@/components/ui";
 import { loadFormDraft, saveFormDraft, clearFormDraft, draftAgeLabel } from "@/lib/form-draft";
 
@@ -22,8 +24,8 @@ type TeeTime = {
   invite_only?: boolean;            // 212.179: only the invited (tee_time_invites) see it
 };
 /** 212.177: the Cups a tee time can be for, and the sessions tee times feed */
-type CupLite = { id: string; name: string; status: string };
-type CupSessionLite = { id: string; competition_id: string; name: string; session_order: number; tee_time_id: string | null };
+type CupLite = { id: string; name: string; status: string; created_by?: string | null };
+type CupSessionLite = { id: string; competition_id: string; name: string; session_order: number; tee_time_id: string | null; game_id?: string | null };
 type Rsvp = { id: string; tee_time_id: string; user_id: string; choice: "in" | "out" | "maybe"; guest_names: string[]; signup_order: number | null };
 type Member = { id: string; display_name: string; avatar_url: string | null; handicap_index: number | null };
 
@@ -61,19 +63,22 @@ function DateBadge({ d }: { d: string }) {
   );
 }
 
-export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, initialTeeId, onConsumedDeepLink, onSpawnGame, onOpenGame }: {
+export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, initialTeeId, onConsumedDeepLink, onSpawnGame, onOpenGame, onOpenCup }: {
   user: { id: string };
   activeGroupId: string;
   activeGroupName: string;
   canManage: boolean;
   initialTeeId?: string | null;
   onConsumedDeepLink?: () => void;
-  onSpawnGame?: (seed: { teeTimeId: string; course: string | null; playDate: string; memberIds: string[]; guests: { name: string; sponsorUserId: string }[] }) => void;
+  onSpawnGame?: (seed: GameSeed) => void;
+  /** 212.180: a tee time that feeds a Cup session hands off to that Cup, where the pairings and the session's game live */
+  onOpenCup?: (competitionId: string) => void;
   onOpenGame?: (gameId: string) => void;
 }) {
   const [tees, setTees] = useState<TeeTime[]>([]);
   const [cupSessions, setCupSessions] = useState<CupSessionLite[]>([]);   // 212.177
   const [cupNames, setCupNames] = useState<Record<string, string>>({});
+  const [cupOwners, setCupOwners] = useState<Record<string, string | null>>({});   // 212.180: who may set up a Cup session's game
   const [cupRosters, setCupRosters] = useState<Record<string, Set<string>>>({});
   const [kinds, setKinds] = useState<TeeKind[]>(DEFAULT_KINDS);                         // 212.179: the club's tee time types
   const [invites, setInvites] = useState<Record<string, string[]>>({});                 // 212.179: invite-only tee times → invited user ids   // 212.178: who is on each Cup's roster — a trip tee time's field is the roster, not the club
@@ -144,8 +149,9 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
     } catch { clubKinds = DEFAULT_KINDS; setKinds(DEFAULT_KINDS); }
     try {
       // bounded: one club's Cups
-      const { data: cs } = await supabase.from("competitions").select("id, name, status").eq("group_id", activeGroupId);
+      const { data: cs } = await supabase.from("competitions").select("id, name, status, created_by").eq("group_id", activeGroupId);
       setCupNames(Object.fromEntries(((cs || []) as CupLite[]).map((c) => [c.id, c.name])));
+      setCupOwners(Object.fromEntries(((cs || []) as CupLite[]).map((c) => [c.id, c.created_by ?? null])));
       const ids = ((cs || []) as CupLite[]).map((c) => c.id);
       const { data: cp } = ids.length ? await supabase.from("competition_players").select("competition_id, user_id").in("competition_id", ids) : { data: [] as any[] };   // bounded: a club's Cup rosters
       const rs: Record<string, Set<string>> = {};
@@ -370,6 +376,53 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
     const frozen = isDone(sel) && !canOrganizeTee;
     const hasGameBtn = sel.status !== "cancelled" && (!!sel.game_id || (ins.length > 0 && (canOrganizeTee || isCaptain)));
     const fieldIns = ins.filter((r) => !waitSet.has(r.user_id));
+    // 212.180 (owner: "the tee time sets the players for the round, and a game created from that round carries the players
+    // and responses forward to build a game for the Ryder Cup session, with the teams recognized"): the sign-ups are the
+    // field, the Cup's roster gives the teams, the captains' pairings (if set) the groups, the session its format and name.
+    const spawnCupGame = async () => {
+      const session = cupSessions.find((x) => x.tee_time_id === sel.id);
+      if (!session) return;
+      setBusy(true); setActionErr(null);
+      try {
+        const [{ data: comp }, { data: full }, { data: rosterRows }, { data: planRow }] = await Promise.all([
+          supabase.from("competitions").select("id, name, team_a_name, team_b_name").eq("id", session.competition_id).maybeSingle(),
+          supabase.from("competition_sessions").select("*").eq("id", session.id).maybeSingle(),
+          supabase.from("competition_players").select("user_id, team_key, display_name").eq("competition_id", session.competition_id),   // bounded: one Cup's roster
+          supabase.from("competition_session_pairings").select("matches, play_along, a_confirmed_at, b_confirmed_at").eq("session_id", session.id).maybeSingle(),
+        ]);
+        if (!comp || !full) throw new Error("Couldn't load the Cup session.");
+        if (full.game_id) { onOpenGame?.(full.game_id); return; }   // already set up — open it
+        const rr = (rosterRows || []) as { user_id: string; team_key: "A" | "B"; display_name: string | null }[];
+        const teamOf: Record<string, "A" | "B"> = Object.fromEntries(rr.map((p) => [p.user_id, p.team_key]));
+        const nameOf: Record<string, string> = Object.fromEntries(rr.map((p) => [p.user_id, p.display_name || memberOf(p.user_id)?.display_name || "a player"]));
+        const inIds = fieldIns.map((r) => r.user_id).filter((id) => teamOf[id]);
+        const inA = inIds.filter((id) => teamOf[id] === "A"), inB = inIds.filter((id) => teamOf[id] === "B");
+        const plan: PairingsPlan | null = planRow ? { matches: Array.isArray(planRow.matches) ? planRow.matches : [], play_along: Array.isArray(planRow.play_along) ? planRow.play_along : [], a_confirmed_at: planRow.a_confirmed_at ?? null, b_confirmed_at: planRow.b_confirmed_at ?? null } : null;
+        const lineup = plan && plan.matches.some((m) => m.a.length && m.b.length) ? planToLineup(plan, full.format, inA, inB) : null;
+        const members = inIds.filter((id) => !lineup || !lineup.exclude.includes(id));
+        if (lineup && plan) {
+          // same gate as the Cup's own button: an unfinished plan would leave players out — say who, and ask
+          const check = checkPlan(plan, full.format, inA, inB, nameOf, full.scramble_team_size);
+          const left = lineup.exclude.filter((id) => !plan.play_along.includes(id));
+          if (!check.ok || left.length) {
+            const msg = [!check.ok ? `The pairings aren't finished: ${check.problems.join(" ")}` : "", left.length ? `Left out of the game: ${left.map((id) => nameOf[id]).join(", ")}.` : "", "Set up the game with the pairings as they are?"].filter(Boolean).join("\n\n");
+            setBusy(false);
+            if (!(await askConfirm(msg))) return;
+            setBusy(true);
+          }
+        }
+        const participantTeams: Record<string, "A" | "B"> = { ...teamOf };   // every roster member has a team, so anyone added later scores on the right side
+        onSpawnGame?.({
+          teeTimeId: sel.id, lineup: lineup ?? undefined,
+          playDate: full.play_date || sel.play_date, course: sel.course, memberIds: members, rosterIds: rr.map((p) => p.user_id), guests: [],
+          name: `${comp.name} · ${full.name}`, gameType: full.format,
+          teamNames: { A: comp.team_a_name, B: comp.team_b_name }, participantTeams,
+          competitionSession: { sessionId: full.id, competitionId: comp.id, name: full.name, sessionOrder: full.session_order, format: full.format,
+            scrambleTeamSize: full.format === "scramble" || full.format === "lowdown" ? (full.scramble_team_size ?? 2) : undefined, lowdownCount: full.format === "lowdown" ? (full.lowdown_count ?? 1) : undefined,
+            playDate: full.play_date, pointsPerMatch: Number(full.points_per_match), plannedMatchCount: Number(full.planned_match_count || 0) },
+        });
+      } catch (e) { setActionErr(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
+    };
     const spawnGame = () => onSpawnGame?.({ teeTimeId: sel.id, course: sel.course, playDate: sel.play_date, memberIds: fieldIns.map((r) => r.user_id), guests: fieldIns.flatMap((r) => (r.guest_names || []).map((name) => ({ name, sponsorUserId: r.user_id }))) });
 
     const memberRow = (r: Rsvp, showOrg: boolean, wait?: boolean) => {
@@ -467,6 +520,18 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
           {sel.status !== "cancelled" && !isDone(sel) && (
             sel.game_id ? (
               (canOrganizeTee || isCaptain) ? <button onClick={() => onOpenGame?.(sel.game_id!)} style={{ ...btn(true), width: "100%", marginTop: 10, fontSize: 13 }}>Open linked game ›</button> : null
+            ) : cupSessions.some((x) => x.tee_time_id === sel.id) ? (
+              // 212.180 (owner: "it doesn't honor the team selection … then asks me to pick teams"): a Cup round's game is
+              // made in the Cup — teams from the roster, the captains' pairings, the session's format — never here.
+              <div data-tee-cup-handoff style={{ background: C.green, borderRadius: 12, padding: "12px 14px", marginTop: 10 }}>
+                <div style={{ fontSize: 13, fontWeight: 700, color: C.cream }}>This round is a Ryder Cup session</div>
+                <div style={{ fontSize: 12, color: C.sage, marginTop: 3, lineHeight: 1.45 }}>The sign-ups here are the field ({ins.length} in). Teams come from the Cup's roster, the captains' matchups (set in the Cup) become the groups, and the game scores as the session's format.</div>
+                {(() => { const cs = cupSessions.find((x) => x.tee_time_id === sel.id); const mayLink = canManage || (!!sel.competition_id && cupOwners[sel.competition_id] === user.id);   // the session link needs the Cup's organizer or a club admin (0142)
+                  return cs?.game_id ? <button onClick={() => onOpenGame?.(cs.game_id!)} style={{ ...btn(true), width: "100%", marginTop: 10, fontSize: 13 }}>Open the session's game ›</button>
+                    : mayLink && ins.length >= 2 ? <button data-create-cup-game onClick={() => void spawnCupGame()} disabled={busy} style={{ ...btn(true), width: "100%", marginTop: 10, fontSize: 13 }}>Create the Cup session's game from this tee time</button>
+                    : !mayLink ? <div style={{ fontSize: 11, color: C.sage, marginTop: 6 }}>The Cup's organizer or a club admin sets up the session's game.</div> : null; })()}
+                {sel.competition_id && <button onClick={() => onOpenCup?.(sel.competition_id!)} style={{ ...btn(false), width: "100%", marginTop: 8, fontSize: 13 }}>Open the Cup · {cupTag(sel)} › (pairings)</button>}
+              </div>
             ) : ins.length === 0 ? (
               (canOrganizeTee || isCaptain) ? <div style={{ background: "#14352b", borderRadius: 12, padding: "11px 14px", marginTop: 10, fontSize: 12.5, color: C.sage, lineHeight: 1.45 }}>Once players sign up, the captain can create the game from here.</div> : null
             ) : !sel.captain_user_id ? (

@@ -287,6 +287,7 @@ function CompetitionDetail({ competitionId, user, canManage, isSystemAdmin, onBa
   const [teeTimes, setTeeTimes] = useState<TeeTimeLite[]>([]);
   const [fields, setFields] = useState<Record<string, SessionField>>({});   // by session id
   const [plans, setPlans] = useState<Record<string, PairingsPlan>>({});     // 212.178: the captains' pairings, by session id
+  const [captainBusy, setCaptainBusy] = useState(false);                     // 212.180: one captain change at a time
   const [pointsPerMatch, setPointsPerMatch] = useState("1");
   const [scheduleBusy, setScheduleBusy] = useState(false);
   const [lifecycleBusy, setLifecycleBusy] = useState(false);
@@ -397,7 +398,9 @@ function CompetitionDetail({ competitionId, user, canManage, isSystemAdmin, onBa
 
   // 212.177 (0258): one captain per team — clearing the current one first, since the index allows only one
   const setCaptain = async (p: CompetitionPlayer) => {
-    setErr(null);
+    if (captainBusy) return;
+    setCaptainBusy(true); setErr(null);
+    try {
     // clear the team's captain, then set — the second write is retried on the first's failure so a team is never left captain-less by mistake
     const r1 = await supabase.from("competition_players").update({ is_captain: false }).eq("competition_id", competition.id).eq("team_key", p.team_key);
     if (r1.error) { setErr(r1.error.message); return; }
@@ -406,6 +409,7 @@ function CompetitionDetail({ competitionId, user, canManage, isSystemAdmin, onBa
       if (error) { setErr(`${error.message} — ${p.team_key === "A" ? competition.team_a_name : competition.team_b_name} has no captain now; tap again.`); await load(); return; }
     }
     await load();
+    } finally { setCaptainBusy(false); }
   };
 
   // 212.178: the captains' pairings — RPCs do the checking (own side, roster, field, frozen once the game exists)
@@ -436,7 +440,7 @@ function CompetitionDetail({ competitionId, user, canManage, isSystemAdmin, onBa
     function go() { onCreateGame({
       teeTimeId: session.tee_time_id || undefined,
       lineup: lineup ?? undefined,
-      playDate: session.play_date, course: tt?.course ?? null, memberIds: members, guests: [],
+      playDate: session.play_date, course: tt?.course ?? null, memberIds: members, rosterIds: roster.map((p) => p.user_id), guests: [],
       name: `${comp.name} · ${session.name}`,
       gameType: session.format,
       teamNames: { A: comp.team_a_name, B: comp.team_b_name },
@@ -580,11 +584,37 @@ function CompetitionDetail({ competitionId, user, canManage, isSystemAdmin, onBa
       </div>
 
       <Eyebrow>TEAMS</Eyebrow>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-        {(["A", "B"] as const).map((key, idx) => <div key={key} style={{ background: C.greenLight, borderRadius: 12, padding: 12 }}>
-          <div style={{ color: idx === 0 ? aColor : bColor, fontSize: 13, fontWeight: 800 }}>{key === "A" ? competition.team_a_name : competition.team_b_name}</div>
-          <div style={{ marginTop: 8, display: "grid", gap: 6 }}>{roster.filter((p) => p.team_key === key).map((p) => <div key={p.user_id} style={{ display: "flex", alignItems: "center", gap: 7, color: C.cream, fontSize: 12 }}><Avatar src={p.avatar_url} name={p.display_name} size={22} /><span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.display_name}</span>{p.is_captain ? <span data-captain={p.user_id} title="Captain" aria-label="Captain" style={{ color: C.gold, fontSize: 12, fontWeight: 800 }}>C</span> : null}{manage ? <button type="button" data-set-captain={p.user_id} aria-label={p.is_captain ? `${p.display_name} is captain — clear` : `Make ${p.display_name} captain`} onClick={() => void setCaptain(p)} style={{ marginLeft: "auto", background: "none", border: `1px solid ${p.is_captain ? C.gold : C.borderGreen}`, borderRadius: 999, color: p.is_captain ? C.gold : C.sage, fontSize: 11, fontWeight: 800, minHeight: 44, minWidth: 44, padding: "6px 12px", cursor: "pointer" }}>{p.is_captain ? "Captain" : "Set captain"}</button> : null}</div>)}</div>
-        </div>)}
+      {/* 212.180 (owner): the two teams stack on a phone (side by side only when there is room), names never clip, and
+          the captain is one select per team instead of a pill against every name */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10 }}>
+        {(["A", "B"] as const).map((key, idx) => {
+          const team = roster.filter((p) => p.team_key === key);
+          const captain = team.find((p) => p.is_captain) || null;
+          return (
+            <div key={key} data-team-card={key} style={{ background: C.greenLight, borderRadius: 12, padding: 12, minWidth: 0 }}>
+              <div style={{ color: idx === 0 ? aColor : bColor, fontSize: 13, fontWeight: 800, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{key === "A" ? competition.team_a_name : competition.team_b_name} · {team.length}</div>
+              <div style={{ marginTop: 8, display: "grid", gap: 6 }}>
+                {team.map((p) => (
+                  <div key={p.user_id} style={{ display: "flex", alignItems: "center", gap: 7, color: C.cream, fontSize: 13, minWidth: 0 }}>
+                    <Avatar src={p.avatar_url} name={p.display_name} size={22} />
+                    <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.display_name}</span>
+                    {p.is_captain ? <span data-captain={p.user_id} title="Captain" aria-label="Captain" style={{ color: C.gold, fontSize: 11, fontWeight: 800, flex: "none" }}>CAPTAIN</span> : null}
+                  </div>
+                ))}
+                {team.length === 0 && <div style={{ color: C.sage, fontSize: 12 }}>Nobody yet.</div>}
+              </div>
+              {manage && team.length > 0 && (
+                <label style={{ display: "block", marginTop: 10, color: C.sage, fontSize: 11, fontWeight: 800, letterSpacing: 1 }}>CAPTAIN
+                  <select data-set-captain={key} disabled={captainBusy} aria-label={`${key === "A" ? competition.team_a_name : competition.team_b_name} captain`} value={captain?.user_id || ""} onChange={(e) => { const p = team.find((x) => x.user_id === e.target.value); if (p) void setCaptain(p); else if (captain) void setCaptain(captain); }}
+                    style={{ ...inputStyle, width: "100%", marginTop: 4, fontSize: 13, minHeight: 44 }}>
+                    <option value="">— none yet —</option>
+                    {[...team].sort((a, b) => a.display_name.localeCompare(b.display_name, undefined, { sensitivity: "base" })).map((p) => <option key={p.user_id} value={p.user_id}>{p.display_name}</option>)}
+                  </select>
+                </label>
+              )}
+            </div>
+          );
+        })}
       </div>
 
 

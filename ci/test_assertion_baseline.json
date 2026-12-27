@@ -1,5 +1,5 @@
 {
-  "total": 448189,
+  "total": 448213,
   "suites": {
     "(unnamed suites)": 522,
     "add player blocked": 4,
@@ -107,6 +107,7 @@
     "save trace toggle": 3,
     "saved score verification": 36,
     "score correction links": 24,
+    "scorecard scan": 24,
     "scoring matrix": 3698,
     "scramble groups": 30,
     "scramble no-shows": 16,

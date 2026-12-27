@@ -9,7 +9,7 @@ TAGLINE: Live scoring, real handicaps, and every game your group loves — in on
 - Handicaps that keep themselves: Track a WHS-style index, with automatic course handicaps and net scoring. Or enter your own handicap index.
 - Know your game: A personal dashboard: index and scoring trends, par-3/4/5 averages, fairways, greens, putts, scrambling and sand saves.
 - Round recaps to share: Review the leaderboard, standout holes and recorded stats. Share a recap image with your group.
-- Every course, one library: Save courses and tees in your club library. Corrections apply to your club first, with admin review before other clubs see them.
+- Every course, one library: Save courses and tees in your club library, or scan a scorecard to add a course the directory doesn't have. Corrections apply to your club first, with admin review before other clubs see them.
 - Split costs, settle up: Track who paid and who owes, split evenly or custom, see every balance at a glance, and send a friendly nudge — no math at the bar.
 - Your club, organised: Invite members, manage players and handicaps, and use club-admin tools to organise your group.
 - Built for the course: Save scores on your phone when the signal drops, then sync when connected. Phone alerts keep your group in the loop.
@@ -22,7 +22,7 @@ TAGLINE: Live scoring, real handicaps, and every game your group loves — in on
 - Handicaps that keep themselves: Track a WHS-style index, with automatic course handicaps and net scoring. Or enter your own handicap index.
 - Know your game: A personal dashboard: index and scoring trends, par-3/4/5 averages, fairways, greens, putts, scrambling and sand saves.
 - Round recaps to share: Review the leaderboard, standout holes and recorded stats. Share a recap image with your group.
-- Every course, one library: Save courses and tees in your club library. Corrections apply to your club first, with admin review before other clubs see them.
+- Every course, one library: Save courses and tees in your club library, or scan a scorecard to add a course the directory doesn't have. Corrections apply to your club first, with admin review before other clubs see them.
 - Settle up, automatically: The Stableford money game, the sixes and side-bets settle themselves and post straight to the Money tab — the bar tab sorts itself out.
 - Your club, organised: Invite members, manage players and handicaps, and use club-admin tools to organise your group.
 - Built for the course: Save scores on your phone when the signal drops, then sync when connected. Phone alerts keep your group in the loop.

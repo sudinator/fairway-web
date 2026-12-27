@@ -167,6 +167,7 @@ export default function Tournaments({
   isGroupAdmin,
   seed,
   openGameId,
+  openCupId,
   onExitOpenGame,
 }: {
   session: any;
@@ -175,20 +176,23 @@ export default function Tournaments({
   isGroupAdmin?: boolean;
   seed?: GameSeed | null;
   openGameId?: string | null;
+  /** 212.180: a tee time that feeds a Cup session hands off to the Cup (its pairings and "Set up this session's game") */
+  openCupId?: string | null;
   onExitOpenGame?: () => void;
 }) {
   const [view, setView] = useState<"list" | "create" | { gameId: string; tab?: "play" | "setup"; setupTab?: SetupTab }>(
     seed ? "create" : openGameId ? { gameId: openGameId } : "list",
   );
-  const [listMode, setListMode] = useState<"games" | "cups">("games");
-  const [competitionId, setCompetitionId] = useState<string | null>(null);
+  const [listMode, setListMode] = useState<"games" | "cups">(openCupId ? "cups" : "games");
+  const [competitionId, setCompetitionId] = useState<string | null>(openCupId ?? null);
+  useEffect(() => { if (openCupId) { setListMode("cups"); setCompetitionId(openCupId); setView("list"); } }, [openCupId]);
   const [competitionSeed, setCompetitionSeed] = useState<GameSeed | null>(null);
   const effectiveSeed = competitionSeed ?? seed ?? null;
   // Resume the game room the user was in (survives lock/refresh) — but ONLY if it
   // belongs to the active group, so switching groups never drops you into (or
   // shows players from) a game in a different group.
   useEffect(() => {
-    if (seed || openGameId) return; // a tee-time handoff wins over resume
+    if (seed || openGameId || openCupId) return; // a tee-time handoff wins over resume
     const g = loadActiveGame();
     if (!g) return;
     let cancelled = false;
@@ -1080,7 +1084,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
     }
     if (seed?.competitionSession) {
       if (guestPlayers.length) { setErr("Ryder Cup sessions currently use the registered Ryder Cup roster only. Remove guests before creating this session."); return; }
-      const cupRoster = new Set(seed.memberIds);
+      const cupRoster = new Set(seed.rosterIds ?? seed.memberIds);
       const outside = groupRoster.filter((p) => selectedPlayers[p.id] && !cupRoster.has(p.id));
       if (outside.length) { setErr(`Ryder Cup sessions can only use the Ryder Cup roster. Remove: ${outside.map((p) => p.display_name).join(", ")}.`); return; }
     }
@@ -1332,7 +1336,8 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
               No active group members found yet.
             </div>
           )}
-          {groupRoster.map((p) => {
+          {/* 212.181: a Cup session lists the Cup's roster only (owner: players who didn't RSVP can still be added — from the roster, never the whole club) */}
+          {groupRoster.filter((p) => !seed?.competitionSession || (seed.rosterIds ?? seed.memberIds).includes(p.id) || p.id === user.id).map((p) => {
             const isMe = p.id === user.id;
             const checked = !!selectedPlayers[p.id] || isMe;
             const playerIndex = isMe ? idxVal : (hcpOverrides[p.id] ?? p.handicap_index);
