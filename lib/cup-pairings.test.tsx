@@ -44,7 +44,8 @@ ok(matchesFor("fourball", 4, 3) === 2 && matchesFor("fourball", 3, 2) === 1 && m
 }
 { // singles, 3 v 2: the odd player sits out
   const c = checkPlan(plan([{ n: 1, a: ["a1"], b: ["b1"] }, { n: 2, a: ["a2"], b: ["b2"] }]), "match", ["a1", "a2", "a3"], ["b1", "b2"], names);
-  ok(!c.ok && c.problems[0].startsWith("Sitting out: Vik"), "singles: the unplaced odd player is named as sitting out");
+  ok(!c.ok && c.problems[0].startsWith("Not placed: Vik") && c.problems[0].includes("playing along"), "singles: the unplaced odd player must be paired or marked as playing along (212.187: every format)");
+  ok(checkPlan(plan([{ n: 1, a: ["a1"], b: ["b1"] }, { n: 2, a: ["a2"], b: ["b2"] }], { play_along: ["a3"] }), "match", ["a1", "a2", "a3"], ["b1", "b2"], names).ok, "singles: marked plays-along, the plan is complete");
   const l = planToLineup(plan([{ n: 1, a: ["a1"], b: ["b1"] }, { n: 2, a: ["a2"], b: ["b2"] }]), "match", ["a1", "a2", "a3"], ["b1", "b2"]);
   ok(l.pairs.length === 2 && l.pairs[0].a === "a1" && l.pairs[0].b === "b1" && l.exclude.join() === "a3", "singles plan seeds pairings by user id and leaves the odd player out");
   const two = checkPlan(plan([{ n: 1, a: ["a1", "a2"], b: ["b1"] }]), "match", ["a1", "a2"], ["b1"], names);
@@ -66,5 +67,13 @@ ok(planStatus(null, "Red", "Blue") === "Pairings not started" && planStatus(plan
   ok(html.includes("data-plan-ok"), "a complete plan says so");
   const col = renderToStaticMarkup(<PairingsPanel session={{ ...session, format: "colosseum" } as CompetitionSession} teamA="Red" teamB="Blue" aColor="#c33" bColor="#36c" roster={roster} inA={["a1"]} inB={["b1"]} plan={null} canEditA canEditB canPlayAlong onSetSide={noop} onConfirm={noop} onPlayAlong={noop} />);
   ok(col.includes("nothing to pair"), "Colosseum: no pairings to plan");
+  // 212.187: plays along in every format; a session with no tee time asks who is in this round
+  const fb = renderToStaticMarkup(<PairingsPanel session={session} teamA="Red" teamB="Blue" aColor="#c33" bColor="#36c" roster={roster} inA={["a1", "a2"]} inB={["b1", "b2"]}
+    plan={plan([], { absent: ["b2"] })} canEditA canEditB canPlayAlong onSetSide={noop} onConfirm={noop} onPlayAlong={noop} onSetAbsent={noop} />);
+  ok(fb.includes("PLAYS ALONG") && (fb.match(/data-play-along=/g) || []).length === 4, "four-ball: the plays-along buttons are there for every player in the field");
+  ok(fb.includes("data-in-this-round") && fb.includes("IN THIS ROUND") && (fb.match(/data-in-round=/g) || []).length === 4 && fb.includes("data-in-round=\"b2\" aria-pressed=\"false\""), "no tee time: who is in this round, the absent player unticked");
+  const withTt = renderToStaticMarkup(<PairingsPanel session={{ ...session, tee_time_id: "tt1" } as CompetitionSession} teamA="Red" teamB="Blue" aColor="#c33" bColor="#36c" roster={roster} inA={["a1", "a2"]} inB={["b1", "b2"]}
+    plan={null} canEditA canEditB canPlayAlong onSetSide={noop} onConfirm={noop} onPlayAlong={noop} onSetAbsent={noop} />);
+  ok(!withTt.includes("data-in-this-round"), "with a tee time the sign-ups are the field — no tick list");
 }
 report("cup pairings");

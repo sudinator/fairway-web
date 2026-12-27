@@ -22,9 +22,11 @@ export type PairingsPanelProps = {
   onSetSide: (side: "A" | "B", slots: { n: number; ids: string[] }[]) => Promise<void>;
   onConfirm: (side: "A" | "B", confirmed: boolean) => Promise<void>;
   onPlayAlong: (ids: string[]) => Promise<void>;
+  /** 212.187: a session with NO tee time — who is in this round is ticked here (absent = unticked) */
+  onSetAbsent?: (ids: string[]) => Promise<void>;
 };
 
-export function PairingsPanel({ session, teamA, teamB, aColor, bColor, roster, inA, inB, plan: planIn, canEditA, canEditB, canPlayAlong, onSetSide, onConfirm, onPlayAlong }: PairingsPanelProps) {
+export function PairingsPanel({ session, teamA, teamB, aColor, bColor, roster, inA, inB, plan: planIn, canEditA, canEditB, canPlayAlong, onSetSide, onConfirm, onPlayAlong, onSetAbsent }: PairingsPanelProps) {
   const plan = planIn ?? emptyPlan();
   const names = useMemo(() => rosterNames(roster), [roster]);
   const size = sideSize(session.format, session.scramble_team_size);
@@ -87,8 +89,21 @@ export function PairingsPanel({ session, teamA, teamB, aColor, bColor, roster, i
     <div data-cup-pairings style={{ marginTop: 10, background: C.greenLight, border: `1px solid ${C.gold}`, borderRadius: 12, padding: 12 }}>
       <div style={{ color: C.gold, fontSize: 11, letterSpacing: 1.2, fontWeight: 800 }}>PAIRINGS · {planStatus(planIn, teamA, teamB).toUpperCase()}</div>
       <div style={{ color: C.sage, fontSize: 12, marginTop: 4 }}>
-        {inA.length} v {inB.length} in · {size} a side{rule === "one_v_two" ? " · an odd player takes on two (1 v 2)" : rule === "play_along" ? " · an odd player plays along, not scored" : rule === "sit_out" ? " · an odd player sits out" : ""}
+        {inA.length} v {inB.length} in · {size} a side{rule === "one_v_two" ? " · an odd player takes on two (1 v 2), or plays along" : " · an odd player plays along, not scored"}
       </div>
+      {/* 212.187: no tee time → the captains say who is playing; unticked = not in this round (the roster is 12, the field may be 9) */}
+      {!session.tee_time_id && (onSetAbsent || (plan.absent ?? []).length) ? (() => {
+        const absent = new Set(plan.absent ?? []);
+        const row = (p: CompetitionPlayer) => <button key={p.user_id} type="button" data-in-round={p.user_id} aria-pressed={!absent.has(p.user_id)} disabled={!onSetAbsent || !!busy || used("A").has(p.user_id) || used("B").has(p.user_id)}
+          title={used("A").has(p.user_id) || used("B").has(p.user_id) ? "In a match" : undefined}
+          onClick={() => void run(`ab${p.user_id}`, () => onSetAbsent!(absent.has(p.user_id) ? [...absent].filter((x) => x !== p.user_id) : [...absent, p.user_id]))}
+          style={{ ...btn(!absent.has(p.user_id)), fontSize: 12, minHeight: 44, padding: "6px 12px" }}>{names[p.user_id] || p.user_id}{absent.has(p.user_id) ? "" : " ✓"}</button>;
+        return <div data-in-this-round style={{ marginTop: 10 }}>
+          <div style={{ color: C.sage, fontSize: 11, fontWeight: 800 }}>IN THIS ROUND — NO TEE TIME, SO TICK WHO IS PLAYING</div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 4 }}>{roster.filter((p) => p.team_key === "A").map(row)}</div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>{roster.filter((p) => p.team_key === "B").map(row)}</div>
+        </div>;
+      })() : null}
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)", gap: 8, marginTop: 8 }}>
         <div style={{ color: aColor, fontSize: 11, letterSpacing: 1.2, fontWeight: 800 }}>{teamA.toUpperCase()}</div>
         <div style={{ color: bColor, fontSize: 11, letterSpacing: 1.2, fontWeight: 800 }}>{teamB.toUpperCase()}</div>
@@ -99,9 +114,9 @@ export function PairingsPanel({ session, teamA, teamB, aColor, bColor, roster, i
           <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)", gap: 8, marginTop: 4 }}>{sideBox("A", m)}{sideBox("B", m)}</div>
         </div>); })}
       {(canEditA || canEditB) && <button type="button" data-add-match disabled={!!busy} onClick={() => void run("add", () => onSetSide(canEditA ? "A" : "B", [...Array.from({ length: shown }, (_, i) => { const m = matchAt(i + 1); return { n: i + 1, ids: canEditA ? m.a : m.b }; }), { n: shown + 1, ids: [] }]))} style={{ ...btn(false), width: "100%", marginTop: 8, fontSize: 12, minHeight: 44 }}>＋ Add a match</button>}
-      {rule === "play_along" && canPlayAlong && (
+      {canPlayAlong && (   /* 212.187: every format — on the course on their own card, in no match */
         <div style={{ marginTop: 10 }}>
-          <div style={{ color: C.sage, fontSize: 11, fontWeight: 800 }}>PLAYS ALONG, NOT SCORED</div>
+          <div style={{ color: C.sage, fontSize: 11, fontWeight: 800 }}>PLAYS ALONG — OWN CARD, IN NO MATCH</div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 4 }}>
             {[...inA, ...inB].map((id) => <button key={id} type="button" data-play-along={id} disabled={!!busy || used("A").has(id) || used("B").has(id)} title={used("A").has(id) || used("B").has(id) ? "In a match" : undefined} onClick={() => void run(`pa${id}`, () => onPlayAlong(along.has(id) ? plan.play_along.filter((x) => x !== id) : [...plan.play_along, id]))}
               style={{ ...btn(along.has(id)), fontSize: 12, minHeight: 44, padding: "6px 12px" }}>{names[id] || id}{along.has(id) ? " ✓" : ""}</button>)}

@@ -1,3 +1,33 @@
+## 212.187.261227 — Feedback from the end-to-end test: closed tee time, final session, who is in a round
+
+Stacks on 212.186. **Migration 0262** (staging, then production, before the code). Three of the owner's five Dec 27 items;
+the Lowdown groups step and the Lowdown match ledger (items 3, 4) wait for the next release — scoped and mocked up
+("BNN — 212.187 feedback: root causes and fixes").
+
+- **A tee time whose game is complete is closed** (owner: "now that the game is marked complete, the tee time should mark
+  this game as such and not allow responses to be editable"). Cause: the freeze was "done AND not an organizer", and the
+  server had no end check. Now: GAME COMPLETE banner with the game's name and "Open the game"; responses, guests and the
+  waitlist read-only for everyone, organizer included; upsert_tee_time_rsvp refuses; the reminders skip it.
+- **A Cup session is final once its game is complete** (owner: "each session should lock once the underlying game has
+  been played and marked complete"). Cause: the only lock was the manual schedule-wide one. Now a trigger freezes the
+  session row (format, name, order, date, points, planned matches, tee time, game link, team sizes) and refuses its
+  deletion while the linked game's status is 'ended'; set_session_actual_matches refuses too. The lock follows the game:
+  reopening the game unfreezes the session. The Cup page shows FINAL on the session and drops Edit schedule. The
+  schedule-wide Review & lock / Reopen are unchanged.
+- **Captains' pairings panel, uneven sessions** (owner: a 5 v 4 trifecta — "I cannot choose playing along in the Ryder
+  Cup set up screen; it expects all 12 players instead of just 9"). (a) Plays along for every format — the panel's
+  PLAYS ALONG buttons were alternate-shot-only (the server never limited it); checkPlan now treats an unplaced player
+  the same way in every format: pair them or mark them as playing along. (b) A session with no tee time has an
+  IN THIS ROUND list (captains or the organizer tick who is playing; competition_session_pairings.absent, set_session_absent —
+  refused when the session has a tee time, or for a player placed in a match; marking someone out also takes them off
+  plays-along). The field everywhere (panel, Create Game, live page) is the roster minus the absent.
+- Cold review (independent agent, no P1): the organizer's Mark in/out, In/Out and Move up stayed live on a closed tee
+  time → gated, and the server's own message shows; direct table writes on a closed tee time → a trigger on
+  tee_time_rsvps refuses them; set_session_pairings / set_session_play_along → refuse a player ticked out of the round;
+  the live Cup page shows "not playing" only for sessions without a tee time; "Setup needs attention" no longer nags a
+  final session; the SQL test's last assertion proved the wrong thing → fixed, plus the cascade-delete case pinned.
+- Tests: ci/assert-session-final.sql (fresh-db chain); lib/cup-pairings.test.tsx (+4). Security contract: one new RPC.
+
 ## 212.186.261227 — Plays along: a side one short, before or after the game exists
 
 Stacks on 212.185. **Migration 0261** (staging, then production, before the code).

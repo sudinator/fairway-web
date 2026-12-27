@@ -110,6 +110,7 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
   const [signupCopied, setSignupCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [endedGameIds, setEndedGameIds] = useState<Set<string>>(new Set());
+  const [endedGames, setEndedGames] = useState<Record<string, { name: string; game_type: string }>>({});   // 212.187: the complete game's name, for the banner
   const [dlDone, setDlDone] = useState(false);
   const [actionErr, setActionErr] = useState<string | null>(null);
 
@@ -126,7 +127,8 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
       let gs: any[] = [];
       try { gs = (await fetchAllIn<any>(supabase, "games", "id", gameIds)).filter((g: any) => g.status === "ended"); } catch { gs = []; }
       setEndedGameIds(new Set(gs.map((g) => g.id)));
-    } else setEndedGameIds(new Set());
+      setEndedGames(Object.fromEntries(gs.map((g) => [g.id, { name: String(g.name || ""), game_type: String(g.game_type || "") }])));
+    } else { setEndedGameIds(new Set()); setEndedGames({}); }
     const ids = list.map((t) => t.id);
     if (ids.length) {
       let rs: any[] = [];
@@ -263,7 +265,7 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
     const { error } = await supabase.rpc("upsert_tee_time_rsvp", {
       p_tee_time: tt.id, p_user: memberId, p_choice: choice, p_guest_names: choice === "in" ? (existing?.guest_names || []) : [],
     });
-    if (error) { setBusy(false); setActionErr("Couldn't update that RSVP — please try again."); return; }
+    if (error) { setBusy(false); setActionErr((error as { code?: string }).code === "55000" ? error.message : "Couldn't update that RSVP — please try again."); return; }
     await logTee("tt_rsvp_org", `marked ${shortName(memberOf(memberId)?.display_name || "a member")} ${CHOICE[choice].label} for tee time #${tt.seq ?? "?"}`, { tee_time_id: tt.id, seq: tt.seq, choice, target_user_id: memberId });
     setBusy(false); await load();
   }
@@ -373,7 +375,9 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
     if (sel.max_spots != null) ins.forEach((r) => { cum += 1 + (r.guest_names?.length || 0); if (cum > sel.max_spots!) { wc++; waitSet.add(r.user_id); waitPos.set(r.user_id, wc); } });
     const canOrganizeTee = canManage || sel.created_by === user.id; // admin OR the tee-time creator
     const isCaptain = sel.captain_user_id === user.id;
-    const frozen = isDone(sel) && !canOrganizeTee;
+    // 212.187 (owner, Dec 27: "now that the game is marked complete, the tee time should mark this game as such and not allow
+    // responses to be editable"): a complete game closes the sign-ups for EVERYONE, organizer included (the server refuses too)
+    const frozen = gameEnded(sel) || (isDone(sel) && !canOrganizeTee);
     const hasGameBtn = sel.status !== "cancelled" && (!!sel.game_id || (ins.length > 0 && (canOrganizeTee || isCaptain)));
     const fieldIns = ins.filter((r) => !waitSet.has(r.user_id));
     // 212.180 (owner: "the tee time sets the players for the round, and a game created from that round carries the players
@@ -444,15 +448,15 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
                 {r.guest_names.map((gn, gi) => (
                   <span key={gi} style={{ display: "inline-flex", alignItems: "center", gap: 5, background: C.greenLight, border: `1px solid ${C.borderCard}`, borderRadius: 999, padding: "2px 6px 2px 9px", fontSize: 11, color: C.cream }}>
                     {gn || "Guest"}
-                    <button onClick={() => dropGuest(sel, r.user_id, gi)} disabled={busy} aria-label={`Remove guest ${gn || ""}`} title="Remove guest (frees a spot)" style={{ minHeight: 24, background: "none", border: "none", color: C.overRedDark, cursor: "pointer", fontSize: 12, padding: 0, lineHeight: 1 }}>✕</button>
+                    <button onClick={() => dropGuest(sel, r.user_id, gi)} disabled={busy || frozen} aria-label={`Remove guest ${gn || ""}`} title="Remove guest (frees a spot)" style={{ minHeight: 24, background: "none", border: "none", color: C.overRedDark, cursor: "pointer", fontSize: 12, padding: 0, lineHeight: 1 }}>✕</button>
                   </span>
                 ))}
               </div>
             ) : null}
           </div>
           {wait ? <span style={{ fontSize: 11, fontWeight: 800, background: C.greenLight, color: C.gold, borderRadius: 14, padding: "9px 9px" }}>Waitlist{waitPos.get(r.user_id) ? ` #${waitPos.get(r.user_id)}` : ""}</span> : null}
-          {wait && canOrganizeTee ? <button onClick={() => promote(sel, r.user_id)} disabled={busy} style={{ ...btn(false), fontSize: 11, padding: "5px 9px" }}>Move up</button> : null}
-          {showOrg && canOrganizeTee ? (
+          {wait && canOrganizeTee && !frozen ? <button onClick={() => promote(sel, r.user_id)} disabled={busy} style={{ ...btn(false), fontSize: 11, padding: "5px 9px" }}>Move up</button> : null}
+          {showOrg && canOrganizeTee && !frozen ? (
             <button onClick={() => orgSetRsvp(sel, r.user_id, r.choice === "in" ? "out" : "in")} disabled={busy}
               style={{ ...btn(false), fontSize: 11, padding: "5px 9px" }}>{r.choice === "in" ? "Mark out" : "Mark in"}</button>
           ) : null}
@@ -486,7 +490,7 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
         {sel.status !== "cancelled" && (
           <div style={{ background: C.sage, borderRadius: 12, margin: "10px 0", padding: "11px 14px", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
             <div style={{ fontSize: 13, color: C.ink }}>
-              {frozen ? "This tee time has passed" : mine ? <>Your response: <b style={{ color: CHOICE[mine.choice].onLight }}>{CHOICE[mine.choice].label}</b>{mine.choice === "in" && sel.max_spots != null ? (waitSet.has(user.id) ? <span style={{ color: C.gold, fontWeight: 700 }}> — Waitlist #{waitPos.get(user.id)}</span> : <span style={{ color: CHOICE.in.onLight, fontWeight: 700 }}> — In the field</span>) : null}</> : "You haven't responded"}
+              {frozen ? (gameEnded(sel) ? "The game is complete, so the sign-ups are closed" : "This tee time has passed") : mine ? <>Your response: <b style={{ color: CHOICE[mine.choice].onLight }}>{CHOICE[mine.choice].label}</b>{mine.choice === "in" && sel.max_spots != null ? (waitSet.has(user.id) ? <span style={{ color: C.gold, fontWeight: 700 }}> — Waitlist #{waitPos.get(user.id)}</span> : <span style={{ color: CHOICE.in.onLight, fontWeight: 700 }}> — In the field</span>) : null}</> : "You haven't responded"}
             </div>
             {!frozen && <button onClick={() => setRsvpOpen(true)} style={{ ...btn(true), fontSize: 12, padding: "7px 12px" }}>{mine ? "Change" : "RSVP"}</button>}
           </div>
@@ -516,6 +520,14 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
             {(canOrganizeTee || isCaptain) && !isDone(sel) && sel.status !== "cancelled" && <button onClick={() => setCaptainPickerOpen(true)} style={{ ...btn(false), fontSize: 11, padding: "5px 9px" }}>{sel.captain_user_id ? "Change" : "Assign"}</button>}
             <button onClick={() => setDutiesOpen(true)} style={{ ...btn(false), fontSize: 11, padding: "5px 9px" }}>Duties</button>
           </div>
+          {sel.status !== "cancelled" && gameEnded(sel) && sel.game_id ? (
+            <div data-tee-game-complete style={{ background: C.green, borderRadius: 12, padding: "12px 14px", marginTop: 10 }}>
+              <div style={{ color: C.gold, fontSize: 11, fontWeight: 800, letterSpacing: 1 }}>GAME COMPLETE</div>
+              <div style={{ color: C.cream, fontSize: 14, fontWeight: 800, marginTop: 4 }}>{endedGames[sel.game_id]?.name || "The game"}</div>
+              <div style={{ color: C.sage, fontSize: 11, marginTop: 2 }}>Sign-ups, guests and the waitlist are closed. The result is on the game.</div>
+              {onOpenGame ? <button onClick={() => onOpenGame(sel.game_id!)} style={{ ...btn(true), width: "100%", marginTop: 10, fontSize: 13 }}>Open the game ›</button> : null}
+            </div>
+          ) : null}
           {sel.status !== "cancelled" && !isDone(sel) && (
             sel.game_id ? (
               (canOrganizeTee || isCaptain) ? <button onClick={() => onOpenGame?.(sel.game_id!)} style={{ ...btn(true), width: "100%", marginTop: 10, fontSize: 13 }}>Open linked game ›</button> : null
@@ -625,8 +637,8 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
                     <div key={m.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderBottom: `1px solid ${C.borderCard}` }}>
                       <Avatar src={m.avatar_url || undefined} name={m.display_name} size={34} />
                       <div style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 700, color: C.cream }}>{m.display_name}</div>
-                      <button onClick={() => orgSetRsvp(sel, m.id, "in")} disabled={busy} style={{ ...btn(true), fontSize: 11, padding: "5px 9px" }}>In</button>
-                      <button onClick={() => orgSetRsvp(sel, m.id, "out")} disabled={busy} style={{ ...btn(false), fontSize: 11, padding: "5px 9px" }}>Out</button>
+                      <button onClick={() => orgSetRsvp(sel, m.id, "in")} disabled={busy || frozen} style={{ ...btn(true), fontSize: 11, padding: "5px 9px" }}>In</button>
+                      <button onClick={() => orgSetRsvp(sel, m.id, "out")} disabled={busy || frozen} style={{ ...btn(false), fontSize: 11, padding: "5px 9px" }}>Out</button>
                     </div>
                   ))}
                 </div></>

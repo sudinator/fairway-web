@@ -232,6 +232,7 @@ function SessionCard({ s, sc, nameOf, userName, rosterIds, aColor, bColor, aName
               <div style={{ color: C.faint, fontSize: 11, marginTop: 6 }}>
                 Planned by the captains{s.plan.a_confirmed_at && s.plan.b_confirmed_at ? ", both confirmed" : s.plan.a_confirmed_at || s.plan.b_confirmed_at ? ", one side confirmed" : ""}.
                 {s.plan.play_along.length ? ` Plays along, not scored: ${s.plan.play_along.map(userName).join(", ")}.` : ""}
+                {!s.tee_time && (s.plan.absent ?? []).length ? ` Not playing this round: ${(s.plan.absent ?? []).map(userName).join(", ")}.` : ""}
                 {s.plan.a_confirmed_at && s.plan.b_confirmed_at && sitOut(s).length ? ` Sitting out: ${sitOut(s).map(userName).join(", ")}.` : ""}
               </div>
             </div>

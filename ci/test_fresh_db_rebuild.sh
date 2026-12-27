@@ -287,6 +287,7 @@ psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$ROOT/ci/assert-trip-signups.sql"   # 0
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$ROOT/ci/assert-cup-pairings.sql"   # 0259: captains plan a session's matchups
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$ROOT/ci/assert-tee-invites-kinds.sql"   # 0260: invite-only tee times, invite more / open up, types per club
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$ROOT/ci/assert-plays-along.sql"   # 0261: plays along; logged session match-count changes
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$ROOT/ci/assert-session-final.sql"   # 0262: closed tee time, final session, who is in a round
 BNN_DISPOSABLE_DATABASE=1 bash "$ROOT/ci/test_daily_stale_concurrency.sh" "$DB_URL"
 
 # 211.2: THE SECURITY CONTRACT — every table, rule, permission and privileged function, against the snapshot

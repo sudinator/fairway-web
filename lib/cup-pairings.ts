@@ -6,10 +6,10 @@ import type { CompetitionPlayer, CompetitionSession } from "@/lib/competition";
 import { groupShapesOk, teamSizesFitGroups } from "@/lib/grouping";
 
 export type PlanMatch = { n: number; a: string[]; b: string[] };
-export type PairingsPlan = { matches: PlanMatch[]; play_along: string[]; a_confirmed_at: string | null; b_confirmed_at: string | null };
+export type PairingsPlan = { matches: PlanMatch[]; play_along: string[]; /** 212.187: not playing this round (a session with no tee time) */ absent?: string[]; a_confirmed_at: string | null; b_confirmed_at: string | null };
 export type SessionFormat = CompetitionSession["format"];
 
-export const emptyPlan = (): PairingsPlan => ({ matches: [], play_along: [], a_confirmed_at: null, b_confirmed_at: null });
+export const emptyPlan = (): PairingsPlan => ({ matches: [], play_along: [], absent: [], a_confirmed_at: null, b_confirmed_at: null });
 
 /** How many a side one match of this format wants (scramble / Lowdown: the session's team size). */
 export function sideSize(format: SessionFormat, teamSize?: number | null): number {
@@ -77,21 +77,16 @@ export function checkPlan(plan: PairingsPlan, format: SessionFormat, inA: string
     if (a !== b) {
       if (rule === "one_v_two" && Math.max(a, b) === 2 && Math.min(a, b) === 1) oneVTwo.push(m.n);
       else if (rule === "one_v_two") problems.push(`Match ${m.n}: ${a} v ${b} — four-ball groups are 2 v 2, or one 2 v 1.`);
-      else problems.push(`Match ${m.n}: ${a} v ${b} — ${rule === "play_along" ? "alternate shot needs pairs; the extra player plays along" : rule === "sit_out" ? "singles are one against one; the odd player sits out" : "sides must match"}.`);
+      else problems.push(`Match ${m.n}: ${a} v ${b} — ${rule === "play_along" ? "alternate shot needs pairs; the extra player plays along" : rule === "sit_out" ? "singles are one against one; the odd player plays along" : "sides must match"}.`);
     } else if (a < size) problems.push(`Match ${m.n}: ${a} v ${b} — this format plays ${size} v ${size}${rule === "one_v_two" ? ", or one 2 v 1" : ""}.`);
   }
   // the four-ball family: Create Game allows at most ONE 2 v 1 group (lib/grouping) — a second odd player sits out
   if (rule === "one_v_two" && matches.length && matches.every((m) => m.a.length && m.b.length) && !groupShapesOk(format, matches.map((m) => [m.a.length, m.b.length] as [number, number]))) {
     problems.push("Only one match can be 2 v 1; the other odd player sits out this round.");
   }
-  if (rule === "play_along") {
-    // alternate shot: anyone in the field who isn't placed must be marked as playing along (or the side isn't finished)
-    if (unplacedA.length || unplacedB.length) problems.push(`Not placed: ${[...unplacedA, ...unplacedB].map(nm).join(", ")} — pair them or mark them as playing along.`);
-  } else if (rule === "sit_out") {
-    const spareA = inA.length - placedA.size, spareB = inB.length - placedB.size;
-    if (spareA !== spareB && (unplacedA.length || unplacedB.length)) problems.push(`Sitting out: ${[...unplacedA, ...unplacedB].map(nm).join(", ")} (singles need equal sides).`);
-    else if (unplacedA.length || unplacedB.length) problems.push(`Not placed: ${[...unplacedA, ...unplacedB].map(nm).join(", ")}.`);
-  } else if (unplacedA.length || unplacedB.length) problems.push(`Not placed: ${[...unplacedA, ...unplacedB].map(nm).join(", ")}.`);
+  // 212.187 (owner, Dec 27: plays along for every format, as the game has): anyone in the field who isn't placed must be
+  // marked as playing along — on the course on their own card, in no match — or the plan isn't finished
+  if (unplacedA.length || unplacedB.length) problems.push(`Not placed: ${[...unplacedA, ...unplacedB].map(nm).join(", ")} — pair them or mark them as playing along.`);
   return { ok: problems.length === 0, problems, unplacedA, unplacedB, oneVTwo };
 }
 
