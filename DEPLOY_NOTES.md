@@ -1,3 +1,9 @@
+## 212.183.261227 — A Cup tee time with no session never makes a club game
+
+Stacks on 212.182. No migration. Owner, Dec 27 morning: started from a Cup tee time, created a Colosseum, and got the club's Teams step ("Team 1 / Team 2", everyone "no team yet"). That screen is the club path — it appears only when the tee time is marked for the Cup but **not yet picked by a Cup session**, so the Cup hand-off (212.180) had nothing to hand off to and the old club Create game showed. Now a Cup tee time without a session shows "This tee time is for <Cup> but isn't a session yet — in the Cup, add a session and pick it under FROM A TEE TIME" with Open the Cup ›, and no club create. Also: on a Cup session's Teams step the sides are re-applied from the roster even over a resumed draft (nobody can be "no team yet").
+
+The order, once more: Cup + roster → tee time for the Cup → sign-ups → Cup → add session FROM A TEE TIME → (captains' pairings) → Create the Cup session's game (from the tee time or the session).
+
 ## 212.182.261227 — Cup session game: roster players addable; Cup teams always carried
 
 (212.181 was cut twice on Dec 26/27 with the same number; this is the second cut, renumbered — one version, one name.)

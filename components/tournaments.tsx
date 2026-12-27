@@ -942,8 +942,10 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
     if (createSection !== "teams" || !(teamGroupOneStep || matchOneStep) || !draft) return;
     const ids = draft.players.map((x: any) => x.id);
     const known = draftLineup ? Object.keys(draftLineup.team) : [];
-    if (draftLineup && !ids.some((id: string) => !known.includes(id)) && !known.some((id) => !ids.includes(id))) return;
     const cupSide = (x: any): string | null => (session && x.user_id ? (seed?.participantTeams?.[x.user_id] ?? null) : null);   // 212.68: the Cup set the sides
+    // 212.183: a Cup session's sides are re-applied even when nothing changed (a resumed draft can't leave anyone "no team yet")
+    const sidesOff = !!session && draft.players.some((x: any) => x.user_id && cupSide(x) && draftLineup?.team[x.id] !== cupSide(x));
+    if (!sidesOff && draftLineup && !ids.some((id: string) => !known.includes(id)) && !known.some((id) => !ids.includes(id))) return;
     // 212.178: the captains' plan sets the groups the first time (a resumed draft keeps its own)
     const planned = seed?.lineup && !draftLineup ? seed.lineup : null;
     applyLineup(draft.players.map((x: any) => ({ ...x, team: cupSide(x) ?? draftLineup?.team[x.id] ?? null, tee_group: (planned && x.user_id ? planned.groups[x.user_id] : undefined) ?? draftLineup?.group[x.id] ?? null })));

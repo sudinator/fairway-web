@@ -520,6 +520,14 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
           {sel.status !== "cancelled" && !isDone(sel) && (
             sel.game_id ? (
               (canOrganizeTee || isCaptain) ? <button onClick={() => onOpenGame?.(sel.game_id!)} style={{ ...btn(true), width: "100%", marginTop: 10, fontSize: 13 }}>Open linked game ›</button> : null
+            ) : sel.competition_id && !cupSessions.some((x) => x.tee_time_id === sel.id) ? (
+              // 212.183 (owner, Dec 27: a Cup tee time with no session yet fell through to the club's Create game and asked for
+              // teams): a Cup tee time never makes a club game — it needs a session in the Cup first
+              <div data-tee-cup-no-session style={{ background: C.green, borderRadius: 12, padding: "12px 14px", marginTop: 10 }}>
+                <div style={{ fontSize: 13, fontWeight: 700, color: C.cream }}>This tee time is for {cupNames[sel.competition_id] || "the Cup"} but isn't a session yet</div>
+                <div style={{ fontSize: 12, color: C.sage, marginTop: 3, lineHeight: 1.45 }}>In the Cup, add a session and pick this tee time under FROM A TEE TIME. Then the game is made from the session: teams from the roster, the captains' matchups, the session's format.</div>
+                <button onClick={() => onOpenCup?.(sel.competition_id!)} style={{ ...btn(true), width: "100%", marginTop: 10, fontSize: 13 }}>Open the Cup ›</button>
+              </div>
             ) : cupSessions.some((x) => x.tee_time_id === sel.id) ? (
               // 212.180 (owner: "it doesn't honor the team selection … then asks me to pick teams"): a Cup round's game is
               // made in the Cup — teams from the roster, the captains' pairings, the session's format — never here.
