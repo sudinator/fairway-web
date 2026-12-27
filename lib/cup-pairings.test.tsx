@@ -4,7 +4,7 @@
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ok, report } from "./screen-harness";
-import { checkPlan, emptyPlan, matchesFor, planStatus, planToLineup, sideSize, unevenRule, type PairingsPlan } from "@/lib/cup-pairings";
+import { suggestedMatches, checkPlan, emptyPlan, matchesFor, planStatus, planToLineup, sideSize, unevenRule, type PairingsPlan } from "@/lib/cup-pairings";
 import { PairingsPanel } from "@/components/cup-pairings";
 import type { CompetitionPlayer, CompetitionSession } from "@/lib/competition";
 
@@ -46,6 +46,10 @@ ok(matchesFor("fourball", 4, 3) === 2 && matchesFor("fourball", 3, 2) === 1 && m
   const c = checkPlan(plan([{ n: 1, a: ["a1"], b: ["b1"] }, { n: 2, a: ["a2"], b: ["b2"] }]), "match", ["a1", "a2", "a3"], ["b1", "b2"], names);
   ok(!c.ok && c.problems[0].startsWith("Not placed: Vik") && c.problems[0].includes("playing along"), "singles: the unplaced odd player must be paired or marked as playing along (212.187: every format)");
   ok(checkPlan(plan([{ n: 1, a: ["a1"], b: ["b1"] }, { n: 2, a: ["a2"], b: ["b2"] }], { play_along: ["a3"] }), "match", ["a1", "a2", "a3"], ["b1", "b2"], names).ok, "singles: marked plays-along, the plan is complete");
+  // 212.192: the panel's rows — singles 3 v 2 shows three (the double-up row); one playing along → two; four-ball unchanged
+  ok(suggestedMatches("match", 3, 2) === 3 && suggestedMatches("match", 2, 3) === 3, "singles 3 v 2 shows three rows");
+  ok(suggestedMatches("match", 2, 2) === 2 && suggestedMatches("match", 3, 0) === 0, "singles even: one row a pair; nobody opposite: none");
+  ok(suggestedMatches("fourball", 5, 4) === matchesFor("fourball", 5, 4), "four-ball keeps the 2 v 1 rule");
   // 212.191: or one player of the SMALLER side plays two matches — the bigger side fully matched, nobody out
   const dbl = plan([{ n: 1, a: ["a1"], b: ["b1"] }, { n: 2, a: ["a2"], b: ["b2"] }, { n: 3, a: ["a3"], b: ["b1"] }]);
   ok(checkPlan(dbl, "match", ["a1", "a2", "a3"], ["b1", "b2"], names).ok, "singles 3 v 2: Blue's b1 in two matches completes the plan");
@@ -75,6 +79,17 @@ ok(planStatus(null, "Red", "Blue") === "Pairings not started" && planStatus(plan
   ok(html.includes("data-plan-ok"), "a complete plan says so");
   const col = renderToStaticMarkup(<PairingsPanel session={{ ...session, format: "colosseum" } as CompetitionSession} teamA="Red" teamB="Blue" aColor="#c33" bColor="#36c" roster={roster} inA={["a1"]} inB={["b1"]} plan={null} canEditA canEditB canPlayAlong onSetSide={noop} onConfirm={noop} onPlayAlong={noop} />);
   ok(col.includes("nothing to pair"), "Colosseum: no pairings to plan");
+  // 212.192: singles 3 v 2 — three rows from the start, Blue's slot in match 3 offers a Blue player "(2nd match)"
+  {
+    const r3 = [...roster, { competition_id: "c", user_id: "a3", team_key: "A", display_name: "Raj" }] as CompetitionPlayer[];
+    const s3 = renderToStaticMarkup(<PairingsPanel session={{ ...session, format: "match" } as CompetitionSession} teamA="Red" teamB="Blue" aColor="#c33" bColor="#36c" roster={r3} inA={["a1", "a2", "a3"]} inB={["b1", "b2"]}
+      plan={plan([{ n: 1, a: ["a1"], b: ["b1"] }, { n: 2, a: ["a2"], b: ["b2"] }])} canEditA canEditB canPlayAlong onSetSide={noop} onConfirm={noop} onPlayAlong={noop} />);
+    ok(s3.includes("MATCH 3") && !s3.includes("MATCH 4"), "singles 3 v 2: three match rows shown (the double-up row)");
+    ok((s3.split("MATCH 3")[1].match(/\(2nd match\)/g) || []).length === 2 && !s3.split("MATCH 3")[1].includes("Raj (2nd"), "match 3's Blue slot offers Mo and Arun as a 2nd match; Red's doesn't double");
+    const s2 = renderToStaticMarkup(<PairingsPanel session={{ ...session, format: "match" } as CompetitionSession} teamA="Red" teamB="Blue" aColor="#c33" bColor="#36c" roster={r3} inA={["a1", "a2", "a3"]} inB={["b1", "b2"]}
+      plan={plan([{ n: 1, a: ["a1"], b: ["b1"] }, { n: 2, a: ["a2"], b: ["b2"] }], { play_along: ["a3"] })} canEditA canEditB canPlayAlong onSetSide={noop} onConfirm={noop} onPlayAlong={noop} />);
+    ok(s2.includes("MATCH 2") && !s2.includes("MATCH 3"), "with Raj playing along: two rows");
+  }
   // 212.187: plays along in every format; a session with no tee time asks who is in this round
   const fb = renderToStaticMarkup(<PairingsPanel session={session} teamA="Red" teamB="Blue" aColor="#c33" bColor="#36c" roster={roster} inA={["a1", "a2"]} inB={["b1", "b2"]}
     plan={plan([], { absent: ["b2"] })} canEditA canEditB canPlayAlong onSetSide={noop} onConfirm={noop} onPlayAlong={noop} onSetAbsent={noop} />);

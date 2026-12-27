@@ -1,3 +1,48 @@
+## 212.194.261227 — Screen-driven workflow test completed: the game room, the closed tee time, the FINAL session
+
+Stacks on 212.193; no migration. Owner, Dec 27: "Complete the test."
+- lib/screen-workflow-uneven.test.tsx now runs the whole chain through the screens (113 checks): after Create's save,
+  the GAME ROOM boots from it (offline, Amit's primary device) and Amit enters his 18 holes by tapping holes and strokes
+  (the hole-skip question answered like a person); Results reads "All matches in" with every match Final (singles
+  double-up, singles plays along, four-ball 2 v 1, four-ball plays along). Then, with the game ended: the TEE TIME shows
+  GAME COMPLETE, no RSVP/Change, organizer buttons gone, nothing written on open; the CUP PAGE shows the session FINAL,
+  Edit schedule hidden, no "needs attention".
+- Found and fixed: a game with a player playing along nagged "1 player not yet in a matchup or foursome — Open setup"
+  on every open; a plays-along (or no-show) player is in no match by design (components/tournaments).
+- Still by hand: Manage Game's "Plays along" after the game exists (server round-trip), the Cup Lowdown / Colosseum
+  rooms, and the SQL replay of the recorded panel calls.
+
+## 212.193.261227 — The uneven-sides workflow driven THROUGH THE SCREENS
+
+Stacks on 212.192; no migration. Owner, Dec 27: "we need to revisit the automated tests and ensure each screen works
+step by step from the code" — 212.190's logic-level test missed a dead "+ Add a match" button and a missing row.
+- lib/screen-workflow-uneven.test.tsx (87 checks). ONE RULE: a step may only do what a person can see on the rendered
+  screen — pick an option that is in the dropdown, click a button that is rendered; no state built by hand. Chain for
+  singles (double-up; plays along), four-ball 4 v 3 (2 v 1) and 5 v 4 (plays along), trifecta 4 v 3, scramble pairs
+  5 v 4, Lowdown pairs 5 v 4, alternate shot 5 v 4: the captains' pairings panel against a fake server that applies the
+  SQL's rules (0259/0262/0263, incl. "trailing empty matches are dropped") → both confirm → Create Game from the
+  session with the seed the Cup page builds (steps, Along ticks, alternate shot's "tees off first", Review line, the
+  one save: every player on a card, plays-along saved, match count) → the Cup engine scores the saved singles game.
+  Plus "+ Add a match": the row stays on screen until filled, nothing sent for an empty row. The panel's calls are
+  written to .testout-screens/fixtures for a later SQL replay.
+- Found and fixed: a Cup scramble / Lowdown session with someone playing along — the Teams step's balanced view said
+  nothing about them (no "Along ✓" row); the players list now shows whenever someone plays along or is a no-show
+  (components/game/scramble-teams-builder).
+- Not yet through the screens: scoring (the engine is run on the screen's own save), the tee time after the game ends,
+  the Cup page's FINAL state, Manage Game's "Plays along" after the game exists.
+
+## 212.192.261227 — Pairings panel: the double-up row shows, "+ Add a match" works
+
+Stacks on 212.191; no migration. Owner (staging, Dec 27): singles 3 v 2 showed two rows and "+ Add a match" did nothing.
+- Root cause: the panel's row count used the pre-212.191 rule (smaller side) so the third row never appeared, and
+  "+ Add a match" sent an empty match the server drops by design (trailing empty matches are removed).
+- Fix: rows follow who is in matches (plays-along players don't count); singles with uneven sides shows one row per
+  player on the bigger side, so the double-up row is there from the start (lib/cup-pairings suggestedMatches). In every
+  format "+ Add a match" keeps its empty row on screen until a player is put in it. No approval beyond the usual
+  per-side confirm (none was added in 212.191).
+- Tests: lib/cup-pairings.test.tsx (+6: row counts; 3 v 2 panel renders three rows with "(2nd match)" on Blue's slot;
+  with one playing along, two rows).
+
 ## 212.191.261227 — Singles with uneven sides: one player may play two matches, if the captains agree
 
 Stacks on 212.190. **Migration 0263** (staging, then production, before the code). Owner, Dec 27: "the odd singles

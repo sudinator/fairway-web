@@ -4183,7 +4183,7 @@ function GameRoom({
       const pairings = Array.isArray(game.pairings) ? game.pairings : [];
       const foursomes = Array.isArray(game.foursomes) ? game.foursomes : [];
       const placedKeys = new Set<string>([...pairings.flatMap((pr) => [pr.a, pr.b]), ...foursomes.flatMap((f) => [...f.a, ...f.b])]);
-      const n = players.filter((p) => !placedKeys.has(pkey(p))).length;
+      const n = players.filter((p) => !placedKeys.has(pkey(p)) && !p.plays_along && !p.no_show).length;   // 212.194: a player playing along is in no match by design
       if (n > 0) out.push(`${n} player${n > 1 ? "s" : ""} not yet in a matchup or foursome`);
     }
     return out;

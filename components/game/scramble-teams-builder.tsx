@@ -217,7 +217,8 @@ export function ScrambleTeamsBuilder({ game, players, readOnly, onSave, teamSize
       {problem ? <div data-scramble-problem style={{ color: C.gold, fontSize: 12.5, marginTop: 10 }}>{problem}</div> : null}
 
       {/* PLAYERS — one column, a team selector on the right (212.142: with "Pick my own", or when someone isn't on a team) */}
-      {pickOwn || captains || live.some((p) => slotOf(pkey(p)) < 0) || out.some((p) => slotOf(pkey(p)) >= 0) ? (<>
+      {/* 212.193: also whenever someone plays along or is a no-show — the balanced view said nothing about them */}
+      {pickOwn || captains || live.some((p) => slotOf(pkey(p)) < 0) || out.length ? (<>
       <div style={{ color: C.gold, fontSize: 11, fontWeight: 800, letterSpacing: 1, marginTop: 14 }}>PLAYERS</div>
       <div data-scramble-players style={{ background: C.greenLight, borderRadius: 12, padding: "8px 12px", marginTop: 6 }}>
         {sortByName(live).map((p, i) => {   /* 212.48: alphabetical by first name */

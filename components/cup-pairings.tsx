@@ -8,7 +8,7 @@ import React, { useMemo, useState } from "react";
 import { C } from "@/lib/golf";
 import { btn, inputStyle } from "@/components/ui";
 import type { CompetitionPlayer, CompetitionSession } from "@/lib/competition";
-import { checkPlan, emptyPlan, matchesFor, planStatus, rosterNames, sideSize, unevenRule, type PairingsPlan, type PlanMatch } from "@/lib/cup-pairings";
+import { checkPlan, emptyPlan, suggestedMatches, planStatus, rosterNames, sideSize, unevenRule, type PairingsPlan, type PlanMatch } from "@/lib/cup-pairings";
 
 export type PairingsPanelProps = {
   session: CompetitionSession;
@@ -31,8 +31,14 @@ export function PairingsPanel({ session, teamA, teamB, aColor, bColor, roster, i
   const names = useMemo(() => rosterNames(roster), [roster]);
   const size = sideSize(session.format, session.scramble_team_size);
   const rule = unevenRule(session.format);
-  const suggested = matchesFor(session.format, inA.length, inB.length, session.scramble_team_size);
-  const shown = Math.max(plan.matches.length, suggested, plan.matches.length ? 0 : 1);
+  // 212.192: rows follow who is actually in matches — plays-along players don't count, and singles with uneven sides
+  // shows a row for every player on the BIGGER side (the smaller side's player takes the extra one as his 2nd match)
+  const alongSet = new Set(plan.play_along);
+  const fieldA = inA.filter((id) => !alongSet.has(id)).length, fieldB = inB.filter((id) => !alongSet.has(id)).length;
+  const suggested = suggestedMatches(session.format, fieldA, fieldB, session.scramble_team_size);
+  // "+ Add a match" keeps an empty row on screen until someone is put in it (the server drops empty trailing matches)
+  const [extra, setExtra] = useState(0);
+  const shown = Math.max(plan.matches.length, suggested, plan.matches.length ? 0 : 1) + extra;
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const check = checkPlan(plan, session.format, inA, inB, names, session.scramble_team_size);
@@ -49,6 +55,7 @@ export function PairingsPanel({ session, teamA, teamB, aColor, bColor, roster, i
     while (mine.length < k) mine.push("");
     if (id) mine[k] = id; else mine.splice(k, 1);
     await onSetSide(side, slots.map((s) => ({ n: s.n, ids: s.ids.filter(Boolean) })));
+    if (id && n > Math.max(plan.matches.length, suggested)) setExtra((x) => Math.max(0, x - 1));
   });
   const along = new Set(plan.play_along);
 
@@ -118,7 +125,7 @@ export function PairingsPanel({ session, teamA, teamB, aColor, bColor, roster, i
           <div style={{ color: C.sage, fontSize: 11, fontWeight: 800 }}>MATCH {i + 1}{m.a.length && m.b.length ? ` · ${m.a.length} v ${m.b.length}` : ""}</div>
           <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)", gap: 8, marginTop: 4 }}>{sideBox("A", m)}{sideBox("B", m)}</div>
         </div>); })}
-      {(canEditA || canEditB) && <button type="button" data-add-match disabled={!!busy} onClick={() => void run("add", () => onSetSide(canEditA ? "A" : "B", [...Array.from({ length: shown }, (_, i) => { const m = matchAt(i + 1); return { n: i + 1, ids: canEditA ? m.a : m.b }; }), { n: shown + 1, ids: [] }]))} style={{ ...btn(false), width: "100%", marginTop: 8, fontSize: 12, minHeight: 44 }}>＋ Add a match</button>}
+      {(canEditA || canEditB) && <button type="button" data-add-match disabled={!!busy} onClick={() => setExtra((x) => x + 1)} style={{ ...btn(false), width: "100%", marginTop: 8, fontSize: 12, minHeight: 44 }}>＋ Add a match</button>}
       {canPlayAlong && (   /* 212.187: every format — on the course on their own card, in no match */
         <div style={{ marginTop: 10 }}>
           <div style={{ color: C.sage, fontSize: 11, fontWeight: 800 }}>PLAYS ALONG — OWN CARD, IN NO MATCH</div>

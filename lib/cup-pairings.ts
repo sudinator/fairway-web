@@ -41,6 +41,13 @@ export function matchesFor(format: SessionFormat, inA: number, inB: number, team
   return Math.floor(Math.min(inA, inB) / n);
 }
 
+/** 212.192: the rows the pairings panel shows — inA/inB are the players actually in matches (plays-along removed).
+ *  Singles with uneven sides: one row per player on the bigger side (the smaller side's player doubles up). */
+export function suggestedMatches(format: SessionFormat, inA: number, inB: number, teamSize?: number | null): number {
+  if (format === "match" && inA && inB && inA !== inB) return Math.max(inA, inB);
+  return matchesFor(format, inA, inB, teamSize);
+}
+
 export type PlanCheck = {
   /** the plan is complete for both sides */
   ok: boolean;
