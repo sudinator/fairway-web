@@ -1,6 +1,10 @@
-## 212.181.261226 — Cup session game: add roster players who didn't RSVP
+## 212.182.261227 — Cup session game: roster players addable; Cup teams always carried
+
+(212.181 was cut twice on Dec 26/27 with the same number; this is the second cut, renumbered — one version, one name.)
 
 Stacks on 212.180 (same day; 180 was not uploaded). No migration. Owner: "if people have not yet RSVP'd and the sign-up has concluded I can still add players to the game." A Cup session's Create Game now lists the **Cup's roster** (not the whole club) with the sign-ups preselected; anyone on the roster can be ticked on — they join on their team (`GameSeed.rosterIds`; participant teams cover the whole roster). The server still refuses anyone outside the roster (0142). Same from the Cup's own "Set up this session's game". Before creating, the organizer can also answer for people under NOT RESPONDED on the tee time.
+
+Also (owner, Dec 27, a Cup Colosseum from a tee time opened on Teams showing "Team 1 / Team 2" with nobody assigned): a Cup session's game **always** carries the Cup's two team names and sides-on at create (`buildCreatePayload` reads them from the seed, not from the form state), a resumed setup draft can no longer override them, and a Cup Colosseum lands on the game overview after create (its teams are the roster's; nothing to assign) instead of the Teams tab.
 
 ## 212.180.261226 — Scan a scorecard to add a course
 

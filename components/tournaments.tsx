@@ -578,6 +578,8 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
     setFmtFamily((teamFmt ? "match" : d.fmtFamily) as any); setTeamVersus(teamFmt && d.teamVersus === true); setScrambleSize(d.scrambleSize ?? null);
     setMatchKind((teamFmt ? "team" : d.matchKind) as any); setTeamMode(d.teamMode); setSkinsTeamStyle(d.skinsTeamStyle as any);
     setSkinsMode(d.skinsMode as any); setTeam1(d.team1); setTeam2(d.team2); setTeamColours(d.teamColors ?? [null, null]);
+    // 212.181: a resumed draft never overrides what the Cup session fixes — its teams and that sides are on
+    if (seed?.competitionSession) { setTeamMode(true); if (seed.teamNames?.A) setTeam1(seed.teamNames.A); if (seed.teamNames?.B) setTeam2(seed.teamNames.B); }
     if (d.scrambleTeamSize) setScrambleTeamSize(d.scrambleTeamSize); if (d.scrambleHandicap) setScrambleHandicap(d.scrambleHandicap); setScrambleMinDrives(d.scrambleMinDrives ?? null); setScrambleAllowance(d.scrambleAllowance ?? null);
     if (d.lowdownTeamSize) setLowdownTeamSize(d.lowdownTeamSize); if (d.lowdownCount) setLowdownCount(d.lowdownCount); if (d.lowdownRotation != null) setLowdownRotation(d.lowdownRotation);   // 212.141
     setFlightMode((d.flightMode as any) === "oneoff" ? "oneoff" : "off");
@@ -699,7 +701,13 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
         // course's own hole numbers and stroke indexes, so a back nine reads 10-18 and strokes
         // still fall on the course's hardest holes.
         courseHoles: holesForLength(pickedFav!.holes, matchLength),
-        teeYardages: tee?.yardages, coursePar, matchDate, allowancePct, gameType, teamMode, team1, team2, teamColors: teamColours,
+        teeYardages: tee?.yardages, coursePar, matchDate, allowancePct, gameType,
+        // 212.181: a Cup session's game ALWAYS carries the Cup's two teams by name — never "Team 1 / Team 2", never
+        // sides off (owner, Dec 27: a Cup Colosseum opened on Teams asking for Team 1 / Team 2 to be filled)
+        teamMode: seed?.competitionSession ? true : teamMode,
+        team1: seed?.competitionSession && seed.teamNames?.A ? seed.teamNames.A : team1,
+        team2: seed?.competitionSession && seed.teamNames?.B ? seed.teamNames.B : team2,
+        teamColors: teamColours,
         skinsTeamStyle, teamScoreMode, strokeBasis, skinsMode, flightsSupported, flightMode, flightBands,
         sideContestsEnabled: !seed?.competitionSession,
         scramble: GC.scrambleCreateSettings({ gameType, cupScrambleSize, scrambleTeamSize, scrambleHandicap, scrambleMinDrives, scrambleAllowance, versus: versusNow }),   // 212.38: moved verbatim; 212.142: versus
@@ -1155,7 +1163,8 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
       // Lean Create owns the core game only. Persisted structure stays authoritative in
       // Manage Game, so formats that need teams/matchups/foursomes hand off there.
       const destination = seed?.competitionSession
-        ? { roomTab: "setup" as const, setupTab: (gameType === "match" ? "matchups" : gameType === "colosseum" ? "teams" : "groups") as SetupTab }
+        // 212.181: a Cup Colosseum's teams are the roster's — nothing to assign, so land on the overview (Teams tab shows them)
+        ? { roomTab: "setup" as const, setupTab: (gameType === "match" ? "matchups" : gameType === "colosseum" ? "overview" : "groups") as SetupTab }
         : GC.postCreateDestination(gameType, teamMode);
       // Set BEFORE the clear, so nothing between here and unmount can write the draft back.
       doneRef.current = true;
