@@ -82,6 +82,7 @@ import {
   Avatar,
 } from "@/components/ui";
 import type { Game, Player } from "@/lib/game-types";
+import { RefreshHandicaps, type RefreshHandicapsProps } from "@/components/game/refresh-handicaps";
 import { teamAccent, teamColour, TEAM_COLOR_BY_NAME, nameColour, TEAM_PALETTE } from "@/lib/game-colors";
 import { FormatFamilySelector, type FormatFamily } from "@/components/game/setup/format-family-selector";
 import { MatchLengthPicker } from "@/components/game/match-length-picker";
@@ -98,6 +99,8 @@ export type OrganizerPanelProps = {
   onSetTee: (p: Player, teeName: string) => Promise<void>;
   /** Manual course handicap for this game. null clears it and returns the player to derived. */
   onSetManualHandicap?: (p: Player, value: number | null) => Promise<void>;
+  /** 212.197: "Refresh handicaps from the club" (components/game/refresh-handicaps) */
+  handicapRefresh?: Pick<RefreshHandicapsProps, "clubIndexes" | "onLoad" | "onApply">;
   onRemove: (p: Player) => Promise<void>;
   onToggleNoShow: (p: Player) => Promise<void>;
   /** 212.186: plays along — keeps their card, counts for nothing */
@@ -145,7 +148,7 @@ export function OrganizerPanel({
   onOverride,
   courseTees,
   onSetTee,
-  onSetManualHandicap,
+  onSetManualHandicap, handicapRefresh,
   onRemove,
   onToggleNoShow,
   onTogglePlaysAlong,
@@ -322,6 +325,7 @@ export function OrganizerPanel({
                 {section === "teams" ? "Tap a team to assign each player." : "Set each player's handicap and tee."}
               </span>
             </div>
+            {section === "players" && handicapRefresh ? <RefreshHandicaps game={game} players={players} {...handicapRefresh} /> : null}
             {section !== "teams" && onAutoScore && isStagingClient() && (
               <div style={{ background: C.greenMid, border: `2px solid ${C.gold}`, borderRadius: 12, padding: "13px 16px", marginBottom: 10 }}>
                 <div style={{ color: C.gold, fontSize: 11, fontWeight: 800, letterSpacing: 1 }}>STAGING ONLY · AUTO-SCORE</div>

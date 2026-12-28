@@ -83,7 +83,7 @@ const screen = async (node: React.ReactElement) => { const s = renderScreen(<><C
 
 // ── the cases ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 type F = "match" | "fourball" | "trifecta" | "alt_shot" | "scramble" | "lowdown" | "colosseum";
-type Case = { f: F; a: number; b: number; along?: boolean; size?: number; count?: number; planned: number; points?: number; tag?: string; live?: "takeover" | "along before" | "along during" };
+type Case = { f: F; a: number; b: number; along?: boolean; size?: number; count?: number; planned: number; points?: number; tag?: string; live?: "takeover" | "along before" | "along during" | "refresh" };
 const CASES: Case[] = [
   { f: "match", a: 3, b: 3, planned: 3 }, { f: "match", a: 3, b: 2, planned: 3, tag: "one Blue player plays two" }, { f: "match", a: 3, b: 2, along: true, planned: 3, tag: "one Red plays along" },
   { f: "fourball", a: 4, b: 4, planned: 2 }, { f: "fourball", a: 4, b: 3, planned: 2, tag: "one 2 v 1" }, { f: "fourball", a: 5, b: 4, along: true, planned: 2, tag: "one Red plays along" },
@@ -96,6 +96,7 @@ const CASES: Case[] = [
   { f: "fourball", a: 4, b: 4, planned: 2, live: "takeover", tag: "the organizer takes over group 2's card mid-round" },
   { f: "match", a: 3, b: 3, planned: 3, live: "along before", tag: "a Blue player marked Plays along in Manage Game before play" },
   { f: "match", a: 3, b: 3, planned: 3, live: "along during", tag: "Plays along is refused once a singles match has scores" },
+  { f: "match", a: 3, b: 3, planned: 3, live: "refresh", tag: "handicaps refreshed from the club before play" },
   { f: "colosseum", a: 3, b: 3, planned: 9, points: 0.25, live: "along during", tag: "a Blue player marked Plays along after 3 holes" },
 ];
 // every hole the same score, so a result can be worked out on paper. The player who plays along makes 3s all day: were
@@ -235,7 +236,35 @@ async function run(c: Case, n: number) {
       const log = (await must("log", db.from("competition_schedule_events").select("action,old_count,new_count,reason").eq("session_id", ses))) as unknown as { old_count: number; new_count: number; reason: string }[];
       check(log.some((x) => x.old_count === c.planned && x.new_count === want.matches && x.reason.includes(nameOf(who))), "the change is in the schedule log with the reason");
     };
+    /** 212.197: two players change the handicap in their own profiles; the organizer refreshes, ticks one, then puts it back */
+    const refresh = async () => {
+      const [x, y] = [A[1], B[0]]; const club = async (who: string, n: number) => { await pickUp(who); await must("profile", db.from("profiles").update({ handicap_index: n }).eq("id", who).select("id")); };
+      // bounded: one test game — the stored figure itself, as saved
+      const idx = async () => Object.fromEntries((await must("handicaps", db.from("game_players").select("user_id,handicap_index,ch:course_handicap").eq("game_id", gid)) as unknown as { user_id: string; handicap_index: number; ch: number }[]).map((p) => [p.user_id, `${Number(p.handicap_index)}/${p.ch}`]));
+      const matchesBefore = JSON.stringify(game.pairings);
+      stage = "refresh handicaps"; await club(x, 12.8); await club(y, 5.2); await pickUp(org);
+      const r = await room(); await press(r.el, "⚙ Manage game"); if (!r.el.querySelector("[data-refresh-handicaps]")) await press(r.el, /^(\d+|✓)?\s*Players/);
+      check(txt(r.el.querySelector("[data-refresh-status]")) === "2 handicaps are different from the club's", `Players says two have changed ("${txt(r.el.querySelector("[data-refresh-status]"))}")`);
+      await press(r.el, "↻ Refresh handicaps from the club");
+      const line = (who: string) => document.querySelector(`[data-handicap-change="${nameOf(who)}"]`);
+      check(txt(line(x)).includes("Course handicap 0 → 13") && txt(line(x)).includes("0.0 → 12.8") && !!line(y) && document.querySelectorAll("[data-handicap-change]").length === 2, `the summary lists the two, old → new (${txt(document.querySelector("[data-refresh-summary]"))})`);
+      check((await idx())[x] === "0/0", "nothing is saved by looking");
+      await tap(line(y)!.querySelector("input")!); await settle(); await press(document.body, "Update 1 handicap");
+      const after = await idx(); check(after[x] === "12.8/13" && after[y] === "0/0", `only the ticked one is saved (database: ${after[x]}, ${after[y]}; refused: ${refused.slice(-2).join(" | ") || "none"})`);
+      check(!document.querySelector("[data-refresh-summary]"), "the summary closes");
+      await press(r.el, /Review/); check(txt(r.el.querySelector("[data-handicaps-moved]")).includes("1 handicap is different"), "Review reminds the organizer about the one left"); r.unmount();
+      await pickUp(x); // bounded: one test member
+      const notes = await must("notices", db.from("notifications").select("message").eq("user_id", x)) as unknown as { message: string }[];
+      check(notes.some((m) => /set your handicap for .* to 12\.8 \(course handicap 13, was 0\)/.test(m.message)), `the player is told (${notes.map((m) => m.message).slice(-2).join(" | ")})`);
+      await club(x, 0); await club(y, 0); await pickUp(org); const again = await room(); await press(again.el, "⚙ Manage game"); if (!again.el.querySelector("[data-refresh-handicaps]")) await press(again.el, /^(\d+|✓)?\s*Players/);
+      await press(again.el, "↻ Refresh handicaps from the club"); await press(document.body, "Update 1 handicap"); again.unmount();
+      check((await idx())[x] === "0/0", "and a second refresh follows the club back down");
+      const g2 = (await must("game", db.from("games").select("pairings").eq("id", gid).single())) as { pairings: unknown }; check(JSON.stringify(g2.pairings) === matchesBefore, "the matchups didn't move");
+    };
+    const refreshOff = async () => { await pickUp(org); const r = await room(); await press(r.el, "⚙ Manage game"); if (!r.el.querySelector("[data-refresh-handicaps]")) await press(r.el, /^(\d+|✓)?\s*Players/);
+      check(!!r.el.querySelector("[data-refresh-off]") && !r.el.querySelector("[data-refresh-handicaps-button]"), "once there are scores the refresh is off and says why"); r.unmount(); };
     if (c.live === "along before") await markAlong();
+    if (c.live === "refresh") { await refresh(); for (const g of groups) await keepCard(g, 0, 1); await refreshOff(); for (const g of groups) await keepCard(g, 1, 18); } else
     if (c.live === "along during") { for (const g of groups) await keepCard(g, 0, 3); await markAlong(); for (const g of groups) await keepCard(g, 3, 18); }
     else if (c.live === "takeover") {
       const g2 = groups.find((g) => !cards.some((x) => x.tee_group === g && x.user_id === org))!, other = scorerOf(g2);

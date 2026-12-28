@@ -1,3 +1,13 @@
+## 212.197.261227 — Refresh handicaps from the club (owner, Dec 27)
+No migration. A game keeps the handicaps its players had when it was created. Manage Game → Players now has a gold
+"↻ Refresh handicaps from the club" button at the top: it compares the game with each member's BNN profile (not GHIN), shows
+only the differences (index old → new, course handicap old → new or "stays N"), and saves only the ticked ones. A course
+handicap set by hand starts unticked. Guests and members with no club handicap are listed as not checked. Teams, matchups,
+groups and flights never move. Players get the usual notice (not while the game is a draft). Off once anyone has a score —
+checked again at the server's copy on Update. Review reminds the organizer when a club handicap has moved since setup.
+Rules: lib/handicap-refresh. Tests: lib/handicap-refresh.test.tsx; ci/test-refresh-handicaps-fit.cjs (a real browser: the
+button and Update are visible without scrolling at 320–430 px); lib/cup-e2e.tsx "refresh" (the real database).
+
 ## 212.196.261227 — Every Ryder Cup format tested end to end on a real database; five bugs it found, fixed
 
 Stacks on 212.195. No migration. Owner, Dec 27: "why not do all of the work?"
