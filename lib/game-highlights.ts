@@ -102,7 +102,7 @@ export function standoutsFrom(scored: { name: string; index: number; differentia
 export function buildHighlights(game: Game, players: Player[]): Highlights {
   const holes = (game.holes_meta || []) as { n: number; par: number; si: number | null }[];
   const nh = holes.length;
-  const live = players.filter((p) => !p.no_show);
+  const live = players.filter((p) => !p.no_show && !p.plays_along);
   const played = (p: Player, i: number) => holeScore((p.scores || [])[i]);
   const finishers = live.filter((p) => isFullCard(p.scores, holes.length));
   const shortened = live.filter((p) => isValidRound(p.scores, holes.length) && !isFullCard(p.scores, holes.length))

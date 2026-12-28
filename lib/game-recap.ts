@@ -42,7 +42,7 @@ function buildRecapCore(game: Game, players: Player[], altShotScores: AltShotSco
   const shape = shapeOf(game);
   const teams = (Array.isArray(game.teams) && game.teams.length === 2 ? game.teams : null) as { key: string; name: string }[] | null;
   const holes = game.holes_meta?.length ?? 18;
-  const live = players.filter((p) => !p.no_show);
+  const live = players.filter((p) => !p.no_show && !p.plays_along);
   const personal: Record<string, string> = {};
   const notes: string[] = [];
   const teamPersonal = (winner: string | null) => live.forEach((p) => {

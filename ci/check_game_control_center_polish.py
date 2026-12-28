@@ -6,7 +6,7 @@ required = [
     'const structureSummary = isLowdown',   # 211.7: scramble's own summary first (212.141: the Lowdown's before it), then the team formats
     ': usesTeams\n    ? `${cWithTeam}/${total} team assignments',
     'usesMatchups',
-    '${cPlaced}/${total} matched',
+    '${cPlaced}/${inContest.length} matched',
     'sub: structureSummary',
 ]
 missing = [x for x in required if x not in p]

@@ -1,5 +1,6 @@
 "use client";
 import { noSplit } from "@/lib/no-split";
+import { playerTeams, TeamTag } from "@/components/game/team-tag";
 import { scoringDeviceHolder, holderPhrase, subscribeScoringDevice } from "@/lib/scoring-device";
 import { askConfirm } from "@/components/confirm";
 import { scrambleResults } from "@/lib/scramble-game";
@@ -173,6 +174,14 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
   // then Pair B. Column underline uses the real team colour when teams exist.
   type AltSideMeta = { name: string; memberIds: string[]; memberNames: string[]; sideCh: number | null; receiving: boolean; matchStrokes: number; foursomeId: string; side: AltShotScoreSide };
   type Col = { type: "player"; p: Player; altSide?: AltSideMeta } | { type: "divider" };
+  // 212.196 (owner, Dec 27: a player playing along keeps "their own card"): in the one-ball formats the card's columns are
+  // the TEAMS, so a player playing along — on no team — had no column, and in a scramble no way to enter a score at all
+  const withRiders = (out: Col[], ps: Player[]): Col[] => {
+    const riders = ps.filter((p) => p.plays_along && !p.no_show).sort((a, b) => a.display_name.localeCompare(b.display_name));
+    if (riders.length) out.push({ type: "divider" });
+    riders.forEach((p) => out.push({ type: "player", p }));
+    return out;
+  };
   const cols: Col[] = (() => {
     const ps = players;
     const gt = game.game_type;
@@ -211,7 +220,7 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
               sideCh: scrambleTeamHandicapFor(game, strokePool, pkey(members[0])), receiving: false, matchStrokes: 0, foursomeId: f.id, side: which } });
         }
       }
-      if (out.length) return out;
+      if (out.length) return withRiders(out, ps);
     }
     // Alternate shot is one ball per side. Canonical scores now live in game_alt_shot_scores;
     // historical duplicated partner rows are read only as a backward-compatible fallback.
@@ -242,7 +251,7 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
         if (a) out.push(a);
         if (a && b) out.push({ type: "divider" });
         if (b) out.push(b);
-        if (out.length) return out;
+        if (out.length) return withRiders(out, ps);
       }
     }
     if ((gt === "fourball" || gt === "trifecta") && Array.isArray(game.foursomes)) {
@@ -281,6 +290,9 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
     // 212.111: every other format alphabetical — a stable order, never the order the rows happened to arrive in
     return [...ps].sort((a, b) => a.display_name.localeCompare(b.display_name)).map((p) => ({ type: "player" as const, p }));
   })();
+  // a scramble's teams have their own table (scrambleBody); every other column — and a scramble's riders — is a player's card
+  const scrambleTeams = game.game_type === "scramble" && cols.some((c) => c.type === "player" && !!c.altSide);
+  const ownCols = scrambleTeams ? cols.filter((c) => c.type === "player" && !c.altSide) : cols;
   const playerOrder = cols.filter((c): c is { type: "player"; p: Player } => c.type === "player").map((c) => c.p);
   // Yardage for the hole header: if every shown player is on the same tee, use that
   // tee's yardages (resolves even for older games whose holes_meta had none);
@@ -511,7 +523,7 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
   const holeCard = (i: number) => {
     const m = meta[i];
     return (
-      <div key={`hc${i}`} id={`grphole-${i}`} style={{ background: "#13352A", border: "1px solid #2E6B55", borderRadius: 10, padding: 8, marginBottom: 8 }}>
+      <div key={`hc${i}`} id={scrambleTeams ? `grphole-own-${i}` : `grphole-${i}`} style={{ background: "#13352A", border: "1px solid #2E6B55", borderRadius: 10, padding: 8, marginBottom: 8 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
           <span style={{ color: C.cream, fontSize: 18, fontWeight: 800, lineHeight: 1 }}>Hole {m.n}</span>
           <span style={{ color: "#CFE3D8", fontSize: 13 }}>Par <b style={{ color: C.cream }}>{m.par}</b>{(() => {
@@ -540,7 +552,7 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
           </div>
         ) : null}
         <div style={{ display: "flex", gap: 6 }}>
-          {cols.map((c, ci) => {
+          {ownCols.map((c, ci) => {
             if (c.type === "divider") return <div key={`hd${i}-${ci}`} style={{ width: 2, alignSelf: "stretch", background: "rgba(216,178,74,0.5)", borderRadius: 6, margin: "16px 1px 0" }} />;
             const p = c.p;
             const gross = p.scores?.[i] ?? null;
@@ -595,7 +607,7 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
     <div key={`sum${label}`} style={{ background: "#0A241C", border: "1px solid #2E6B55", borderRadius: 10, padding: 8, marginTop: 2, marginBottom: 8 }}>
       <div style={{ color: "#CFE3D8", fontSize: 11, fontWeight: 800, letterSpacing: 1.5, marginBottom: 8 }}>{label}</div>
       <div style={{ display: "flex", gap: 6 }}>
-        {cols.map((c, ci) => {
+        {ownCols.map((c, ci) => {
           if (c.type === "divider") return <div key={`sd${label}-${ci}`} style={{ width: 2, alignSelf: "stretch", background: "rgba(216,178,74,0.5)", borderRadius: 6, margin: "0 1px" }} />;
           const p = c.p;
           const s = sums(p, from, to);
@@ -676,7 +688,8 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
           <button onClick={onTakeOver} style={{ ...btn(true), fontSize: 11, padding: "5px 10px" }}>Keep score</button>
         </div>
       )}
-      {game.game_type === "scramble" ? scrambleBody() : (<>
+      {scrambleTeams ? scrambleBody() : null}
+      {!ownCols.length ? null : (<>
       <div style={{ display: "flex", gap: 12, marginBottom: 8, flexWrap: "wrap" }}>
         <span style={{ color: "#7FD0A0", fontSize: 11 }}>● under</span>
         <span style={{ color: "#6FA8DC", fontSize: 11 }}>● par</span>
@@ -741,10 +754,10 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
           );
         })()}
         <div style={{ display: "flex", gap: 6 }}>
-          {cols.map((c, ci) => {
+          {ownCols.map((c, ci) => {
             if (c.type === "divider") return <div key={`lg${ci}`} style={{ width: 2, alignSelf: "stretch", background: "rgba(216,178,74,0.5)", borderRadius: 6, margin: "0 1px" }} />;
             const p = c.p;
-            const prevP = (cols.slice(0, ci).reverse().find((x) => x.type !== "divider") as { p?: Player } | undefined)?.p ?? null;   // 212.62
+            const prevP = (ownCols.slice(0, ci).reverse().find((x) => x.type !== "divider") as { p?: Player } | undefined)?.p ?? null;   // 212.62
             return (
               <div key={p.id} data-match-col={matchOf?.(p) ?? undefined} data-card-col={p.display_name} style={{ flex: 1, minWidth: 0, textAlign: "center", padding: "4px 2px", borderBottom: `2px solid ${colorFor(p)}`,
                   ...(matchOf && prevP && matchOf(p) !== matchOf(prevP) ? { borderLeft: `1px solid ${C.borderCard}`, marginLeft: 4 } : {}) }}>
@@ -764,6 +777,8 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
                   <>
                     <div style={{ display: "flex", justifyContent: "center", marginBottom: 3 }}><Avatar src={p.avatar_url} name={p.display_name} cssSize="min(54px, 90%)" accent={colorFor(p)} /></div>
                     <div style={{ color: C.cream, fontSize: 12, fontWeight: 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.display_name}{p.is_guest ? " ·G" : ""}</div>
+                    {/* 212.186: plays along — on the card, counting for nothing in the contest */}
+                    {p.plays_along ? <div data-plays-along-tag style={{ display: "inline-block", background: C.gold, color: C.green, fontSize: 11, fontWeight: 800, letterSpacing: .4, borderRadius: 6, padding: "4px 10px", marginBottom: 2 }}>PLAYS ALONG</div> : null}
                     {(() => {
                       const matchHcp = meta.reduce((a, m) => a + recvFor(p, m.si), 0);
                       const courseHcp = meta.reduce((a, m) => a + indRecvFor(p, m.si), 0);
@@ -785,7 +800,7 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
           })}
         </div>
       </div>
-      {missingBanner}
+      {scrambleTeams ? null : missingBanner}
       {ldBand ? (
         <div data-team-band style={{ display: "flex", gap: 6, margin: "0 8px 6px" }}>
           {ldBand.map((sg, k) => (
@@ -832,7 +847,7 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
         const penN = p.penalties?.[edit.holeIdx] || 0;
         const sandOn = !!p.sand?.[edit.holeIdx];
         const recv = recvFor(p, m.si);
-        const order = playerOrder;
+        const order = cols.flatMap((c) => (c.type === "player" && !c.altSide ? [c.p] : []));   // 212.196: players, never a team's column
         const scoreLocked = sideCol?.altSide ? false : (!isMarker && !!p.user_id && p.user_id === user?.id); // alternate shot edits the SIDE; ordinary non-marker self-row stays stats-only
         const goNext = () => {
           if (sideCol?.altSide) {
@@ -957,7 +972,10 @@ export function GroupsBuilder({ game, players, onSetTeeGroup, onSetUnitGroup, on
   const teamGroupsOwnStructure = sh.usesTeams && (game.game_type === "fourball" || game.game_type === "alt_shot" || game.game_type === "trifecta" || game.game_type === "scramble"
     || sh.skinsStyle === "team_2v2");   // 212.5: + a Ryder Cup scramble; 212.65: + best-ball team skins (a 2 v 2 game — its groups ARE its matches)
   const scoringStarted = players.some((p) => (p.scores || []).some((x) => x != null) || p.group_locked) || !!game.alt_shot_scoring_started_at;
-  if (sh.usesFoursomes && foursomes.length && !teamGroupsOwnStructure) {
+  // 212.188 (owner, Dec 27: a 3 v 3 Lowdown with 12 players had to go out as four threesomes): a Lowdown's teams are who
+  // SCORES together, own ball — who RIDES together is free, any 2–4 mix, so its units are the players, not its teams
+  const lowdownFree = game.game_type === "lowdown";
+  if (sh.usesFoursomes && foursomes.length && !teamGroupsOwnStructure && !lowdownFree) {
     units = foursomes.map((f, i) => ({
       id: f.id || `f${i}`,
       label: f.name || `Foursome ${i + 1}`,
@@ -968,10 +986,22 @@ export function GroupsBuilder({ game, players, onSetTeeGroup, onSetUnitGroup, on
       const members = [byKey(pr.a), byKey(pr.b)].filter((p): p is Player => !!p);
       return { id: `m${i}`, label: members.map((m) => m.display_name).join(" v ") || `Match ${i + 1}`, members };
     });
+    // 212.186: a player who plays along is in no match — their own unit, so they can ride with a group
+    const paired = new Set(pairings.flatMap((pr) => [pr.a, pr.b]));
+    for (const p of sortByName(players.filter((x) => x.plays_along && !paired.has(pkey(x))))) units.push({ id: p.id, label: p.display_name, members: [p] });
   } else {
     units = sortByName(players).map((p) => ({ id: p.id, label: p.display_name, members: [p] }));   // 212.48: alphabetical
   }
 
+  // 212.184 (owner, Dec 27: "put the team name after each player so it is easier to create groups" — every team format,
+  // Cup or not): the team's name in its colour after the name, wherever a player is listed here
+  // 212.195: the shared tag — also a club Lowdown's own teams, which no player row carries
+  const teamOf = playerTeams(game, players);
+  const teamTag = (p: Player) => {
+    // 212.186: a player who plays along is tagged so nobody looks for their match
+    const along = p.plays_along ? <span data-plays-along-tag style={{ color: C.gold, fontSize: 11, fontWeight: 800, letterSpacing: .6, marginLeft: 6, whiteSpace: "nowrap" }}>PLAYS ALONG</span> : null;
+    return <><TeamTag team={teamOf(p)} />{along}</>;
+  };
   const unitGroup = (u: Unit): number | null => {
     const gs = Array.from(new Set(u.members.map((m) => m.tee_group ?? null)));
     return gs.length === 1 ? gs[0] : null;
@@ -985,14 +1015,16 @@ export function GroupsBuilder({ game, players, onSetTeeGroup, onSetUnitGroup, on
   const firstGroup = teeGroups.length ? Math.min(...teeGroups) : null;
 
   if (teamGroupsOwnStructure && Array.isArray(game.teams) && game.teams.length === 2) {
-    return <TeamGroupsBuilder game={game} players={players} onClearGroups={onClearGroups} clearGroupsBlocked={clearGroupsBlocked} onSetTeamGroupSlot={onSetTeamGroupSlot} onSetAltShotFirstDriver={onSetAltShotFirstDriver} onSetTrifectaPairing={onSetTrifectaPairing} onBalanceMatchups={onBalanceMatchups} onRandomize={onRandomize} canRandomize={canRandomize} randomizeReason={randomizeReason} randomizing={randomizing} />;
+    return <TeamGroupsBuilder game={game} players={players} onSetTeeGroup={onSetTeeGroup} onClearGroups={onClearGroups} clearGroupsBlocked={clearGroupsBlocked} onSetTeamGroupSlot={onSetTeamGroupSlot} onSetAltShotFirstDriver={onSetAltShotFirstDriver} onSetTrifectaPairing={onSetTrifectaPairing} onBalanceMatchups={onBalanceMatchups} onRandomize={onRandomize} canRandomize={canRandomize} randomizeReason={randomizeReason} randomizing={randomizing} />;
   }
 
   return (
     <div style={{ background: C.greenLight, borderRadius: 14, padding: 16, marginTop: 12 }}>
       <Eyebrow>GROUPS · WHO TEES OFF TOGETHER</Eyebrow>
       <div style={{ color: C.sage, fontSize: 12, marginTop: 8 }}>
-        {teamGroupsOwnStructure
+        {lowdownFree
+          ? "Who tees off together — any mix of 2 to 4. A Lowdown team scores from its members' own cards wherever they play, so the groups needn't follow the teams."
+          : teamGroupsOwnStructure
           ? "Assign each player to a playing group. For Four-Ball and Alternate Shot, the two teams inside that group automatically define the match — no separate Matchups step."
           : foursomes.length
           ? "Each foursome is already a group — set the group number to order who tees off first."
@@ -1014,7 +1046,7 @@ export function GroupsBuilder({ game, players, onSetTeeGroup, onSetUnitGroup, on
           {onClearGroups && players.some((p) => p.tee_group != null) ? <GroupsStartOver onClear={onClearGroups} blocked={clearGroupsBlocked} disabled={randomizing} /> : null}
         </div>
       ) : null}
-      {onRandomize && (teamGroupsOwnStructure || !foursomes.length) && !pairings.length && (
+      {onRandomize && (teamGroupsOwnStructure || !foursomes.length || lowdownFree) && !pairings.length && (
         <div style={{ marginTop: 12 }}>
           <button
             onClick={() => { if (canRandomize) onRandomize(); }}
@@ -1041,7 +1073,9 @@ export function GroupsBuilder({ game, players, onSetTeeGroup, onSetUnitGroup, on
         return (
           <div key={u.id} style={{ background: C.greenLight, borderRadius: 10, padding: 12, marginTop: 10, border: `1px solid ${C.borderCard}`, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
             <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ color: C.cream, fontWeight: 700, fontSize: 14, overflow: "hidden", textOverflow: "ellipsis" }}>{u.label}</div>
+              <div style={{ color: C.cream, fontWeight: 700, fontSize: 14, overflow: "hidden", textOverflow: "ellipsis" }}>
+                {u.members.length === 1 ? <>{u.label}{teamTag(u.members[0])}</> : u.members.map((m, k) => <React.Fragment key={m.id}>{k ? <span style={{ color: C.sage, fontWeight: 500 }}> v </span> : null}{m.display_name}{teamTag(m)}</React.Fragment>)}
+              </div>
               <div style={{ color: C.sage, fontSize: 11 }}>{u.members.length} player{u.members.length === 1 ? "" : "s"}</div>
             </div>
             {(() => {
@@ -1069,7 +1103,7 @@ export function GroupsBuilder({ game, players, onSetTeeGroup, onSetUnitGroup, on
                 <div style={{ marginTop: 8, color: C.cream, fontSize: 13, lineHeight: 1.7 }}>
                   {mem.map((p) => {
                     const sponsor = p.is_guest && p.guest_of ? (players.find((m) => m.user_id === p.guest_of)?.display_name || null) : null;
-                    return <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 7 }}><Avatar src={p.avatar_url} name={p.display_name} size={20} enlargeable={false} /><span>{p.display_name}{sponsor ? <span style={{ color: C.sage, fontSize: 11 }}> · guest of {sponsor}</span> : null}</span></div>;
+                    return <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 7 }}><Avatar src={p.avatar_url} name={p.display_name} size={20} enlargeable={false} /><span>{p.display_name}{teamTag(p)}{sponsor ? <span style={{ color: C.sage, fontSize: 11 }}> · guest of {sponsor}</span> : null}</span></div>;
                   })}
                 </div>
                 {game.game_type === "alt_shot" && Array.isArray(game.teams) && game.teams.length === 2 && (() => {
@@ -1100,9 +1134,11 @@ export function GroupsBuilder({ game, players, onSetTeeGroup, onSetUnitGroup, on
   );
 }
 
-export function TeamGroupsBuilder({ game, players, onSetTeamGroupSlot, onSetAltShotFirstDriver, onSetTrifectaPairing, onRandomize, onBalanceMatchups, onClearGroups, clearGroupsBlocked, canRandomize, randomizeReason, randomizing }: {
+export function TeamGroupsBuilder({ game, players, onSetTeeGroup, onSetTeamGroupSlot, onSetAltShotFirstDriver, onSetTrifectaPairing, onRandomize, onBalanceMatchups, onClearGroups, clearGroupsBlocked, canRandomize, randomizeReason, randomizing }: {
   game: Game;
   players: Player[];
+  /** 212.186: a player who plays along rides with a group (in no unit) */
+  onSetTeeGroup?: (p: Player, group: number | null) => Promise<void>;
   onSetTeamGroupSlot?: (current: Player | null, next: Player | null, group: number) => Promise<void>;
   onSetAltShotFirstDriver?: (foursomeId: string, side: "a" | "b", playerKey: string) => Promise<void>;
   onSetTrifectaPairing?: (foursomeId: string, cross: boolean) => Promise<void>;
@@ -1115,6 +1151,8 @@ export function TeamGroupsBuilder({ game, players, onSetTeamGroupSlot, onSetAltS
   randomizing: boolean;
 }) {
   const teams = game.teams!;
+  const teamOf = playerTeams(game, players);   // 212.195
+  const teamNameOfPlayer = (p: Player | null) => { const t = p ? teamOf(p) : null; return t ? ` · ${t.name}` : ""; };
   // 212.5: players per side in each group — 2 for four-ball / alternate shot / trifecta; a Ryder Cup scramble
   // session's own size (2, 3 or 4)
   const perSide = game.game_type === "scramble" ? Number(game.scramble_team_size) || 2 : 2;
@@ -1124,17 +1162,18 @@ export function TeamGroupsBuilder({ game, players, onSetTeamGroupSlot, onSetAltS
   const label = (p: Player) => `${p.display_name} · PH ${ph(p)}`;
   const assignedGroups = players.map((p) => p.tee_group).filter((g): g is number => g != null);
   const maxExisting = assignedGroups.length ? Math.max(...assignedGroups) : 0;
-  const groupCount = Math.max(1, maxExisting, Math.ceil(Math.max(...teams.map((t) => players.filter((p) => p.team === t.key).length)) / perSide));
-  const unassigned = players.filter((p) => p.tee_group == null && !p.no_show);
+  const groupCount = Math.max(1, maxExisting, Math.ceil(Math.max(...teams.map((t) => players.filter((p) => p.team === t.key && !p.plays_along).length)) / perSide));   // 212.186: the field
+  const unassigned = players.filter((p) => p.tee_group == null && !p.no_show && !p.plays_along);
+  const along = sortByName(players.filter((p) => p.plays_along && !p.no_show));   // 212.186: ride with a group, in no unit
   // 212.45: a group is ready at two a side — or as the one 2 v 1 group an odd four-ball / trifecta field allows (lib/grouping)
-  const groupSides = (group: number) => teams.map((t) => players.filter((p) => p.tee_group === group && p.team === t.key && !p.no_show).length) as [number, number];
+  const groupSides = (group: number) => teams.map((t) => players.filter((p) => p.tee_group === group && p.team === t.key && !p.no_show && !p.plays_along).length) as [number, number];
   const shortGroups = Array.from({ length: groupCount }, (_, i) => groupSides(i + 1)).filter(([x, y]) => (x > 0 || y > 0) && !(x === perSide && y === perSide)).length;
   const groupReady = (group: number) => { const [x, y] = groupSides(group); return groupShapeOk(game.game_type, x, y, shortGroups, perSide); };
   const readyCount = Array.from({ length: groupCount }, (_, i) => i + 1).filter(groupReady).length;
   const scoringStarted = players.some((p) => (p.scores || []).some((score) => score != null) || p.group_locked) || !!game.alt_shot_scoring_started_at;
 
   const selectFor = (teamKey: string, group: number, slot: number) => {
-    const inGroup = players.filter((p) => p.team === teamKey && p.tee_group === group && !p.no_show);
+    const inGroup = players.filter((p) => p.team === teamKey && p.tee_group === group && !p.no_show && !p.plays_along);
     const current = inGroup[slot] || null;
     const choices = teamGroupSlotChoices(players, teamKey, group, current?.id || null);
     return (
@@ -1149,7 +1188,7 @@ export function TeamGroupsBuilder({ game, players, onSetTeamGroupSlot, onSetAltS
         style={{ ...inputStyle, width: "100%", minWidth: 0, padding: "8px 12px", fontSize: 12 }}
       >
         <option value="">{current ? "Move to unassigned" : "Select player…"}</option>
-        {choices.sort(byName).map((p) => <option key={p.id} value={p.id}>{label(p)}{p.tee_group != null && p.id !== current?.id ? ` · Group ${p.tee_group}` : ""}</option>)}
+        {choices.sort(byName).map((p) => <option key={p.id} value={p.id}>{p.display_name}{teamNameOfPlayer(p)} · PH {ph(p)}{p.tee_group != null && p.id !== current?.id ? ` · Group ${p.tee_group}` : ""}</option>)}
       </select>
     );
   };
@@ -1187,10 +1226,20 @@ export function TeamGroupsBuilder({ game, players, onSetTeamGroupSlot, onSetAltS
         })}
       </div>
 
+      {along.length ? <div data-plays-along-riders style={{ marginTop: 10, padding: "8px 12px", borderBottom: `1px solid ${C.borderGreen}` }}>
+        <div style={{ color: C.gold, fontSize: 11, fontWeight: 800, letterSpacing: 1 }}>PLAYS ALONG</div>
+        <div style={{ color: C.sage, fontSize: 11, marginTop: 4, lineHeight: 1.4 }}>In no match — pick the group they ride with (their scores go on that group's card), or a group of their own.</div>
+        {along.map((p) => <label key={p.id} style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 8, color: C.cream, fontSize: 13, fontWeight: 700 }}><span style={{ flex: 1, minWidth: 0 }}>{p.display_name}<TeamTag team={teamOf(p)} /></span>
+          <select aria-label={`Group for ${p.display_name}`} value={p.tee_group ?? ""} disabled={!onSetTeeGroup || scoringStarted} onChange={(e) => void onSetTeeGroup?.(p, e.target.value === "" ? null : Number(e.target.value))} style={{ ...inputStyle, width: 150, flexShrink: 0, padding: "8px 12px", fontSize: 12 }}>
+            <option value="">Pick a group…</option>
+            {Array.from({ length: groupCount }, (_, i) => i + 1).map((g) => <option key={g} value={g}>Rides with group {g}</option>)}
+            <option value={groupCount + 1}>Own group (group {groupCount + 1}, their own card)</option>
+          </select></label>)}
+      </div> : null}
       <div style={{ display: "flex", justifyContent: "space-between", gap: 10, color: C.sage, fontSize: 11, marginTop: 12 }}><b style={{ color: C.cream }}>{readyCount} of {groupCount} groups ready</b><span>{players.filter((p) => !p.no_show).length} players · {groupCount} matches</span></div>
 
       {Array.from({ length: groupCount }, (_, i) => i + 1).map((group) => {
-        const sides = teams.map((t) => players.filter((p) => p.team === t.key && p.tee_group === group && !p.no_show));
+        const sides = teams.map((t) => players.filter((p) => p.team === t.key && p.tee_group === group && !p.no_show && !p.plays_along));
         const ready = groupReady(group);   // 212.45: two a side, or the one allowed 2 v 1
         const extras = sides.flatMap((side) => side.slice(perSide));
         const f = foursomes.find((x) => [...x.a, ...x.b].some((key) => players.some((p) => p.tee_group === group && pkey(p) === key)));
@@ -1200,9 +1249,9 @@ export function TeamGroupsBuilder({ game, players, onSetTeamGroupSlot, onSetAltS
             <div style={{ display: "flex", color: teamColour(t, ti), fontSize: 12, fontWeight: 800, marginBottom: 7 }}><span>{t.name}</span><span style={{ marginLeft: "auto", color: C.sage, fontSize: 11 }}>{sides[ti].length}/{perSide} selected</span></div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(145px,1fr))", gap: 7 }}>{Array.from({ length: perSide }, (_, slot) => <React.Fragment key={slot}>{selectFor(t.key, group, slot)}</React.Fragment>)}</div>
           </div>)}
-          {extras.map((p) => <button key={p.id} disabled={scoringStarted} onClick={() => void onSetTeamGroupSlot?.(p, null, group)} style={{ ...btn(false), width: "100%", marginTop: 7, color: C.overRedDark, fontSize: 11, opacity: scoringStarted ? .62 : 1 }}>Move extra player {p.display_name} to unassigned</button>)}
+          {extras.map((p) => <button key={p.id} disabled={scoringStarted} onClick={() => void onSetTeamGroupSlot?.(p, null, group)} style={{ ...btn(false), width: "100%", marginTop: 7, color: C.overRedDark, fontSize: 11, opacity: scoringStarted ? .62 : 1 }}>Move extra player {p.display_name}{teamNameOfPlayer(p)} to unassigned</button>)}
           {game.game_type === "alt_shot" && ready && f ? <div style={{ marginTop: 10, borderTop: `1px solid ${C.borderGreen}`, paddingTop: 9 }}>
-            {(["a", "b"] as const).map((side, si) => <label key={side} style={{ display: "block", color: C.sage, fontSize: 11, marginTop: si ? 8 : 0 }}>{teams[si].name} · tees off first<select value={(side === "a" ? f.a_first : f.b_first) || ""} onChange={(e) => e.target.value && onSetAltShotFirstDriver?.(f.id, side, e.target.value)} style={{ ...inputStyle, width: "100%", marginTop: 3, padding: "8px 12px", fontSize: 12 }}><option value="">Select player…</option>{f[side].map((id) => <option key={id} value={id}>{byKey(id)?.display_name || id}</option>)}</select></label>)}
+            {(["a", "b"] as const).map((side, si) => <label key={side} style={{ display: "block", color: C.sage, fontSize: 11, marginTop: si ? 8 : 0 }}>{teams[si].name} · tees off first<select value={(side === "a" ? f.a_first : f.b_first) || ""} onChange={(e) => e.target.value && onSetAltShotFirstDriver?.(f.id, side, e.target.value)} style={{ ...inputStyle, width: "100%", marginTop: 3, padding: "8px 12px", fontSize: 12 }}><option value="">Select player…</option>{f[side].map((id) => <option key={id} value={id}>{byKey(id)?.display_name || id}{teamNameOfPlayer(byKey(id))}</option>)}</select></label>)}
           </div> : null}
           {game.game_type === "trifecta" && ready && f ? <div style={{ marginTop: 10, borderTop: `1px solid ${C.borderGreen}`, paddingTop: 9 }}>
             <div style={{ color: C.gold, fontSize: 11, fontWeight: 800, letterSpacing: 1 }}>SINGLES MATCHUPS</div>
@@ -1215,7 +1264,7 @@ export function TeamGroupsBuilder({ game, players, onSetTeamGroupSlot, onSetAltS
                 const selected = !!f.swap === cross;
                 return <button key={String(cross)} type="button" disabled={scoringStarted || !onSetTrifectaPairing} onClick={() => void onSetTrifectaPairing?.(f.id, cross)} style={{ ...btn(selected), width: "100%", textAlign: "left", padding: "8px 12px", opacity: scoringStarted ? .62 : 1 }}>
                   <div style={{ fontSize: 12, fontWeight: 800 }}>{selected ? "✓ " : ""}{cross ? "Cross" : "Straight"}</div>
-                  {pairs.map(([a, b]) => <div key={`${a}-${b}`} style={{ fontSize: 11, fontWeight: 500, marginTop: 4, overflowWrap: "anywhere", lineHeight: 1.3 }}>{byKey(a)?.display_name || "—"} vs {byKey(b)?.display_name || "—"}</div>)}
+                  {pairs.map(([a, b]) => <div key={`${a}-${b}`} style={{ fontSize: 11, fontWeight: 500, marginTop: 4, overflowWrap: "anywhere", lineHeight: 1.3 }}>{[a, b].map((k, i) => { const q = byKey(k); return <React.Fragment key={i}>{i ? " vs " : ""}{q?.display_name || "—"}{q ? <TeamTag team={teamOf(q)} plain /> : null}</React.Fragment>; })}</div>)}
                 </button>;
               })}
             </div>

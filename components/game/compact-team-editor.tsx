@@ -14,7 +14,7 @@ import { TeamColourDot, type TeamColours } from "@/components/team-colour-dot";
 import { inputStyle } from "@/components/ui";
 import type { Game, Player } from "@/lib/game-types";
 
-export function CompactTeamEditor({ game, players, onSetTeam, onBalanceTeams, onRenameTeams, onSetTeamColours, onStartOver, isBlocked, locked }: {
+export function CompactTeamEditor({ game, players, onSetTeam, onBalanceTeams, onRenameTeams, onSetTeamColours, onStartOver, onSetPlaysAlong, isBlocked, locked }: {
   game: Game; players: Player[];
   onSetTeam: (p: Player, team: string | null) => Promise<void>;
   onBalanceTeams?: () => Promise<{ changed: number; summary: string; unrated: string[] } | null>;
@@ -25,6 +25,9 @@ export function CompactTeamEditor({ game, players, onSetTeam, onBalanceTeams, on
   isBlocked?: (p: Player) => string | null;
   /** 212.68: a Ryder Cup session — the Cup set the sides, names and colours; shown, not editable. */
   locked?: { reason: string };
+  /** 212.186 (owner, Dec 27): a player who PLAYS ALONG — on the course on their own card, counting for nothing here.
+   *  Shown as a square toggle after the team buttons; when set, the row is tagged and the side totals leave them out. */
+  onSetPlaysAlong?: (p: Player, next: boolean) => Promise<void>;
 }) {
   const teams = (Array.isArray(game.teams) ? game.teams : []).slice(0, 2);
   const [msg, setMsg] = React.useState<string | null>(null), [busy, setBusy] = React.useState(false);
@@ -42,7 +45,7 @@ export function CompactTeamEditor({ game, players, onSetTeam, onBalanceTeams, on
           live name re-labelled every button as you typed, and an emptied name snapped back to "Team 1". */}
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         {teams.map((t, ti) => {
-          const mine = live.filter((p) => p.team === t.key), col = teamColour(t, ti);
+          const mine = live.filter((p) => p.team === t.key && !p.plays_along), col = teamColour(t, ti);
           const both: [{ name: string; color: string | null }, { name: string; color: string | null }] = [
             { name: teams[0]?.name ?? "Team 1", color: (teams[0] as { color?: string | null })?.color ?? null },
             { name: teams[1]?.name ?? "Team 2", color: (teams[1] as { color?: string | null })?.color ?? null }];
@@ -100,8 +103,16 @@ export function CompactTeamEditor({ game, players, onSetTeam, onBalanceTeams, on
             <div key={p.id} data-compact-player={p.display_name} style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 12px", margin: "0 -12px", borderTop: "1px solid rgba(255,255,255,.07)" }}>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ color: C.cream, fontWeight: 700, fontSize: 14, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.display_name}</div>
-                <div style={{ color: p.team ? C.sage : C.gold, fontSize: 11 }}>{p.team ? `plays ${plays(p)}` : `plays ${plays(p)} · no team yet`}</div>
+                <div style={{ color: p.plays_along ? C.gold : p.team ? C.sage : C.gold, fontSize: 11 }}>{p.plays_along ? `plays ${plays(p)} · plays along — counts for nothing here` : p.team ? `plays ${plays(p)}` : `plays ${plays(p)} · no team yet`}</div>
               </div>
+              {onSetPlaysAlong ? (
+                <button data-plays-along={p.display_name} aria-pressed={!!p.plays_along} title={p.plays_along ? "Playing along — tap to count them again" : "Plays along: on the course on their own card, counting for nothing in this game"}
+                  onClick={() => void onSetPlaysAlong(p, !p.plays_along)}
+                  style={{ width: 44, height: 44, borderRadius: 8, padding: 0, fontSize: 11, fontWeight: 800, cursor: "pointer", lineHeight: 1.1,
+                    background: "transparent", color: p.plays_along ? C.gold : C.sage, border: `1px solid ${p.plays_along ? C.gold : C.borderGreen}` }}>
+                  {p.plays_along ? "Along ✓" : "Along"}
+                </button>
+              ) : null}
               {teams.map((t, ti) => {
                 const on = p.team === t.key, col = teamColour(t, ti);
                 return (

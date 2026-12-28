@@ -103,7 +103,7 @@ export function lowdownPoolSize(game: LowdownGame, teams: LowdownTeam[], players
   if (new Set(sizes).size > 1 && game.lowdown_rotation === false) return null;
   return Math.min(...sizes);
 }
-const inPlay = (p: LowdownPlayer | undefined) => !!p && (!p.no_show || (p.scores || []).some((x) => x != null && x > 0));
+const inPlay = (p: LowdownPlayer | undefined) => !!p && !p.plays_along && (!p.no_show || (p.scores || []).some((x) => x != null && x > 0));   // 212.186
 /** A team's members in the field, line-up order (without players: everyone). */
 function fieldOf(members: string[], players?: LowdownPlayer[]): string[] {
   if (!players) return members;
@@ -168,7 +168,7 @@ export function lowdownCards(game: LowdownGame, players: LowdownPlayer[]): Lowdo
       const playing = field.filter((k) => {
         if (sitting.includes(k)) return false;
         const p = byKey.get(k)!; const g = p.scores?.[i];
-        return !p.no_show || (g != null && g > 0);
+        return !p.plays_along && (!p.no_show || (g != null && g > 0));
       });
       const nets: Record<string, number | null> = {};
       const grossOf: Record<string, number> = {};
@@ -345,14 +345,14 @@ export function lowdownSitOuts(game: LowdownGame, players?: LowdownPlayer[]): Ma
 
 /** Setup is complete: every player on exactly one team of 2–4, enough players for the scores that count, Cup matches
  *  exactly the session's size. Reuses the scramble rules for placement; adds the Lowdown's own. */
-export function lowdownSetupProblem(groups: ScrambleGroup[] | null | undefined, playerKeys: string[], opts: { count: number; exact?: number | null; sideNames?: [string, string]; noShows?: { key: string; name: string }[] }): string | null {
+export function lowdownSetupProblem(groups: ScrambleGroup[] | null | undefined, playerKeys: string[], opts: { count: number; exact?: number | null; sideNames?: [string, string]; noShows?: { key: string; name: string; along?: boolean }[] }): string | null {
   const gs = groups || [];
   if (!gs.length) return "Make the teams — Setup → Teams.";
   const placed = gs.flatMap((g) => [...g.a, ...g.b]);
   if (new Set(placed).size !== placed.length) return "A player is on two teams.";
   for (const ns of opts.noShows ?? []) {
     const t = scrambleTeamsOf(gs, opts.sideNames).find((x) => x.members.includes(ns.key));
-    if (t) return `${ns.name} is marked as a no-show but is on ${t.name} — take them off the team, or return them to play.`;
+    if (t) return ns.along ? `${ns.name} plays along but is on ${t.name} — take them off the team, or count them again.` : `${ns.name} is marked as a no-show but is on ${t.name} — take them off the team, or return them to play.`;
   }
   const missing = playerKeys.filter((k) => !placed.includes(k)).length;
   if (missing) return `${missing} player${missing === 1 ? " isn't" : "s aren't"} on a team yet.`;

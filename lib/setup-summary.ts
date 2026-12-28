@@ -28,6 +28,7 @@ export type SummaryPlayer = {
   team?: string | null;
   tee_group?: number | null;
   no_show?: boolean | null;
+  plays_along?: boolean | null;
 };
 
 export type SummaryGame = {
@@ -140,6 +141,7 @@ export function buildSetupSummary(game: SummaryGame, players: SummaryPlayer[]): 
     if (!dom || p.tee_name !== dom.tee) bits.push(`${val(p.tee_name)} tees`);
     if (showGroup && p.tee_group != null) bits.push(`Grp ${p.tee_group}`);
     if (p.no_show) bits.push("no-show");
+    if (p.plays_along) bits.push("plays along");
     lines.push(`  ${p.display_name}  \u2014  ${bits.join(" \u00b7 ")}`);
   }
 

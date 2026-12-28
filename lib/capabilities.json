@@ -14,7 +14,7 @@
       "editions": [
         "all"
       ],
-      "body": "Create teams and scheduled sessions. Follow match points, standings and the overall result across your event."
+      "body": "Create teams and scheduled sessions. Follow match points, standings and the overall result across your event. A side one short? The odd player plays along — own card, no match."
     },
     {
       "title": "Live, shared scoring",
@@ -49,7 +49,7 @@
       "editions": [
         "all"
       ],
-      "body": "Save courses and tees in your club library. Corrections apply to your club first, with admin review before other clubs see them."
+      "body": "Save courses and tees in your club library, or scan a scorecard to add a course the directory doesn't have. Corrections apply to your club first, with admin review before other clubs see them."
     },
     {
       "title": "Split costs, settle up",
@@ -78,13 +78,16 @@
         "all"
       ],
       "body": "Save scores on your phone when the signal drops, then sync when connected. Phone alerts keep your group in the loop."
+    },
+    {
+      "title": "Tee Times",
+      "body": "Post a round, collect In / Out / Maybe, name a captain, send reminders, make the game from the sign-ups. A tee time for a Ryder Cup goes to its roster only.",
+      "editions": [
+        "all"
+      ]
     }
   ],
   "tgcExclusives": [
-    {
-      "title": "Tee Times",
-      "body": "Schedule, collect RSVPs, name a captain, send reminders, export to WhatsApp."
-    },
     {
       "title": "The money game",
       "body": "Automatic Stableford bet settlement; winners and losers split, posted to Money."

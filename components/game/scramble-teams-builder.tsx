@@ -5,6 +5,7 @@
 // when their last player moves. "Make balanced teams of 2 / 3 / 4" is a shortcut. Captains only: each player is their
 // own team. (A Ryder Cup scramble builds its matches in Setup → Groups — 212.5.) Saving also sets tee groups.
 import { noSplit } from "@/lib/no-split";
+import { playerTeams, TeamTag } from "@/components/game/team-tag";
 import React, { useState } from "react";
 import { sortByName } from "@/lib/names";
 import { C } from "@/lib/golf";
@@ -33,8 +34,10 @@ function slotsOf(groups: ScrambleGroup[], mode: "field" | "match", sideNames: [s
   return out;
 }
 
-export function ScrambleTeamsBuilder({ game, players, readOnly, onSave, teamSize: pickedSize }: {
+export function ScrambleTeamsBuilder({ game, players, readOnly, onSave, teamSize: pickedSize, onSetPlaysAlong }: {
   game: Game; players: Player[]; readOnly: boolean; onSave: (groups: ScrambleGroup[]) => Promise<void> | void;
+  /** 212.186: a player who plays along — on the course on their own card, on no team; the toggle after each name */
+  onSetPlaysAlong?: (p: Player, next: boolean) => Promise<void>;
   /** 212.142: the team size picked on Format (Create's draft); Manage Game reads the game's own (or the teams') */
   teamSize?: 1 | 2 | 3 | 4 | null;
 }) {
@@ -52,18 +55,20 @@ export function ScrambleTeamsBuilder({ game, players, readOnly, onSave, teamSize
   const mode = game.scramble_mode === "match" || (lowdown && Array.isArray(game.teams) && game.teams.length === 2) ? "match" : "field";
   const method = scrambleMethodOf(game);
   const nh = Array.isArray(game.holes_meta) ? game.holes_meta.length : 18;
-  const live = players.filter((p) => !p.no_show);
+  const live = players.filter((p) => !p.no_show && !p.plays_along);
   // 212.33 (owner, staging game 386503): no-shows keep their team place, so they are SHOWN — listed below the players
   // and marked inside their team. They used to be hidden while still counted: a team "had a player" but showed none.
-  const out = players.filter((p) => p.no_show);
+  const out = players.filter((p) => p.no_show || p.plays_along);   // 212.186: + plays along
   const byKey = new Map(players.map((p) => [pkey(p), p]));
   const ch = (p: Player) => Number(chBasis(p, game.course_par, nh >= 18 ? undefined : nh) ?? 0);
   const groups = (Array.isArray(game.foursomes) ? game.foursomes : []) as unknown as ScrambleGroup[];
   const cup = Array.isArray(game.teams) && game.teams.length === 2 ? cupSideNames(game) : null;
+  // 212.184 / 212.195: the Cup side after the name. A club game's own teams are what this screen picks — each row's selector says it
+  const sideOf = cup ? playerTeams(game, players) : () => null;
   const nameOfKey = (k: string) => byKey.get(k)?.display_name;
   const slots = slotsOf(groups, mode, mode === "match" ? cup : null, nameOfKey);
   const slotOf = (key: string) => slots.findIndex((t) => t.members.includes(key));
-  const noShows = out.map((p) => ({ key: pkey(p), name: p.display_name }));
+  const noShows = out.map((p) => ({ key: pkey(p), name: p.display_name, along: !p.no_show && !!p.plays_along }));
   const problem = lowdown
     ? lowdownSetupProblem(groups, live.map(pkey), { count: lowdownCountOf(game), noShows, exact: mode === "match" ? (game.lowdown_team_size ?? null) : null })
     : scrambleSetupProblem(groups, live.map(pkey), mode, { size: captains ? 1 : null, method, noShows });
@@ -72,7 +77,7 @@ export function ScrambleTeamsBuilder({ game, players, readOnly, onSave, teamSize
   const count = lowdownCountOf(game);
   // the rotation runs over the players in the field (a no-show who never scored isn't in it) — the engine's rule
   const scored = (k: string) => (byKey.get(k)?.scores || []).some((x) => x != null && x > 0);
-  const fieldOf = (members: string[]) => members.filter((k) => !byKey.get(k)?.no_show || scored(k));
+  const fieldOf = (members: string[]) => members.filter((k) => !byKey.get(k)?.plays_along && (!byKey.get(k)?.no_show || scored(k)));
   const fieldSizes = slots.map((t) => fieldOf(t.members).length).filter((n) => n > 0);
   const pool = fieldSizes.length ? Math.min(...fieldSizes) : null;
   const rotate = lowdown && new Set(fieldSizes).size > 1 && game.lowdown_rotation !== false;
@@ -149,7 +154,7 @@ export function ScrambleTeamsBuilder({ game, players, readOnly, onSave, teamSize
   // keeps one card for every team in it. Shown from the players' SAVED tee groups (what scoring uses); a change pins
   // every team's group (foursomes[].tee) so later team edits keep the plan; lib/scramble-teams applies the rules.
   const teams = mode === "field" ? groups.filter((g) => g.a.length + g.b.length > 0) : [];
-  const showGroups = teams.length >= 2 && teams.some((g) => g.a.length + g.b.length <= 2);
+  const showGroups = !lowdown && teams.length >= 2 && teams.some((g) => g.a.length + g.b.length <= 2);   // 212.188: a Lowdown's groups are free — their own editor
   const plan = scrambleTeeGroups(groups, mode, captains);
   const groupOf = (g: ScrambleGroup) => {
     const saved = [...g.a, ...g.b].map((k) => byKey.get(k)?.tee_group).filter((x): x is number => typeof x === "number");
@@ -214,7 +219,8 @@ export function ScrambleTeamsBuilder({ game, players, readOnly, onSave, teamSize
       {problem ? <div data-scramble-problem style={{ color: C.gold, fontSize: 12.5, marginTop: 10 }}>{problem}</div> : null}
 
       {/* PLAYERS — one column, a team selector on the right (212.142: with "Pick my own", or when someone isn't on a team) */}
-      {pickOwn || captains || live.some((p) => slotOf(pkey(p)) < 0) || out.some((p) => slotOf(pkey(p)) >= 0) ? (<>
+      {/* 212.193: also whenever someone plays along or is a no-show — the balanced view said nothing about them */}
+      {pickOwn || captains || live.some((p) => slotOf(pkey(p)) < 0) || out.length ? (<>
       <div style={{ color: C.gold, fontSize: 11, fontWeight: 800, letterSpacing: 1, marginTop: 14 }}>PLAYERS</div>
       <div data-scramble-players style={{ background: C.greenLight, borderRadius: 12, padding: "8px 12px", marginTop: 6 }}>
         {sortByName(live).map((p, i) => {   /* 212.48: alphabetical by first name */
@@ -222,8 +228,13 @@ export function ScrambleTeamsBuilder({ game, players, readOnly, onSave, teamSize
           return (
             <div key={p.id} data-scramble-player={p.display_name} style={{ display: "flex", alignItems: "center", gap: 10, marginTop: i ? 8 : 0, paddingTop: i ? 8 : 0, borderTop: i ? `1px solid ${C.borderGreen}` : "none" }}>
               <span style={{ flex: 1, minWidth: 0, color: C.cream, fontSize: 13.5, fontWeight: 700 }}>
-                {p.display_name}<span style={{ display: "block", color: C.sage, fontSize: 11, fontWeight: 500 }}>course hcp {ch(p).toFixed(1)}</span>
+                {p.display_name}<TeamTag team={sideOf(p)} /><span style={{ display: "block", color: C.sage, fontSize: 11, fontWeight: 500 }}>course hcp {ch(p).toFixed(1)}</span>
               </span>
+              {!readOnly && onSetPlaysAlong ? (
+                <button data-plays-along={p.display_name} aria-pressed={false} title="Plays along: on the course on their own card, on no team" disabled={busy}
+                  onClick={() => { if (at >= 0) place(k, ""); void onSetPlaysAlong(p, true); }}
+                  style={{ width: 44, height: 44, borderRadius: 8, padding: 0, fontSize: 11, fontWeight: 800, cursor: "pointer", flexShrink: 0, background: "transparent", color: C.sage, border: `1px solid ${C.borderGreen}` }}>Along</button>
+              ) : null}
               {readOnly ? <span style={{ color: C.cream, fontSize: 13 }}>{at >= 0 ? slots[at].name : "No team"}</span> : (
                 <select aria-label={`Team for ${p.display_name}`} disabled={busy} value={at >= 0 ? String(at) : ""} onChange={(e) => place(k, e.target.value)}
                   style={{ ...inputStyle, width: 150, flexShrink: 0, padding: "8px 12px", fontSize: 13 }}>
@@ -242,8 +253,12 @@ export function ScrambleTeamsBuilder({ game, players, readOnly, onSave, teamSize
           return (
             <div key={p.id} data-scramble-noshow={p.display_name} style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 8, paddingTop: 8, borderTop: `1px solid ${C.borderGreen}` }}>
               <span style={{ flex: 1, minWidth: 0, color: C.sage, fontSize: 13.5, fontWeight: 700 }}>
-                {p.display_name}<span style={{ display: "block", color: C.gold, fontSize: 11, fontWeight: 700 }}>No-show{at >= 0 ? ` · still on ${slots[at].name}` : ""}</span>
+                {p.display_name}<TeamTag team={sideOf(p)} /><span style={{ display: "block", color: C.gold, fontSize: 11, fontWeight: 700 }}>{p.no_show ? "No-show" : "Plays along — own card, counts for nothing here"}{at >= 0 ? ` · still on ${slots[at].name}` : ""}</span>
               </span>
+              {!readOnly && !p.no_show && p.plays_along && onSetPlaysAlong ? (
+                <button data-plays-along={p.display_name} aria-pressed title="Playing along — tap to count them again" disabled={busy} onClick={() => void onSetPlaysAlong(p, false)}
+                  style={{ width: 44, height: 44, borderRadius: 8, padding: 0, fontSize: 11, fontWeight: 800, cursor: "pointer", flexShrink: 0, background: "transparent", color: C.gold, border: `1px solid ${C.gold}`, lineHeight: 1.1 }}>Along ✓</button>
+              ) : null}
               {readOnly || at < 0 ? <span style={{ color: C.sage, fontSize: 13 }}>{at >= 0 ? slots[at].name : "No team"}</span> : (
                 <select aria-label={`Team for ${p.display_name}`} disabled={busy} value={String(at)} onChange={(e) => place(k, e.target.value)}
                   style={{ ...inputStyle, width: 150, flexShrink: 0, padding: "8px 12px", fontSize: 13 }}>

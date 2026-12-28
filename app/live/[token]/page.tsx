@@ -15,6 +15,7 @@ import {
   trifectaRowState, resultHoles } from "@/lib/golf";
 import { liveCh, liveLegs, liveStrokeSets, liveLowdownGame, liveLowdownPlayers, type LiveLeg, type LiveAltShotScore } from "@/lib/live-scoring";
 import { lowdownResults, lowdownSubtitle } from "@/lib/lowdown";
+import { LowdownMatchLedger } from "@/components/game/lowdown-ledger";   // 212.188
 import { shortNamer } from "@/lib/short-names";
 import { strokePace } from "@/lib/player-scoring";
 import { liveSkins } from "@/lib/live-skins";
@@ -865,6 +866,8 @@ function LiveLowdown({ data }: { data: LiveData }) {
           r.matches.map((m) => (
             <div key={`${m.a}-${m.b}`} style={{ borderTop: `1px solid ${C.line}`, padding: "8px 0" }}>
               <div style={{ fontWeight: 800, fontSize: 14 }}>{m.name ? `${m.name} · ` : ""}{m.aName} v {m.bName}</div>
+              {/* 212.188: the match's ledger — both teams hole by hole, as in the app */}
+              {m.status.thru > 0 ? <div style={{ marginTop: 6 }}><LowdownMatchLedger a={r.cards.find((c) => c.key === m.a)!} b={r.cards.find((c) => c.key === m.b)!} match={m} holes={meta as { n: number; par: number }[]} nameOf={(k) => name(k)} /></div> : null}
               <div style={{ color: C.faint, fontSize: 12 }}>{noSplit(m.status.thru === 0 ? "Not started" : m.status.decided ? (m.status.lead === 0 ? "Halved" : `${m.status.lead > 0 ? m.aName : m.bName} won ${m.status.result}`) : m.status.lead === 0 ? `All square thru ${m.status.thru}` : `${m.status.lead > 0 ? m.aName : m.bName} ${Math.abs(m.status.lead)} UP thru ${m.status.thru}`)}</div>
             </div>
           ))

@@ -37,8 +37,9 @@ const names = (side: { name: string; userId: string | null }[], skip?: string) =
 export function gameResultFor(game: Game, players: Player[], userId: string): GameResult {
   if (game.status !== "ended") return NONE;
   const holes = game.holes_meta?.length ?? 18;
-  const finishers = players.filter((p) => !p.no_show && PS.playerThru(p) >= holes);
+  const finishers = players.filter((p) => !p.no_show && !p.plays_along && PS.playerThru(p) >= holes);
   const meP = players.find((p) => p.user_id === userId);
+  if (meP?.plays_along && !meP.no_show) return { ...NONE, lines: [{ text: "Played along — your card counts for you, not in this game" }] };   // 212.186
   if (game.game_type === "stableford" || game.game_type === "stroke") {
     const me = finishers.find((p) => p.user_id === userId);
     if (!me) return meP ? { ...NONE, lines: [{ text: meP.no_show ? "Marked as a no-show" : "Your card wasn't completed, so there's no place" }] } : NONE;
@@ -158,7 +159,7 @@ export type GameRowSummary = { meta: string; result: string | null; caption: str
 /** Everything the row shows beyond its name: what the title doesn't already say, players, the headline result
  *  (with a caption for a record), and the detail lines — the matches, then your own line. */
 export function gameRowSummary(game: Game, players: Player[], userId: string, myRound: Round | null, teamRound: TeamRound | null): GameRowSummary {
-  const n = players.filter((p) => !p.no_show).length;
+  const n = players.filter((p) => !p.no_show && !p.plays_along).length;
   const ended = game.status === "ended";
   const day = (game as { played_at?: string | null }).played_at || game.created_at;   // played_at is on the row, not yet on the Game type
   const date = day ? new Date(String(day).slice(0, 10) + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" }) : null;

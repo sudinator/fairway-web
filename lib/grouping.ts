@@ -22,10 +22,28 @@ export type BuiltParties = {
   overflow: { sponsorUserId: string; guestIds: string[] }[]; // guests beyond a foursome
 };
 
-export type TeamGroupPlayer = { id: string; team?: string | null; tee_group?: number | null; no_show?: boolean | null };
+export type TeamGroupPlayer = { id: string; team?: string | null; tee_group?: number | null; no_show?: boolean | null; plays_along?: boolean | null };
 
 export function teamGroupSlotChoices<T extends TeamGroupPlayer>(players: T[], teamKey: string, group: number, currentId: string | null): T[] {
-  return players.filter((p) => p.team === teamKey && !p.no_show && (p.tee_group == null || p.id === currentId));
+  return players.filter((p) => p.team === teamKey && !p.no_show && !p.plays_along && (p.tee_group == null || p.id === currentId));
+}
+
+/** 212.189 (owner, Dec 27: a trifecta's plays-along player "in his own group" had no card — "own group" was NO group):
+ *  a player who plays along rides with a group. Once any groups exist, every rider without one gets the smallest
+ *  group with room (under 4), else a new group of their own — so they always have a card. Returns the placements. */
+export function placeRiders<T extends TeamGroupPlayer & { plays_along?: boolean | null }>(players: T[]): { id: string; group: number }[] {
+  const grouped = players.filter((p) => p.tee_group != null && !p.no_show);
+  if (!grouped.length) return [];
+  const size = new Map<number, number>();
+  grouped.forEach((p) => size.set(p.tee_group!, (size.get(p.tee_group!) ?? 0) + 1));
+  const out: { id: string; group: number }[] = [];
+  for (const r of players.filter((p) => p.plays_along && !p.no_show && p.tee_group == null)) {
+    const open = [...size.entries()].filter(([, n]) => n < 4).sort((a, b) => a[1] - b[1] || a[0] - b[0])[0];
+    const g = open ? open[0] : Math.max(0, ...size.keys()) + 1;
+    size.set(g, (size.get(g) ?? 0) + 1);
+    out.push({ id: r.id, group: g });
+  }
+  return out;
 }
 
 export function applyTeamGroupSlotMove<T extends TeamGroupPlayer>(players: T[], currentId: string | null, nextId: string | null, group: number): T[] {

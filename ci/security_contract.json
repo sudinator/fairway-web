@@ -79,6 +79,7 @@
   "claim_scoring_device(uuid,uuid,boolean,text)": "authenticated",
   "club_pending_signups(uuid)": "authenticated",
   "club_round_standings_data(uuid,integer)": "authenticated",
+  "confirm_session_pairings(uuid,text,boolean)": "authenticated",
   "course_api_status(text[])": "authenticated",
   "course_field_averages(uuid,text)": "authenticated",
   "course_owner_groups(uuid)": "authenticated",
@@ -132,6 +133,7 @@
   "group_cards(uuid)": "authenticated",
   "group_pay_roster(uuid)": "authenticated",
   "group_roster(uuid)": "authenticated",
+  "invite_tee_time_members(uuid,uuid[],boolean)": "authenticated",
   "is_admin()": "authenticated",
   "is_game_member(uuid)": "authenticated",
   "is_game_organizer(uuid)": "authenticated",
@@ -153,6 +155,7 @@
   "move_expense_event(uuid,uuid)": "authenticated",
   "my_push_delivery_log(integer)": "authenticated",
   "notify_signup_approvers(uuid,text,text)": "",
+  "open_tee_time_to_club(uuid)": "authenticated",
   "organizer_release_group_scoring(uuid,smallint)": "authenticated",
   "organizer_take_group_scoring(uuid,smallint)": "authenticated",
   "pending_course_reviews()": "authenticated",
@@ -210,16 +213,22 @@
   "send_nudge(uuid,uuid,text)": "authenticated",
   "send_season_wrapped(integer)": "",
   "send_tee_reminders()": "",
+  "session_game_complete(uuid)": "",
   "set_account_suspended(uuid,boolean,text)": "authenticated",
   "set_competition_share(uuid,boolean)": "authenticated",
   "set_event_closed(uuid,boolean)": "authenticated",
   "set_game_played_date(uuid,date)": "authenticated",
   "set_game_share(uuid,boolean)": "authenticated",
   "set_group_marker(uuid,boolean)": "authenticated",
+  "set_group_tee_kinds(uuid,jsonb)": "authenticated",
   "set_my_avatar(text)": "authenticated",
   "set_my_display_name(text)": "authenticated",
   "set_my_scorer(uuid,boolean)": "authenticated",
   "set_player_bets(uuid,boolean)": "authenticated",
+  "set_session_absent(uuid,uuid[])": "authenticated",
+  "set_session_actual_matches(uuid,integer,text)": "authenticated",
+  "set_session_pairings(uuid,text,jsonb)": "authenticated",
+  "set_session_play_along(uuid,uuid[])": "authenticated",
   "set_tee_group(uuid,smallint)": "authenticated",
   "set_tee_groups(uuid,jsonb)": "authenticated",
   "set_tee_time_captain(uuid,uuid)": "authenticated",
@@ -230,6 +239,8 @@
   "sweep_friction(boolean)": "authenticated",
   "sweep_stale_games()": "",
   "team_rounds_in_year(integer)": "",
+  "tee_time_readable_to(uuid,uuid)": "authenticated",
+  "tee_time_visible_to(uuid,uuid)": "authenticated",
   "update_game_contest(uuid,text,integer[],text,text)": "authenticated",
   "upsert_tee_time_rsvp(uuid,uuid,text,text[])": "authenticated",
   "valid_invite(text)": "",
@@ -302,6 +313,12 @@
    "cmd": "r",
    "roles": "authenticated",
    "using": "(EXISTS ( SELECT 1\n   FROM competitions c\n  WHERE ((c.id = competition_schedule_events.competition_id) AND (is_group_member(c.group_id, auth.uid()) OR is_admin()))))"
+  },
+  "competition_session_pairings.competition_session_pairings_select": {
+   "check": null,
+   "cmd": "r",
+   "roles": "authenticated",
+   "using": "(EXISTS ( SELECT 1\n   FROM (competition_sessions s\n     JOIN competitions c ON ((c.id = s.competition_id)))\n  WHERE ((s.id = competition_session_pairings.session_id) AND (is_group_member(c.group_id, auth.uid()) OR is_admin()))))"
   },
   "competition_sessions.competition_sessions_delete": {
    "check": null,
@@ -1035,6 +1052,12 @@
    "roles": "authenticated",
    "using": "is_admin()"
   },
+  "tee_time_invites.tti_select": {
+   "check": null,
+   "cmd": "r",
+   "roles": "public",
+   "using": "tee_time_readable_to(tee_time_id, auth.uid())"
+  },
   "tee_time_rsvps.ttr_delete": {
    "check": null,
    "cmd": "d",
@@ -1042,7 +1065,7 @@
    "using": "((user_id = auth.uid()) OR (EXISTS ( SELECT 1\n   FROM (tee_times t\n     JOIN group_members gm ON ((gm.group_id = t.group_id)))\n  WHERE ((t.id = tee_time_rsvps.tee_time_id) AND (gm.user_id = auth.uid()) AND (gm.status = 'active'::text) AND (gm.role = ANY (ARRAY['admin'::text, 'owner'::text]))))) OR (EXISTS ( SELECT 1\n   FROM tee_times t3\n  WHERE ((t3.id = tee_time_rsvps.tee_time_id) AND (t3.created_by = auth.uid())))))"
   },
   "tee_time_rsvps.ttr_insert": {
-   "check": "((EXISTS ( SELECT 1\n   FROM (tee_times t\n     JOIN group_members gm ON ((gm.group_id = t.group_id)))\n  WHERE ((t.id = tee_time_rsvps.tee_time_id) AND (gm.user_id = auth.uid()) AND (gm.status = 'active'::text)))) AND ((user_id = auth.uid()) OR (EXISTS ( SELECT 1\n   FROM (tee_times t2\n     JOIN group_members gm2 ON ((gm2.group_id = t2.group_id)))\n  WHERE ((t2.id = tee_time_rsvps.tee_time_id) AND (gm2.user_id = auth.uid()) AND (gm2.status = 'active'::text) AND (gm2.role = ANY (ARRAY['admin'::text, 'owner'::text]))))) OR (EXISTS ( SELECT 1\n   FROM tee_times t3\n  WHERE ((t3.id = tee_time_rsvps.tee_time_id) AND (t3.created_by = auth.uid()))))))",
+   "check": "(tee_time_visible_to(tee_time_id, auth.uid()) AND ((user_id = auth.uid()) OR (EXISTS ( SELECT 1\n   FROM (tee_times t2\n     JOIN group_members gm2 ON ((gm2.group_id = t2.group_id)))\n  WHERE ((t2.id = tee_time_rsvps.tee_time_id) AND (gm2.user_id = auth.uid()) AND (gm2.status = 'active'::text) AND (gm2.role = ANY (ARRAY['admin'::text, 'owner'::text]))))) OR (EXISTS ( SELECT 1\n   FROM tee_times t3\n  WHERE ((t3.id = tee_time_rsvps.tee_time_id) AND (t3.created_by = auth.uid()))))))",
    "cmd": "a",
    "roles": "public",
    "using": null
@@ -1051,7 +1074,7 @@
    "check": null,
    "cmd": "r",
    "roles": "public",
-   "using": "(EXISTS ( SELECT 1\n   FROM (tee_times t\n     JOIN group_members gm ON ((gm.group_id = t.group_id)))\n  WHERE ((t.id = tee_time_rsvps.tee_time_id) AND (gm.user_id = auth.uid()) AND (gm.status = 'active'::text))))"
+   "using": "tee_time_readable_to(tee_time_id, auth.uid())"
   },
   "tee_time_rsvps.ttr_update": {
    "check": null,
@@ -1075,7 +1098,7 @@
    "check": null,
    "cmd": "r",
    "roles": "public",
-   "using": "(EXISTS ( SELECT 1\n   FROM group_members gm\n  WHERE ((gm.group_id = tee_times.group_id) AND (gm.user_id = auth.uid()) AND (gm.status = 'active'::text))))"
+   "using": "(((created_by = auth.uid()) AND is_group_member(group_id, auth.uid())) OR tee_time_readable_to(id, auth.uid()))"
   },
   "tee_times.tt_update": {
    "check": null,
@@ -1117,6 +1140,7 @@
   "authenticated:club_reports": "SELECT",
   "authenticated:competition_players": "DELETE,INSERT,SELECT,UPDATE",
   "authenticated:competition_schedule_events": "SELECT",
+  "authenticated:competition_session_pairings": "SELECT",
   "authenticated:competition_sessions": "DELETE,INSERT,SELECT,UPDATE",
   "authenticated:competitions": "DELETE,INSERT,SELECT,UPDATE",
   "authenticated:course_change_requests": "SELECT",
@@ -1157,6 +1181,7 @@
   "authenticated:settlement_allocations": "SELECT",
   "authenticated:settlements": "DELETE,INSERT,SELECT,UPDATE",
   "authenticated:stale_game_job_runs": "SELECT",
+  "authenticated:tee_time_invites": "SELECT",
   "authenticated:tee_time_rsvps": "DELETE,INSERT,SELECT,UPDATE",
   "authenticated:tee_times": "DELETE,INSERT,SELECT,UPDATE"
  }

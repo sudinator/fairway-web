@@ -259,7 +259,7 @@ export function buildRecapSections(game: Game, players: Player[], altShotScores:
   }
   // ---- Skins ----
   if (game.game_type === "skins") {
-    const sp = (k: string): SkinPlayer | null => { const p = playerOf(k); return p ? { id: k, name: p.display_name, gross: p.scores || [], ch: ch(p), noShow: !!p.no_show } : null; };
+    const sp = (k: string): SkinPlayer | null => { const p = playerOf(k); return p ? { id: k, name: p.display_name, gross: p.scores || [], ch: ch(p), noShow: !!p.no_show || !!p.plays_along } : null; };
     if (shape.skinsStyle === "team_2v2" || (shape.skinsStyle === "team_11" && (game.pairings || []).length)) {
       const rows: SkinMatchRow[] = [];
       if (shape.skinsStyle === "team_2v2") (game.foursomes || []).forEach((f: any) => {
@@ -307,7 +307,7 @@ export function buildRecapSections(game: Game, players: Player[], altShotScores:
   if (game.game_type === "stroke" || game.game_type === "stableford") {
     const isStroke = game.game_type === "stroke";
     const basis: "net" | "gross" | "points" = isStroke ? (game.stroke_basis === "gross" ? "gross" : "net") : "points";
-    const fin = players.filter((p) => !p.no_show && PS.playerThru(p) >= holes);
+    const fin = players.filter((p) => !p.no_show && !p.plays_along && PS.playerThru(p) >= holes);
     const score = (p: Player) => (isStroke ? PS.strokeTotal(p, game) : PS.playerPoints(p, game));
     const gross = (p: Player): number => (p.scores || []).reduce<number>((s, x) => s + (Number(x) || 0), 0);
     const board = PS.sortLeaderboard(fin, game);
@@ -342,7 +342,7 @@ export function buildRecapSections(game: Game, players: Player[], altShotScores:
       const scheme = indivSegScheme(game, false);
       if (scheme !== "none") {
         const ranges = segRanges(scheme, holes);
-        const live = players.filter((p) => !p.no_show && isFullCard(p.scores as never, holes));
+        const live = players.filter((p) => !p.no_show && !p.plays_along && isFullCard(p.scores as never, holes));
         const leaders = segLeadersFor(live.map((p) => ({ p, seg: segValues(p, game, ranges) })), game, ranges);
         if (leaders.some((l) => l.complete && l.val != null)) out.segments = leaders.filter((l) => l.complete && l.val != null).map((l, i) => ({ label: l.label, short: ranges[i].short, who: l.who, val: l.val as number, unit: game.game_type === "stableford" ? "pts" : "net" }));
       }

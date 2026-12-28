@@ -39,6 +39,7 @@ export type LiveScoringPlayer = {
   course_handicap_source?: string | null;
   team: string | null;
   no_show: boolean;
+  plays_along?: boolean;   // 0261
   scores: (number | null)[];
   /** 212.149: the group's start hole (game_players.start_hole on the feed) */
   start_hole?: number | null;
@@ -104,7 +105,7 @@ export function liveLowdownGame(game: LiveScoringGame, foursomes: { id: string; 
   } as never as import("./lowdown").LowdownGame;
 }
 export function liveLowdownPlayers(byId: Record<string, LiveScoringPlayer>, holes: number) {
-  return Object.values(byId).map((p) => ({ id: p.id, user_id: p.id, display_name: (p as { display_name?: string }).display_name ?? "", course_handicap: liveCh(p.ch ?? null, holes, p.course_handicap_source), course_handicap_source: "manual" as const, scores: p.scores || [], team: p.team, no_show: p.no_show, start_hole: p.start_hole ?? null }));
+  return Object.values(byId).map((p) => ({ id: p.id, user_id: p.id, display_name: (p as { display_name?: string }).display_name ?? "", course_handicap: liveCh(p.ch ?? null, holes, p.course_handicap_source), course_handicap_source: "manual" as const, scores: p.scores || [], team: p.team, no_show: p.no_show, plays_along: p.plays_along, start_hole: p.start_hole ?? null }));
 }
 
 const asMeta = (meta: LiveScoringMeta[], closed = false): MatchHoleMeta[] =>
@@ -114,7 +115,7 @@ const memberOf = (p: LiveScoringPlayer | undefined, id: string, holes: number): 
   id,
   gross: p?.scores || [],
   ch: liveCh(p?.ch ?? null, holes, p?.course_handicap_source),
-  noShow: !!p?.no_show,
+  noShow: !!p?.no_show || !!p?.plays_along,
 });
 
 /**
@@ -157,7 +158,7 @@ export function liveLegs(
   // the app's engine, on the live feed's players (course handicap as the feed carries it; nine-hole halving already done).
   if (game.game_type === "colosseum") {
     const shapeGame = { game_type: "colosseum", status: game.status ?? null, course_par: game.course_par ?? null, allowance_pct: game.allowance_pct, holes_meta: meta, pairings: [], teams: (game as { teams?: unknown }).teams ?? null, foursomes: null } as never;
-    const field = Object.values(byId).map((p) => ({ id: p.id, user_id: p.id, display_name: "", course_handicap: liveCh(p.ch ?? null, holes, p.course_handicap_source), course_handicap_source: "manual" as const, scores: p.scores || [], team: p.team, no_show: p.no_show, start_hole: p.start_hole ?? null }));
+    const field = Object.values(byId).map((p) => ({ id: p.id, user_id: p.id, display_name: "", course_handicap: liveCh(p.ch ?? null, holes, p.course_handicap_source), course_handicap_source: "manual" as const, scores: p.scores || [], team: p.team, no_show: p.no_show, plays_along: p.plays_along, start_hole: p.start_hole ?? null }));
     return colosseumMatches(shapeGame, field as never).map((m) => ({ kind: "single" as const, aIds: [m.a], bIds: [m.b], thru: m.status.thru, lead: m.status.lead, settled: m.status.decided, result: m.status.result }));
   }
 
@@ -196,7 +197,7 @@ export function liveLegs(
         const rows = [...aIds, ...bIds].map((id) => byId[id]);
         if (rows.some((r) => !r)) return null;
         const shapeGame = { game_type: "alt_shot", course_par: game.course_par ?? null, allowance_pct: game.allowance_pct, holes_meta: meta, foursomes } as never;
-        const shapePlayers = Object.values(byId).map((p) => ({ id: p.id, user_id: p.id, course_handicap: p.ch, course_handicap_source: p.course_handicap_source, team: p.team, no_show: p.no_show })) as never;
+        const shapePlayers = Object.values(byId).map((p) => ({ id: p.id, user_id: p.id, course_handicap: p.ch, course_handicap_source: p.course_handicap_source, team: p.team, no_show: p.no_show, plays_along: p.plays_along })) as never;
         const sides = altShotSides(shapeGame, shapePlayers, { id: f.id, a: aIds, b: bIds } as never);
         const aLegacy = readAltShotSideScores(byId[aIds[0]].scores, byId[aIds[1]].scores, holes);
         const bLegacy = readAltShotSideScores(byId[bIds[0]].scores, byId[bIds[1]].scores, holes);
@@ -272,7 +273,7 @@ export function liveStrokeSets(
   } as unknown as Parameters<typeof strokeSets>[0];
   const asShape = (p: LiveScoringPlayer & { display_name?: string | null }) => ({
     id: p.id, user_id: p.id, display_name: p.display_name ?? null,
-    course_handicap: p.ch, course_handicap_source: p.course_handicap_source, team: p.team, no_show: p.no_show,
+    course_handicap: p.ch, course_handicap_source: p.course_handicap_source, team: p.team, no_show: p.no_show, plays_along: p.plays_along,
   }) as unknown as Parameters<typeof strokeSets>[1];
   const me = byId[playerId];
   if (!me) return [];

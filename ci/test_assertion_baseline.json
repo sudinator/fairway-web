@@ -1,5 +1,5 @@
 {
-  "total": 448137,
+  "total": 448228,
   "suites": {
     "(unnamed suites)": 522,
     "add player blocked": 4,
@@ -41,6 +41,7 @@
     "create game complete": 3,
     "create-game format": 12,
     "cup on the recap": 8,
+    "cup pairings": 39,
     "cup roster row": 5,
     "cup scramble": 13,
     "device identity": 9,
@@ -106,6 +107,7 @@
     "save trace toggle": 3,
     "saved score verification": 36,
     "score correction links": 24,
+    "scorecard scan": 24,
     "scoring matrix": 3698,
     "scramble groups": 30,
     "scramble no-shows": 16,
@@ -134,10 +136,12 @@
     "sync/column tests": 6,
     "team colour dot": 10,
     "team rounds": 11,
+    "tee kinds and invites": 22,
     "tee yardage": 7,
     "test clubs": 2,
     "trifecta card render": 8,
     "trifecta results row": 20,
+    "trip sign-ups": 6,
     "unsubscribe route": 12,
     "update safety": 38,
     "your data card": 6

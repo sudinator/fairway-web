@@ -14,6 +14,7 @@ export type SetupAction =
   | { type: "add_player"; guest?: boolean }
   | { type: "remove_player"; player: Player }
   | { type: "toggle_no_show"; player: Player; next: boolean }
+  | { type: "toggle_plays_along"; player: Player; next: boolean }   // 212.186
   | { type: "set_handicap"; player: Player }
   | { type: "set_tee"; player: Player; teeName: string }
   | { type: "set_team"; player: Player; team: string | null }
@@ -125,6 +126,20 @@ export function decideSetupChange({ game, players, action }: SetupPolicyContext)
         `Remove ${action.player.display_name}?`,
         "This removes the player from the game and clears their team, matchup and group placement. They have no recorded scores.",
       );
+    }
+    case "toggle_plays_along": {
+      // 212.186 (owner, Dec 27): on the course on their own card, counting for nothing — the honest answer when a side
+      // is one short, or someone doesn't turn up after the game exists (their opponent is offered the same, or re-paired).
+      if (altSideScoresStarted) return block(`Players are frozen once ${sideScoring} begins. Mark them No-show instead.`);
+      // the server freezes matchups and foursomes once scoring starts (0222): a player in one can only be a no-show then
+      const k = action.player.user_id ?? action.player.id;
+      const inUnit = (game.pairings || []).some((pr) => pr.a === k || pr.b === k) || (Array.isArray(game.foursomes) && game.foursomes.some((f) => (f.a || []).includes(k) || (f.b || []).includes(k)));
+      if (action.next && anyScores && inUnit) return block("Scoring has started, so matchups and groups are frozen. Mark them No-show instead — their match stands on the holes played.");
+      if (!action.next) return anyScores
+        ? requireConfirm(`Count ${action.player.display_name} again?`, "They go back into the contest from here; set their match or team place in Setup.")
+        : allow();
+      return requireConfirm(`${action.player.display_name} plays along?`,
+        `They keep their card and the round posts for them, but they count for nothing in this game: no match, no team score.${game.game_type === "match" ? " Their match is dropped." : ""}`);
     }
     case "toggle_no_show": {
       // 212.33 (owner, Oct 23, staging game 386503): a no-show was tapped by accident on a phone during setup — one

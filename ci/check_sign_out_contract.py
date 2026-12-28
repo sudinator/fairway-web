@@ -7,7 +7,7 @@ phone's scores. Every sign-out in the app must go through lib/sign-out signOutSa
 import pathlib, re, sys
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 problems = []
-app_files = [p for d in ("components", "app", "lib") for p in (ROOT / d).rglob("*.ts*") if ".test." not in p.name and p.name not in ("test-dom.ts", "test-render.ts", "screen-harness.ts")]
+app_files = [p for d in ("components", "app", "lib") for p in (ROOT / d).rglob("*.ts*") if ".test." not in p.name and p.name not in ("test-dom.ts", "test-render.ts", "screen-harness.ts", "cup-e2e.tsx")]
 # 1. the sweep is gone, and no file re-creates it
 for p in app_files:
     text = p.read_text(encoding="utf-8")

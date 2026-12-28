@@ -157,7 +157,7 @@ export function scrambleTeamName(g: Pick<ScrambleGroup, "name" | "a" | "b" | "a_
 
 /** Setup is complete: every player on exactly one team of 2–4 (or 1 in a "teammates outside the app" game, where
  *  every team needs its handicap entered unless the game is gross); team v team needs two teams in every match. */
-export function scrambleSetupProblem(groups: ScrambleGroup[] | null | undefined, playerKeys: string[], mode: "field" | "match", opts: { size?: number | null; gross?: boolean; method?: "usga" | "gross" | "agreed" | null; exact?: number | null; sideNames?: [string, string]; noShows?: { key: string; name: string }[] } = {}): string | null {
+export function scrambleSetupProblem(groups: ScrambleGroup[] | null | undefined, playerKeys: string[], mode: "field" | "match", opts: { size?: number | null; gross?: boolean; method?: "usga" | "gross" | "agreed" | null; exact?: number | null; sideNames?: [string, string]; noShows?: { key: string; name: string; along?: boolean }[] } = {}): string | null {
   const method = opts.method ?? (opts.gross ? "gross" : "usga");
   const solo = opts.size === 1;
   const gs = groups || [];
@@ -168,7 +168,7 @@ export function scrambleSetupProblem(groups: ScrambleGroup[] | null | undefined,
   // say so, by name, until the organizer moves them or returns them to play. The team handicap still counts them.
   for (const ns of opts.noShows ?? []) {
     const t = scrambleTeamsOf(gs, opts.sideNames).find((x) => x.members.includes(ns.key));
-    if (t) return `${ns.name} is marked as a no-show but is on ${t.name} — take them off the team, or return them to play.`;
+    if (t) return ns.along ? `${ns.name} plays along but is on ${t.name} — take them off the team, or count them again.` : `${ns.name} is marked as a no-show but is on ${t.name} — take them off the team, or return them to play.`;
   }
   const missing = playerKeys.filter((k) => !placed.includes(k)).length;
   if (missing) return `${missing} player${missing === 1 ? " isn't" : "s aren't"} on a team yet.`;

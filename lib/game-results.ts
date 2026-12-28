@@ -28,7 +28,7 @@ export function membersOf(game: Game, players: Player[], f: { a: string[]; b: st
   const playerOf = playerLookup(players);
   return [...f.a, ...f.b].map((uid) => {
     const p = playerOf(uid);
-    return { id: uid, gross: p?.scores || [], ch: p ? chBasis(p, game.course_par, game.holes_meta?.length) : null, noShow: !!(p as any)?.no_show };
+    return { id: uid, gross: p?.scores || [], ch: p ? chBasis(p, game.course_par, game.holes_meta?.length) : null, noShow: !!(p as any)?.no_show || !!(p as any)?.plays_along };
   });
 }
 
@@ -126,7 +126,7 @@ export function trifectaResults(game: Game, players: Player[], teamKeys: [string
 export function skinsTotals(game: Game, players: Player[]): { byPlayer: Record<string, number>; byTeam: Record<string, number> | null; carry: number } {
   const shape = shapeOf(game);
   const playerOf = playerLookup(players);
-  const sp = (uid: string): SkinPlayer | null => { const p = playerOf(uid); return p ? { id: pkey(p), name: p.display_name, gross: p.scores || [], ch: chBasis(p, game.course_par, game.holes_meta?.length), noShow: !!p.no_show } : null; };
+  const sp = (uid: string): SkinPlayer | null => { const p = playerOf(uid); return p ? { id: pkey(p), name: p.display_name, gross: p.scores || [], ch: chBasis(p, game.course_par, game.holes_meta?.length), noShow: !!p.no_show || !!p.plays_along } : null; };
   if (shape.skinsStyle === "team_2v2") {
     let a = 0, b = 0, carry = 0;
     (game.foursomes || []).forEach((f) => {

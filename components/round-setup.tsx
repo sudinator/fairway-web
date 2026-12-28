@@ -1,5 +1,6 @@
 "use client";
 
+import { ScorecardScan } from "@/components/scorecard-scan";
 import { askConfirm } from "@/components/confirm";
 import { fetchAll, fetchAllIn } from "@/lib/fetch-all";
 import { fetchTestClubIds, withoutTestClubs } from "@/lib/test-clubs";
@@ -58,6 +59,7 @@ export function RoundSetup({ index, saveIndex, activeGroupId, activeGroupName, o
   const [teeIdx, setTeeIdx] = useState<number>(() => restored?.teeIdx ?? 0);
   const [idxStr, setIdxStr] = useState<string>(() => restored?.idxStr ?? (index != null ? String(index) : ""));
   const [showCustom, setShowCustom] = useState<boolean>(() => restored?.showCustom ?? false);
+  const [showScan, setShowScan] = useState(false);   // 212.180
   const [playDate, setPlayDate] = useState<string>(() => restored?.playDate ?? todayLocal());
   const [grossMode, setGrossMode] = useState<boolean>(() => restored?.grossMode ?? false);
   const [grossStr, setGrossStr] = useState<string>(() => restored?.grossStr ?? "");
@@ -117,34 +119,35 @@ export function RoundSetup({ index, saveIndex, activeGroupId, activeGroupName, o
   }, [picked?.id, loadedFavId]);
 
   // Save the currently-picked course; if one with the same name exists, update it instead of duplicating.
-  const saveFavorite = async () => {
-    if (!picked) return;
-    const siErr = validateStrokeIndexes(picked.holes.map((h) => ({ n: h.n, si: h.si })));
+  const saveFavorite = async (course: Course | null = picked) => {
+    const target = course;   // 212.180: a scanned course is saved straight from the review
+    if (!target) return;
+    const siErr = validateStrokeIndexes(target.holes.map((h) => ({ n: h.n, si: h.si })));
     if (siErr) { setFavMsg("Can't save — " + siErr + " Fix it in the override panel or Courses tab."); return; }
     setFavSaving(true); setFavMsg(null);
     try {
       // Dedup priority: match the canonical golf-course-API id first (so the same
       // real course saved by anyone resolves to one row even if names differ);
       // fall back to exact name match for manually-typed courses with no API id.
-      const existingId = await findExistingCourseId(supabase, picked);
+      const existingId = await findExistingCourseId(supabase, target);
       let courseId = existingId;
       const row = {
-        name: picked.name,
-        facility: picked.club || null,
-        external_id: picked.externalId || null,
-        location: picked.location,
-        data: picked,
+        name: target.name,
+        facility: target.club || null,
+        external_id: target.externalId || null,
+        location: target.location,
+        data: target,
       };
       if (courseId) {
         const { data: currentRow } = await supabase.from("favorite_courses").select("data").eq("id", courseId).maybeSingle();
-        const proposedBase = { ...picked };
+        const proposedBase = { ...target };
         const currentData = (currentRow?.data as any) || proposedBase;
         const hasChanges = hasMaterialCourseChanges(currentData, proposedBase);
         if (hasChanges) {
           if (!courseReason.trim()) { setFavMsg("Please add a reason for this course correction so an admin can review it."); setFavSaving(false); return; }
-          const proposed = { ...picked, corrected: true };
+          const proposed = { ...target, corrected: true };
           const { error: corrErr } = await supabase.rpc("submit_course_correction", {
-            p_group: activeGroupId, p_course: courseId, p_name: picked.name, p_location: picked.location,
+            p_group: activeGroupId, p_course: courseId, p_name: target.name, p_location: target.location,
             p_data: proposed, p_reason: courseReason.trim(), p_change_summary: buildCourseChangeSummary(currentData, proposed),
           });
           if (corrErr) throw corrErr;
@@ -550,7 +553,14 @@ export function RoundSetup({ index, saveIndex, activeGroupId, activeGroupName, o
             </div>
           )}
 
-          <button style={{ ...btn(false), marginTop: 14 }} onClick={() => setShowCustom(true)}>＋ Add a course manually</button>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginTop: 14 }}>
+            <button data-scan-scorecard style={{ ...btn(true), minHeight: 44 }} onClick={() => setShowScan(true)}>📷 Scan a scorecard</button>
+            <button style={{ ...btn(false), minHeight: 44 }} onClick={() => setShowCustom(true)}>＋ Add a course manually</button>
+          </div>
+          {showScan && <ScorecardScan onCancel={() => setShowScan(false)} onCourse={(c) => {
+            // 212.180: the checked scan is saved to the club's library and picked for this round
+            setShowScan(false); setPicked(c); setOriginalPicked(c); setTeeIdx(0); void saveFavorite(c);
+          }} />}
         </>
       )}
 
@@ -765,7 +775,7 @@ export function RoundSetup({ index, saveIndex, activeGroupId, activeGroupName, o
                 {favSaving ? "Updating…" : "★ Update this favorite"}
               </button>
             ) : (
-              <button style={{ ...btn(false), opacity: favSaving ? 0.5 : 1 }} disabled={favSaving} onClick={saveFavorite}>
+              <button style={{ ...btn(false), opacity: favSaving ? 0.5 : 1 }} disabled={favSaving} onClick={() => void saveFavorite()}>
                 {favSaving ? "Saving…" : "★ Save as favorite"}
               </button>
             )}

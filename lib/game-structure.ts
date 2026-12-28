@@ -131,11 +131,12 @@ export function applyTeamAssignment<T extends Pick<Player, "id" | "team">>(playe
  * pairing choice remains editable in the separate Matchups step.
  */
 export function deriveTeamFoursomesFromGroups(
-  players: { id: string; user_id: string | null; team?: string | null; tee_group?: number | null }[],
+  allPlayers: { id: string; user_id: string | null; team?: string | null; tee_group?: number | null; plays_along?: boolean | null }[],
   teams: { key: string; name: string }[] | null | undefined,
   existing: Foursome[] | null | undefined,
 ): Foursome[] {
   if (!Array.isArray(teams) || teams.length !== 2) return Array.isArray(existing) ? existing : [];
+  const players = allPlayers.filter((p) => !p.plays_along);   // 212.186: rides with the group, never in its unit
   const keyOf = (p: { id: string; user_id: string | null }) => p.user_id ?? p.id;
   const groups = Array.from(new Set(players.map((p) => p.tee_group).filter((g): g is number => g != null))).sort((a,b)=>a-b);
   return groups.map((g, i) => {

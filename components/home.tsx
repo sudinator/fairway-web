@@ -238,6 +238,7 @@ export function Home({ session }: { session: any }) {
   // already-linked game. One-shot, cleared when we leave the Games tab (like money).
   const [gameSeed, setGameSeed] = useState<GameSeed | null>(null);
   const [openGameId, setOpenGameId] = useState<string | null>(null);
+  const [openCupId, setOpenCupId] = useState<string | null>(null);   // 212.180: tee time → its Cup
   // 212.7: the member's team rounds (scramble / alternate shot) — listed under their rounds, not in their stats
   const [teamRounds, setTeamRounds] = useState<TeamRound[]>([]);
   useEffect(() => {
@@ -249,7 +250,7 @@ export function Home({ session }: { session: any }) {
     return () => { live = false; };
   }, [session?.user?.id, tab]);
   const [openGameReturnTab, setOpenGameReturnTab] = useState<"admin" | "profile" | "rounds" | null>(null);
-  useEffect(() => { if (tab !== "games") { setGameSeed(null); setOpenGameId(null); setOpenGameReturnTab(null); } }, [tab]);
+  useEffect(() => { if (tab !== "games") { setGameSeed(null); setOpenGameId(null); setOpenGameReturnTab(null); setOpenCupId(null); } }, [tab]);
   const [stage, setStage] = useState<null | "setup" | { round: Round }>(null);
   // Tracks the in-progress round draft so we can show a "Resume" banner from any
   // screen. Re-read from storage whenever navigation happens (see refreshDraft).
@@ -1027,11 +1028,11 @@ export function Home({ session }: { session: any }) {
         ) : tab === "profile" ? (
           <ProfilePanel profile={profile} user={user} onSaved={loadProfile} badgeRefresh={badgeSync} rounds={rounds} onOpen={setViewing} onOpenGame={(gid) => { setGameSeed(null); setOpenGameId(gid); setOpenGameReturnTab("profile"); setTab("games"); setMoreOpen(false); }} />
         ) : tab === "teetimes" && activeGroup ? (
-          <TeeTimes user={user} activeGroupId={activeGroup.id} activeGroupName={activeGroup.name} canManage={activeGroup.role === "admin"} initialTeeId={deepReady ? deepTeeId : null} onConsumedDeepLink={() => setDeepTeeId(null)} onSpawnGame={(s) => { setOpenGameId(null); setOpenGameReturnTab(null); setGameSeed(s); setTab("games"); }} onOpenGame={(gid) => { setGameSeed(null); setOpenGameId(gid); setOpenGameReturnTab(null); setTab("games"); }} />
+          <TeeTimes user={user} activeGroupId={activeGroup.id} activeGroupName={activeGroup.name} canManage={activeGroup.role === "admin"} initialTeeId={deepReady ? deepTeeId : null} onConsumedDeepLink={() => setDeepTeeId(null)} onSpawnGame={(s) => { setOpenGameId(null); setOpenGameReturnTab(null); setOpenCupId(null); setGameSeed(s); setTab("games"); }} onOpenCup={(cid) => { setOpenGameId(null); setOpenGameReturnTab(null); setGameSeed(null); setOpenCupId(cid); setTab("games"); }} onOpenGame={(gid) => { setGameSeed(null); setOpenGameId(gid); setOpenGameReturnTab(null); setTab("games"); }} />
         ) : tab === "money" && activeGroup ? (
           <MoneyTab user={user} activeGroup={activeGroup} onChanged={loadOwed} initialTab={moneyInitialTab} />
         ) : tab === "games" && activeGroup ? (
-          <Tournaments key={scoreCorrectionVisit} session={session} activeGroupId={activeGroup.id} isAdmin={!!profile?.is_admin} isGroupAdmin={activeGroup.role === "admin"} seed={gameSeed} openGameId={openGameId}
+          <Tournaments key={scoreCorrectionVisit} session={session} activeGroupId={activeGroup.id} isAdmin={!!profile?.is_admin} isGroupAdmin={activeGroup.role === "admin"} seed={gameSeed} openGameId={openGameId} openCupId={openCupId}
             onExitOpenGame={openGameReturnTab ? () => { const back = openGameReturnTab; setOpenGameId(null); setOpenGameReturnTab(null); setTab(back); } : undefined} />
         ) : loading ? (
           <div style={{ color: C.sage, textAlign: "center", padding: 40 }}>Loading your rounds…</div>
@@ -1135,7 +1136,7 @@ export function Home({ session }: { session: any }) {
             {(() => {
               const more: { key: Tab; label: string; show: boolean }[] = [
                 { key: "money", label: "Money", show: !!activeGroup },
-                { key: "teetimes", label: "Tee Times", show: !!activeGroup && effectiveGroupId(activeGroupId) === TGC_GROUP_ID },
+                { key: "teetimes", label: "Tee Times", show: !!activeGroup },   // 212.177 (owner): every club
                 { key: "groups", label: "Clubs", show: showGroupsTab },
                 { key: "admin", label: "Admin ★", show: !!profile?.is_admin || activeGroup?.role === "admin" },
                 { key: "help", label: "Help", show: true },

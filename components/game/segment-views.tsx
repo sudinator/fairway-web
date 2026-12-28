@@ -204,7 +204,7 @@ export function GroupSegmentSummary({ game, players }: { game: Game; players: Pl
   if (game.game_type === "alt_shot" || cfg.scheme === "none") return null;
   const meta = (game.holes_meta || []) as { n: number; par: number; si: number | null }[];
   const n = meta.length;
-  const ps = players.filter((p) => !p.no_show).slice().sort((a, b) => (a.display_name || "").localeCompare(b.display_name || ""));
+  const ps = players.filter((p) => !p.no_show && !p.plays_along).slice().sort((a, b) => (a.display_name || "").localeCompare(b.display_name || ""));
   const anyScore = ps.some((p) => (p.scores || []).some((x: any) => x != null && x > 0));
   if (n === 0 || ps.length === 0 || !anyScore) return null;
 

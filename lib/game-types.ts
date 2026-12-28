@@ -85,6 +85,7 @@ export type Player = {
   sand?: (boolean | null)[]; // greenside bunker per hole (for sand-save %)
   team?: string | null; // team key ("A"/"B") for team match play
   no_show?: boolean | null; // organizer-flagged no-show (four-ball: scored net double bogey)
+  plays_along?: boolean | null; // 212.186: on the course on their own card; counts for nothing in the team game or Cup
   is_guest?: boolean | null; // a guest player added for this game only
   guest_of?: string | null; // sponsoring member's user id (guests only) — keeps guests with their host when grouping
   bets?: boolean | null; // in the TGC money game (default true; guests default false)
@@ -103,6 +104,8 @@ export type GameSeed = {
   course: string | null;
   playDate: string;
   memberIds: string[];
+  /** 212.181: a Cup session — everyone who MAY be in the game (the Cup's roster); memberIds are the ones preselected (the sign-ups). Absent → memberIds is the whole allowed set. */
+  rosterIds?: string[];
   guests: { name: string; sponsorUserId: string }[];
   // Optional Cup-session handoff. These fields only prefill the existing Create Game flow;
   // the resulting child remains a normal BNN game.
@@ -110,6 +113,8 @@ export type GameSeed = {
   gameType?: GameType;
   teamNames?: { A: string; B: string };
   participantTeams?: Record<string, "A" | "B">;
+  /** 212.178: the captains' pairings plan — a tee group per match (by user id), singles pairings, and who is left out */
+  lineup?: { groups: Record<string, number>; pairs: { a: string; b: string }[]; /** 212.186: in the game, playing along (own card, no match) */ exclude: string[] };
   competitionSession?: {
     sessionId: string;
     competitionId: string;
@@ -122,5 +127,11 @@ export type GameSeed = {
     pointsPerMatch: number;
     /** 212.68: the matches the session planned (a trifecta foursome counts 3) — Review checks the line-up against it. */
     plannedMatchCount?: number;
+    /** 212.195: the Cup schedule is locked — a session's matches can only go down (0262) */
+    scheduleLocked?: boolean;
   };
 };
+
+/** 212.186: a player who counts for nothing in the game's contest — a no-show, or one who plays along (0261). Their card
+ *  is still theirs (a plays-along round posts to their history); every team, match and result reads skip them. */
+export const outOfPlay = (p: { no_show?: boolean | null; plays_along?: boolean | null } | null | undefined) => !!p?.no_show || !!p?.plays_along;

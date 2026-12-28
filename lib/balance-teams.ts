@@ -16,7 +16,7 @@ import { chBasis, pkey, hasCourseHandicap } from "./game-shape";
 export type BalancePlayer = {
   id: string; user_id?: string | null; display_name: string;
   course_handicap?: number | null; handicap_index?: number | null; slope?: number | null; rating?: number | null;
-  course_handicap_source?: "derived" | "manual" | null; team?: string | null; no_show?: boolean | null;
+  course_handicap_source?: "derived" | "manual" | null; team?: string | null; no_show?: boolean | null; plays_along?: boolean | null;
 };
 export type BalanceGame = { allowance_pct?: number | null; course_par?: number | null; holes_meta?: { n: number }[] | null; teams?: { key: string; name: string }[] | null };
 
@@ -39,7 +39,7 @@ export function balanceTeams(game: BalanceGame, players: BalancePlayer[], locked
   const teams = (game.teams || []).filter((t) => t && t.key);
   const result: BalanceResult = { assignments: [], teams: [], unrated: [] };
   if (teams.length < 2) return result;
-  const active = players.filter((p) => !p.no_show);
+  const active = players.filter((p) => !p.no_show && !p.plays_along);
   const ph = new Map<string, number | null>(active.map((p) => [p.id, playingHandicapOf(game, p)]));
   for (const p of active) if (ph.get(p.id) == null) result.unrated.push(p.display_name);
 

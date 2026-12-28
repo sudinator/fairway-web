@@ -130,7 +130,10 @@ export function GameSetupWorkspace({
   ]);
   const cWithHcp = players.filter((p) => hasCourseHandicap(p, game.course_par)).length;
   const cWithTeam = players.filter((p) => p.team).length;
-  const cPlaced = players.filter((p) => placedKeys.has(pkey(p))).length;
+  // 212.196: a player who plays along is in no match or team by design, so they are never "still to place" — Manage Game said
+  // "Setup items remain" for as long as someone played along
+  const inContest = players.filter((p) => !p.plays_along);
+  const cPlaced = inContest.filter((p) => placedKeys.has(pkey(p))).length;
   const cGrouped = players.filter((p) => p.tee_group != null).length;
   const playersDone = total > 0 && cWithHcp === total;
   const teamsDone = !usesTeams || (total > 0 && cWithTeam === total);
@@ -141,21 +144,22 @@ export function GameSetupWorkspace({
   // a no-show on a team is a setup problem only before scoring — once scores are in the teams are locked, and a player
   // marked Out mid-round simply stops counting (lib/lowdown); 212.141 cold review
   const lowdownScored = players.some((p) => (p.scores || []).some((s) => s != null));
-  const scrambleProblem = isLowdown ? lowdownSetupProblem(foursomes as never, players.filter((p) => !p.no_show || (p.scores || []).some((s) => s != null && s > 0)).map(pkey), { count: lowdownCountOf(game as never), noShows: lowdownScored ? [] : players.filter((p) => p.no_show).map((p) => ({ key: pkey(p), name: p.display_name })) })
-    : isScramble ? scrambleSetupProblem(foursomes as never, players.filter((p) => !p.no_show).map(pkey), (game as { scramble_mode?: string | null }).scramble_mode === "match" ? "match" : "field",
+  const scrambleProblem = isLowdown ? lowdownSetupProblem(foursomes as never, inContest.filter((p) => !p.no_show || (p.scores || []).some((s) => s != null && s > 0)).map(pkey), { count: lowdownCountOf(game as never), noShows: lowdownScored ? [] : players.filter((p) => p.no_show).map((p) => ({ key: pkey(p), name: p.display_name })) })
+    : isScramble ? scrambleSetupProblem(foursomes as never, inContest.filter((p) => !p.no_show).map(pkey), (game as { scramble_mode?: string | null }).scramble_mode === "match" ? "match" : "field",
     { size: (game as { scramble_team_size?: number | null }).scramble_team_size === 1 ? 1 : null, method: ((game as { scramble_handicap?: string | null }).scramble_handicap ?? "usga") as "usga" | "gross" | "agreed",
       noShows: players.filter((p) => p.no_show).map((p) => ({ key: pkey(p), name: p.display_name })) }) : null;   // 212.33
-  const matchupsDone = !usesMatchups || (isScramble ? scrambleProblem == null : total > 0 && cPlaced === total);
-  const teamGroupFormat = usesTeams && (game.game_type === "fourball" || game.game_type === "alt_shot" || game.game_type === "trifecta" || game.game_type === "scramble" || game.game_type === "lowdown");
+  const matchupsDone = !usesMatchups || (isScramble ? scrambleProblem == null : total > 0 && cPlaced === inContest.length);
+  const teamGroupFormat = usesTeams && (game.game_type === "fourball" || game.game_type === "alt_shot" || game.game_type === "trifecta" || game.game_type === "scramble");   // 212.188: a Lowdown's groups are free (not 2-a-side slots)
   // 212.5: players per side in each group — 2, or a Ryder Cup scramble session's size (212.141: or a Lowdown session's)
   const perSide = game.game_type === "scramble" ? Number((game as { scramble_team_size?: number | null }).scramble_team_size) || 2
     : game.game_type === "lowdown" ? Number((game as { lowdown_team_size?: number | null }).lowdown_team_size) || 2 : 2;
-  const showGroupsTab = !usesFoursomes || teamGroupFormat;
+  const showGroupsTab = !usesFoursomes || teamGroupFormat || game.game_type === "lowdown";   // 212.188: a Lowdown's groups are free
   const showMatchupsTab = usesMatchups && game.game_type !== "trifecta";
   // 212.45: two a side — or the one 2 v 1 group an odd four-ball / trifecta field allows (lib/grouping groupShapesOk)
   const teamGroupsValid = teamGroupFormat && total > 0 && cGrouped === total && foursomes.length > 0 && groupShapesOk(game.game_type, foursomes.map((f) => [f.a.length, f.b.length] as [number, number]), perSide);
   const altDriversDone = game.game_type !== "alt_shot" || (foursomes.length > 0 && foursomes.every((f) => !!f.a_first && !!f.b_first));
-  const groupsDone = teamGroupFormat ? (teamGroupsValid && altDriversDone) : usesFoursomes || (total > 0 && cGrouped === total);
+  const lowdownFree = game.game_type === "lowdown";   // 212.188: its groups are free, so they must be set
+  const groupsDone = teamGroupFormat ? (teamGroupsValid && altDriversDone) : (usesFoursomes && !lowdownFree) || (total > 0 && cGrouped === total);
   const structureDone = teamsDone && matchupsDone && groupsDone;
   const allDone = playersDone && structureDone;
   const anyScores = players.some((p) => (p.scores || []).some((s) => s != null)) || !!game.alt_shot_scoring_started_at;
@@ -196,7 +200,7 @@ export function GameSetupWorkspace({
     : usesTeams
     ? `${cWithTeam}/${total} team assignments · ${cGrouped}/${total} grouped`
     : usesMatchups
-      ? `${cPlaced}/${total} matched · ${cGrouped}/${total} grouped`
+      ? `${cPlaced}/${inContest.length} matched · ${cGrouped}/${total} grouped`
       : `${cGrouped}/${total} grouped`;
 
   const summary = [
@@ -410,7 +414,7 @@ export function GameSetupWorkspace({
               [playersDone, "All players have tees and handicaps set"],
               [teamsDone, usesTeams ? "Team assignments are complete" : "Teams are not required"],
               [matchupsDone, isScramble ? (scrambleProblem ?? "Teams are complete") : usesMatchups ? "Matchups are complete" : "Matchups are not required"],
-              [groupsDone, teamGroupFormat ? (game.game_type === "alt_shot" ? "Teams, groups and first tee players are set" : "Teams and groups define each Four-Ball match") : usesFoursomes ? "Foursomes define the playing groups" : "Tee groups are set"],
+              [groupsDone, teamGroupFormat ? (game.game_type === "alt_shot" ? "Teams, groups and first tee players are set" : "Teams and groups define each Four-Ball match") : usesFoursomes && !lowdownFree ? "Foursomes define the playing groups" : "Tee groups are set"],
             ].map(([ok, text], i) => <div key={i} style={{ display: "flex", gap: 9, alignItems: "center", padding: "8px 0", borderBottom: i < 3 ? "1px solid rgba(255,255,255,.08)" : "none", color: C.cream, fontSize: 12.5 }}><span style={{ color: ok ? "#5BD08A" : C.gold, fontWeight: 800 }}>{ok ? "✓" : "!"}</span><span>{text}</span></div>)}
           </div>
           <div style={{ background: allDone ? "rgba(91,208,138,.12)" : "rgba(201,162,39,.12)", border: `1px solid ${allDone ? "#5BD08A" : C.gold}`, borderRadius: 12, padding: 12, marginTop: 10, color: C.cream, fontSize: 12.5, lineHeight: 1.45 }}>

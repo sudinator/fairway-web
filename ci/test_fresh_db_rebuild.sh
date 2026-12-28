@@ -283,6 +283,14 @@ psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$ROOT/ci/assert-lowdown.sql"
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$ROOT/ci/assert-test-club-rounds.sql"   # 0251: a test club never posts rounds
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$ROOT/ci/assert-test-club-island.sql"   # 212.158: the test club is an island
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$ROOT/ci/assert-ops-health.sql"   # 0252: health line + failed-job alert
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$ROOT/ci/assert-trip-signups.sql"   # 0258: trip-only tee times, session from a tee time, captains
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$ROOT/ci/assert-cup-pairings.sql"   # 0259: captains plan a session's matchups
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$ROOT/ci/assert-tee-invites-kinds.sql"   # 0260: invite-only tee times, invite more / open up, types per club
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$ROOT/ci/assert-plays-along.sql"   # 0261: plays along; logged session match-count changes
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$ROOT/ci/assert-session-final.sql"   # 0262: closed tee time, final session, who is in a round
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$ROOT/ci/assert-uneven-cup-workflow.sql"   # 212.190: the uneven Cup, end to end
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$ROOT/ci/assert-singles-double-up.sql"   # 0263: singles double-up
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$ROOT/ci/assert-uneven-colosseum.sql"   # 212.195: a 5 v 4 Colosseum
 BNN_DISPOSABLE_DATABASE=1 bash "$ROOT/ci/test_daily_stale_concurrency.sh" "$DB_URL"
 
 # 211.2: THE SECURITY CONTRACT — every table, rule, permission and privileged function, against the snapshot

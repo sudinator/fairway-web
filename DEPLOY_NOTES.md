@@ -1,3 +1,323 @@
+## 212.196.261227 — Every Ryder Cup format tested end to end on a real database; five bugs it found, fixed
+
+Stacks on 212.195. No migration. Owner, Dec 27: "why not do all of the work?"
+- **The test** (lib/cup-e2e.tsx, run by ci/test_cup_e2e.sh): the real screens talk through PostgREST (what Supabase runs) to
+  a real PostgreSQL with the whole migration chain — row rules, triggers, RPCs, scoring-device claims, one phone and sign-in
+  per person. 24 runs: all seven formats with even and uneven sides — sign-ups, captains' pairings, Create from the tee
+  time, each group's card kept on its own scorer's phone, the scores read back from the database, Results, End game, the
+  tee time closed, the Cup session FINAL, the points against hand-written rules. Plus the organizer taking over a group's card
+  mid-round, and Plays along from Manage Game.
+- **Trifecta 2 v 1**: the uneven group's three points never reached the Cup (lib/competition); the line-up card left out its
+  singles too (lib/lineup).
+- **Team Colosseum / team singles**: the groups button built 2 v 2 groups — players left without one, Create stayed off, and a
+  singles match could be split across groups.
+- **Randomize groups with someone playing along** could leave one contestant alone in a group; riders are now placed after.
+- **Scramble**: a player playing along had a card with nowhere to enter a score.
+- **Manage Game** said "Setup items remain" for as long as someone played along.
+- Pinned in `npm test`: lib/cup-e2e-findings.test.tsx; Randomize groups in lib/screen-workflow-uneven.test.tsx.
+- The database run needs PostgREST, so it is NOT part of the GitHub checks: run it before a release.
+
+## 212.195.261227 — Team after every name in group pickers; the Ryder Cup Colosseum can be created again, uneven too
+
+Stacks on 212.194. No migration. Owner, Dec 27 evening (two reports from staging).
+- **Colosseum.** Since 212.186 no Ryder Cup Colosseum could be created, even or uneven: Review counted its PAIRINGS (it has
+  none), read "0 matches" and switched Create off (sessionMatchesMade asked matchOneStep before Colosseum). Uneven sides had
+  more in the way: the Players hint asked for even teams; the session form took one "players a side" number, so 5 v 4 could
+  not be planned; and a field bigger than planned blocked. Now: matches = A x B; the hint accepts uneven sides; the form
+  takes each side's players (5 v 4 = 20) and reads them back; the session follows the field up as well as down while the Cup
+  schedule is open (Review says the points change); a locked schedule can't grow (0262) and Review says what to do.
+- **Team after each name.** One shared tag (components/game/team-tag): Create and Manage Game Groups in every team format,
+  Cup and club; a club Lowdown shows the Lowdown team; the four-ball / trifecta / alternate shot pickers, riders, Trifecta
+  singles and first-driver lists; scramble / Lowdown Pick my own incl. plays-along and no-shows; the captains' panel chips;
+  the Cup session's Players step.
+- **Rebalance wiped the teams** in a Cup scramble / Lowdown inside Create. Same cause as the missing tag: that draft never
+  carried a player's Cup side (212.184 said it was covered; it was not).
+- Players hint for uneven singles and four-ball / trifecta 4 v 3 now says how they play instead of asking for even sides.
+- Tests: lib/screen-workflow-uneven.test.tsx + 7 Colosseum cases and tag / Rebalance checks in every format (236; the same
+  test fails on 212.194 for every Colosseum case); lib/team-tags-colosseum.test.tsx (17); ci/assert-uneven-colosseum.sql.
+
+## 212.194.261227 — Screen-driven workflow test completed: the game room, the closed tee time, the FINAL session
+
+Stacks on 212.193; no migration. Owner, Dec 27: "Complete the test."
+- lib/screen-workflow-uneven.test.tsx now runs the whole chain through the screens (113 checks): after Create's save,
+  the GAME ROOM boots from it (offline, Amit's primary device) and Amit enters his 18 holes by tapping holes and strokes
+  (the hole-skip question answered like a person); Results reads "All matches in" with every match Final (singles
+  double-up, singles plays along, four-ball 2 v 1, four-ball plays along). Then, with the game ended: the TEE TIME shows
+  GAME COMPLETE, no RSVP/Change, organizer buttons gone, nothing written on open; the CUP PAGE shows the session FINAL,
+  Edit schedule hidden, no "needs attention".
+- Found and fixed: a game with a player playing along nagged "1 player not yet in a matchup or foursome — Open setup"
+  on every open; a plays-along (or no-show) player is in no match by design (components/tournaments).
+- Still by hand: Manage Game's "Plays along" after the game exists (server round-trip), the Cup Lowdown / Colosseum
+  rooms, and the SQL replay of the recorded panel calls.
+
+## 212.193.261227 — The uneven-sides workflow driven THROUGH THE SCREENS
+
+Stacks on 212.192; no migration. Owner, Dec 27: "we need to revisit the automated tests and ensure each screen works
+step by step from the code" — 212.190's logic-level test missed a dead "+ Add a match" button and a missing row.
+- lib/screen-workflow-uneven.test.tsx (87 checks). ONE RULE: a step may only do what a person can see on the rendered
+  screen — pick an option that is in the dropdown, click a button that is rendered; no state built by hand. Chain for
+  singles (double-up; plays along), four-ball 4 v 3 (2 v 1) and 5 v 4 (plays along), trifecta 4 v 3, scramble pairs
+  5 v 4, Lowdown pairs 5 v 4, alternate shot 5 v 4: the captains' pairings panel against a fake server that applies the
+  SQL's rules (0259/0262/0263, incl. "trailing empty matches are dropped") → both confirm → Create Game from the
+  session with the seed the Cup page builds (steps, Along ticks, alternate shot's "tees off first", Review line, the
+  one save: every player on a card, plays-along saved, match count) → the Cup engine scores the saved singles game.
+  Plus "+ Add a match": the row stays on screen until filled, nothing sent for an empty row. The panel's calls are
+  written to .testout-screens/fixtures for a later SQL replay.
+- Found and fixed: a Cup scramble / Lowdown session with someone playing along — the Teams step's balanced view said
+  nothing about them (no "Along ✓" row); the players list now shows whenever someone plays along or is a no-show
+  (components/game/scramble-teams-builder).
+- Not yet through the screens: scoring (the engine is run on the screen's own save), the tee time after the game ends,
+  the Cup page's FINAL state, Manage Game's "Plays along" after the game exists.
+
+## 212.192.261227 — Pairings panel: the double-up row shows, "+ Add a match" works
+
+Stacks on 212.191; no migration. Owner (staging, Dec 27): singles 3 v 2 showed two rows and "+ Add a match" did nothing.
+- Root cause: the panel's row count used the pre-212.191 rule (smaller side) so the third row never appeared, and
+  "+ Add a match" sent an empty match the server drops by design (trailing empty matches are removed).
+- Fix: rows follow who is in matches (plays-along players don't count); singles with uneven sides shows one row per
+  player on the bigger side, so the double-up row is there from the start (lib/cup-pairings suggestedMatches). In every
+  format "+ Add a match" keeps its empty row on screen until a player is put in it. No approval beyond the usual
+  per-side confirm (none was added in 212.191).
+- Tests: lib/cup-pairings.test.tsx (+6: row counts; 3 v 2 panel renders three rows with "(2nd match)" on Blue's slot;
+  with one playing along, two rows).
+
+## 212.191.261227 — Singles with uneven sides: one player may play two matches, if the captains agree
+
+Stacks on 212.190. **Migration 0263** (staging, then production, before the code). Owner, Dec 27: "the odd singles
+player playing a second match — we should enable in the Ryder Cup as an option if the captains agree."
+- Captains' pairings panel: in a singles session with uneven sides, a player on the SMALLER side can be picked for a
+  second match ("(2nd match)" in the slot list) — one player, two matches at most; the captains agree by confirming as
+  before. The other way out, the odd player playing along, stays. Server rule to match (set_session_pairings): singles
+  only, smaller side only, one player, twice at most.
+- The hand-off keeps the doubled player's two matches in one group (a threesome); Create Game's matchups rule accepts
+  3 v 2 when every bigger-side player is matched (its message names both ways out); the matchups builder offers the
+  smaller side's player again, once; "Build groups — two matches each" keeps his two matches together. The Cup engine
+  already scores a player in two matches (club singles did) — both count for points; Review reads "3 of 3 planned ✓".
+- Four-ball and trifecta 2 v 1 unchanged (owner). Tests: ci/assert-singles-double-up.sql (fresh-db chain);
+  lib/cup-pairings.test.tsx (+5), lib/uneven-cup-workflow.test.tsx (+4: 3 v 2 doubled, scored Blue 2–1).
+
+## 212.190.261227 — The uneven Ryder Cup, tested end to end, every format
+
+Stacks on 212.189. No migration; no product change — two tests that now run in the bar and the fresh-database chain
+(owner, Dec 27: "an automated workflow test to go through each game type and ensure that in the event of uneven teams
+the game can be played and the code handles it properly — start with the Ryder Cup and follow it all the way through").
+- lib/uneven-cup-workflow.test.tsx (61 checks): for singles 3 v 2, four-ball 5 v 4, trifecta 5 v 4, alternate shot 5 v 4,
+  scramble 5 v 4 (teams of 2), Lowdown 5 v 4 (teams of 2) and Colosseum 4 v 3 — the captains' plan (the odd player must
+  be marked plays-along; then complete), the hand-off, Create Game's line-up checks, the rider placed with a group (never
+  a fifth on a cart), the Review line (a notice, not a block), and the Cup scoring engine on real hole scores (the rider
+  shoots 1s and changes nothing; Red's 4s beat Blue's 5s; the match count is what was made).
+- ci/assert-uneven-cup-workflow.sql: the 5 v 4 trifecta on the database — roster, session, captains' plan with the rider
+  (who can't then be placed in a match), create_game_complete with the rider on his own card (group 3), the session link
+  (the validate trigger accepts a plays-along row), the planned count 9 → 6 logged, scores on every card, the game
+  complete, the session final.
+
+## 212.189.261227 — A player playing along always has a card
+
+Stacks on 212.188. No migration. Owner, Dec 27 (a 9-player trifecta, one playing along): "tells me that one player
+doesn't have a group even though I have him marked as playing along in his own group. There is also no scoring card for
+this player." Cause: the riders picker's "Own group" meant NO tee group — and in the four-ball family the cards are the
+groups, so no group = no card, and Setup counted him as ungrouped.
+- A rider rides with a group once any groups exist: the builders (balanced matchups, even groups, the Cup plan's groups)
+  put them in the smallest group with room, else a group of their own (lib/grouping placeRiders); the riders picker
+  offers "Rides with group N" or "Own group (group N+1, their own card)"; Review flags a rider without a group.
+- Applies to Create Game (all branches) and Manage Game's builders. Tests: lib/plays-along.test.tsx (+5).
+
+## 212.188.261227 — Lowdown: the match ledger, and groups apart from the teams
+
+Stacks on 212.187. No migration. The owner's items 3 and 4 from the Dec 27 end-to-end test.
+
+- **Lowdown match ledger** (owner: "I cannot see the scores for the opposing team — even though it shows the match play
+  score I cannot follow how we got there"). Cause: tapping a match on the Lowdown board opened the viewer's own team card;
+  the other team's counted scores appeared nowhere. Now a match opens its ledger — hole by hole, each team's members'
+  nets with the counted ones highlighted (best N), ◀ ▶ who won the hole, the running state — with each team's card one
+  tap further. The live page shows the same ledger under every match in play (components/game/lowdown-ledger.tsx, one
+  engine with the board: lib/lowdown's cards and match).
+- **Lowdown groups apart from the teams** (owner: 12 players in a 3 v 3 Lowdown "needs to be 3 foursomes if the course
+  won't allow 4 threesomes to go out but there is no way to do this"). Cause: a Lowdown's tee groups were derived from
+  its teams like a scramble's ("a team never splits") and no groups editor was offered. A Lowdown is own-ball: a team
+  scores from its members' cards wherever they play. Now: Create Game's Teams step gets the groups builder under the
+  team builder (free, any 2–4 mix; Build even groups; Start over = each team in its own group again); Manage Game's
+  Groups tab is the same free builder for a Lowdown. Scoring unchanged. Scramble untouched.
+  Known limit: a Ryder Cup Lowdown's MATCHES (team v team) are set at Create Game / by the captains' plan; Manage Game's
+  Groups tab no longer doubles as the match editor for it (it was the 3-v-3-slots builder). Change the matches by
+  recreating the game before scoring, as for alternate-shot pairs. Hand-set groups aren't kept in a resumed local draft
+  (it falls back to each team in its own group).
+- Cold review (independent agent): the ledger read a shotgun start in hole order (wrong hole winners) → rows walk the
+  play order, as the singles/Colosseum views do, tested with a start on 2; saving a Lowdown's teams re-derived every
+  group → a team edit now only groups players with no group yet; a Cup Lowdown with no matches lost its "build the
+  matches" dice → kept when there are none; Setup certified groups as done with none set → done only when everyone is
+  grouped; the team builder's own "groups on the course" block hidden for a Lowdown; a re-suggested field drops hand-set
+  groups. Not done: the match column uses "2 UP" in the leader's colour (no names); club-Lowdown groups builder doesn't
+  tag each player's team; ledger shows all holes (long on a 4 v 4 phone) — next pass.
+- Tests: lib/lowdown-ledger.test.tsx (11).
+
+## 212.187.261227 — Feedback from the end-to-end test: closed tee time, final session, who is in a round
+
+Stacks on 212.186. **Migration 0262** (staging, then production, before the code). Three of the owner's five Dec 27 items;
+the Lowdown groups step and the Lowdown match ledger (items 3, 4) wait for the next release — scoped and mocked up
+("BNN — 212.187 feedback: root causes and fixes").
+
+- **A tee time whose game is complete is closed** (owner: "now that the game is marked complete, the tee time should mark
+  this game as such and not allow responses to be editable"). Cause: the freeze was "done AND not an organizer", and the
+  server had no end check. Now: GAME COMPLETE banner with the game's name and "Open the game"; responses, guests and the
+  waitlist read-only for everyone, organizer included; upsert_tee_time_rsvp refuses; the reminders skip it.
+- **A Cup session is final once its game is complete** (owner: "each session should lock once the underlying game has
+  been played and marked complete"). Cause: the only lock was the manual schedule-wide one. Now a trigger freezes the
+  session row (format, name, order, date, points, planned matches, tee time, game link, team sizes) and refuses its
+  deletion while the linked game's status is 'ended'; set_session_actual_matches refuses too. The lock follows the game:
+  reopening the game unfreezes the session. The Cup page shows FINAL on the session and drops Edit schedule. The
+  schedule-wide Review & lock / Reopen are unchanged.
+- **Captains' pairings panel, uneven sessions** (owner: a 5 v 4 trifecta — "I cannot choose playing along in the Ryder
+  Cup set up screen; it expects all 12 players instead of just 9"). (a) Plays along for every format — the panel's
+  PLAYS ALONG buttons were alternate-shot-only (the server never limited it); checkPlan now treats an unplaced player
+  the same way in every format: pair them or mark them as playing along. (b) A session with no tee time has an
+  IN THIS ROUND list (captains or the organizer tick who is playing; competition_session_pairings.absent, set_session_absent —
+  refused when the session has a tee time, or for a player placed in a match; marking someone out also takes them off
+  plays-along). The field everywhere (panel, Create Game, live page) is the roster minus the absent.
+- Cold review (independent agent, no P1): the organizer's Mark in/out, In/Out and Move up stayed live on a closed tee
+  time → gated, and the server's own message shows; direct table writes on a closed tee time → a trigger on
+  tee_time_rsvps refuses them; set_session_pairings / set_session_play_along → refuse a player ticked out of the round;
+  the live Cup page shows "not playing" only for sessions without a tee time; "Setup needs attention" no longer nags a
+  final session; the SQL test's last assertion proved the wrong thing → fixed, plus the cascade-delete case pinned.
+- Tests: ci/assert-session-final.sql (fresh-db chain); lib/cup-pairings.test.tsx (+4). Security contract: one new RPC.
+
+## 212.186.261227 — Plays along: a side one short, before or after the game exists
+
+Stacks on 212.185. **Migration 0261** (staging, then production, before the code).
+
+Owner, Dec 27, after seeing that an uneven field (6 v 5 after a drop-out) blocked Create in singles, alternate shot, Colosseum
+and scramble/Lowdown ("5 matches — the session planned 6"): "we need the ability to pick a player that will sit out and
+whose scores won't count, even though they will play the round and keep their score on the group card … even if the
+schedule is locked, things can happen where players don't show up."
+
+- **Plays along** — a player status (game_players.plays_along). On the course, in any group or none, keeping a full
+  card; the round posts to their own history and handicap. They count for nothing in the contest: no match, no team
+  score, out of the Colosseum field (scores or not), out of season standings and the recap, in no four-ball side,
+  alternate-shot pair or scramble team. Tagged PLAYS ALONG on the card, the group list and the lineup.
+- **Where it's set** — Create Game: a square "Along" toggle after each name in the team editor (singles, four-ball
+  family) and the scramble/Lowdown team builder; when the game comes from a Cup session, whoever the captains' plan left
+  out of the matches (plays along / sits out) arrives already ticked and IN the game (they used to be dropped). Manage
+  Game: "Plays along" beside No-show on each player; turning it on after the game exists drops their match — the
+  stranded opponent plays along too, or, when each side has a stranded player, the two are offered to each other as a
+  new match (one tap). No-show stays what it is: not on the course, no card.
+- **The planned-match line** — fewer matches than planned is a gold notice, not a block ("5 matches — the session
+  planned 6; creating the game sets it to 5 (Vikram plays along)"); more than planned still blocks. On Create, and when
+  someone is marked plays-along later, the session's planned count is set to the matches actually made through
+  `set_session_actual_matches` — logged in the Cup's schedule events with who, when, old → new and the reason, and
+  allowed while the schedule is LOCKED (down only; the lock refuses everything else). Points available and the clinch
+  maths follow. The Cup page shows the last two changes under the session.
+- Checks that skip a plays-along player: matchups (team singles equal sides), groups (they count for the 4-a-cart cap, not
+  the 2 floor, and need no group), the four-ball family's derived units, the Review lines, balance-by-handicap.
+- Server: setup-lock and non-organizer guards treat plays_along as no_show (organizer only; frozen on an ended game);
+  get_live_scorecard / get_live_lineup / get_live_competition send it; `competition_schedule_events` gains
+  action 'matches_adjusted' + session_id/old_count/new_count. Security contract updated (one new RPC, authenticated).
+- Groups: a plays-along player rides with any group — a "Rides with group N" picker under PLAYS ALONG in the team-groups
+  builder, their own unit in the match-play groups builder; the auto-builders (balanced matchups, even groups, Cup
+  scramble teams) leave them where they are. Once scoring has started, a player already in a matchup or group can only
+  be marked No-show (the server freezes matchups and groups then); the policy says so.
+- Cold review (independent agent): P1 "plays-along player couldn't be put on a group card" → the riders picker above;
+  P2 "toggle after scoring hit the server's frozen-matchups guard" → blocked in the policy, flag written before structure;
+  P2 "scramble/Lowdown Cup sessions lost the plan's play-along" → one seeding effect for every format; P2 auto-builders;
+  P2 Stableford/stroke leaderboard ranked them → filtered; game-row text "Played along"; re-pair ignores team-less players
+  and clears alternate-shot first drivers; draftAlong reset on format change / start fresh; SQL test covers the linked
+  game's organizer. Not unit-tested: the Manage Game re-pair flow (inline in tournaments.tsx) — exercise it on staging.
+- Tests: ci/assert-plays-along.sql (fresh-db chain); lib/plays-along.test.tsx (23).
+
+## 212.185.261227 — The team after every name when building groups and matchups; Cup Review counts every format
+
+Stacks on 212.183 (212.184 was cut and superseded before upload — same content minus the four-ball fix below). No migration. Owner, Dec 27 (after the Cup flow worked end to end): "for team matches when assigning groups put the team name after each player so it is easier to create groups — all formats where teams are playing, Ryder Cup or not."
+
+- **Groups builder** (four-ball, alternate shot, trifecta, match play groups; Create Game and Manage Game): each player's team name follows the name in the team's colour — on the unit rows ("Amit Sud RED"), on both players of a match unit ("Amit Sud RED v Mo BLUE"), and in each group card's member list.
+- **Scramble / Lowdown team builder**: the Cup side after the name in the player list.
+- **Matchups builder** (match play, skins teams): "· Red" after the name in each side's picker.
+Any game with two teams gets it, Cup or club.
+- **Cup Colosseum could not be created** (owner, 10:43): Review said "0 matches — the session planned 36" because the planned-match check counted pairings, which Colosseum doesn't have. It now counts A × B (every player on one side v every player on the other), so 6 v 6 reads "36 of 36 planned ✓".
+- Checked the same line for every session format (owner, 10:56): four-ball/trifecta counted only exact 2 v 2 groups, so a 2 v 1 group (uneven sides, allowed since 212.178) was missed and would block Create the same way. Now every group with players on both sides counts. Singles, scramble, Lowdown, alternate shot were already right.
+
+## 212.183.261227 — A Cup tee time with no session never makes a club game
+
+Stacks on 212.182. No migration. Owner, Dec 27 morning: started from a Cup tee time, created a Colosseum, and got the club's Teams step ("Team 1 / Team 2", everyone "no team yet"). That screen is the club path — it appears only when the tee time is marked for the Cup but **not yet picked by a Cup session**, so the Cup hand-off (212.180) had nothing to hand off to and the old club Create game showed. Now a Cup tee time without a session shows "This tee time is for <Cup> but isn't a session yet — in the Cup, add a session and pick it under FROM A TEE TIME" with Open the Cup ›, and no club create. Also: on a Cup session's Teams step the sides are re-applied from the roster even over a resumed draft (nobody can be "no team yet").
+
+The order, once more: Cup + roster → tee time for the Cup → sign-ups → Cup → add session FROM A TEE TIME → (captains' pairings) → Create the Cup session's game (from the tee time or the session).
+
+## 212.182.261227 — Cup session game: roster players addable; Cup teams always carried
+
+(212.181 was cut twice on Dec 26/27 with the same number; this is the second cut, renumbered — one version, one name.)
+
+Stacks on 212.180 (same day; 180 was not uploaded). No migration. Owner: "if people have not yet RSVP'd and the sign-up has concluded I can still add players to the game." A Cup session's Create Game now lists the **Cup's roster** (not the whole club) with the sign-ups preselected; anyone on the roster can be ticked on — they join on their team (`GameSeed.rosterIds`; participant teams cover the whole roster). The server still refuses anyone outside the roster (0142). Same from the Cup's own "Set up this session's game". Before creating, the organizer can also answer for people under NOT RESPONDED on the tee time.
+
+Also (owner, Dec 27, a Cup Colosseum from a tee time opened on Teams showing "Team 1 / Team 2" with nobody assigned): a Cup session's game **always** carries the Cup's two team names and sides-on at create (`buildCreatePayload` reads them from the seed, not from the form state), a resumed setup draft can no longer override them, and a Cup Colosseum lands on the game overview after create (its teams are the roster's; nothing to assign) instead of the Teams tab.
+
+## 212.180.261226 — Scan a scorecard to add a course
+
+Stacks on 212.179. **No migration.** Uses the existing `GEMINI_API_KEY` (round analysis, 0123) — nothing new in Vercel. Optional env: `GEMINI_SCAN_USER_DAILY_LIMIT` (default 2), `GEMINI_SCAN_DAILY_LIMIT` (default 100). Mockups: "BNN — Scorecard scan to course" page (Oak Quarry example).
+
+**Owner, Dec 26: "to add courses that are not a part of the golf course API … upload a picture of a scorecard and that data is then captured to create a course in the app". Decisions: any member, saved to their club; 18 holes par + stroke index and one tee with rating/slope required, anything missing flagged; printed totals must match before saving.**
+
+- **Round setup → 📷 Scan a scorecard** (next to "Add a course manually"): take a photo, choose photos or a PDF (up to 4; photos are shrunk on the phone to ≤1800 px, PDFs ≤3 MB; nothing is stored). "Read the scorecard" → `POST /api/courses/scan` → Gemini (flash, temperature 0, JSON) reads the card into the ScanResult contract (lib/scorecard-scan: facility, layout, location, 18 pars, stroke index, a second forward index when printed, each tee's rating/slope — and women's pair when printed — 18 yardages and the printed OUT/IN/TOT). Daily cap through `bump_ai_usage('scorecard')`.
+- **Review** before anything is saved: a scorecard-shaped grid (par, stroke index, each tee's yardages, forward index), every cell editable; read totals with the card's printed totals under them; amber = the reader was unsure, red = missing; tees editable (rating/slope, women's pair, add/remove). **Checks**: missing cells, stroke index 1–18 once (both indexes), front/back/18 par and yardage totals against the printed ones — any of these blocks "Use this course"; a women's-only tee, unreadable yardages and the card's own notes are warnings.
+- **Save**: the checked scan becomes a Course in the directory's shape — a tee with a women's pair becomes its own "(W)" tee (as the API's do), holes carry par + the main stroke index, the forward index is kept as `siForward`, `source: "scorecard · checked by <name>"` — then goes through the normal save (favorite_courses + club link, dedup by name/facility/location) and is picked for the round.
+- lib/gemini-models (model discovery shared with the new route; analyze-round keeps its copy).
+
+**Also, from the owner's staging run of 178/179 (Dec 26 evening):**
+- **A Cup round's game can be made from the tee time, with the teams recognised.** "Create game from this tee time" on a tee time that feeds a Cup session let the organizer pick the whole club and then asked for teams — the tee time knew nothing of the roster. Owner: "the tee time sets the players for the round, and a game created from that round carries the players and responses forward to build a game for the Ryder Cup session … with the teams recognised". Now that tee time shows "This round is a Ryder Cup session" with **Create the Cup session's game from this tee time**: the sign-ups who are In are the field, the Cup's roster gives each player's team, the captains' pairings (if set in the Cup) become the groups and play-along/sit-out players are left out, the session gives the format, name and points — exactly the seed the Cup's own "Set up this session's game" builds. "Open the Cup ›" (Games → Ryder Cup → that Cup) is beside it for the pairings. (home/tournaments: `openCupId` handoff; `onSpawnGame` now takes a full GameSeed.)
+- **Cup TEAMS card**: the two teams stack on a phone (side by side only when there is room — the fixed two-column grid overflowed the width); names never clip; one **CAPTAIN** select per team replaces the "Set captain" pill against every name.
+- Simulating sign-ups on staging: the poster or a club admin can answer for anyone under NOT RESPONDED (In / Out buttons) — that was already there.
+
+**Cold review (one P1, fixed):** the Cup handoff id wasn't cleared on leaving the Games tab, so every later Games entry (Open game from Profile/Rounds, resume) landed on the Cup — cleared with the other handoff state. Also: the tee-time Cup button is shown only to who can link the session (the Cup's organizer or a club admin — the tee-time poster alone would have had the game deleted on the failed link); an unfinished pairings plan now asks before leaving players out, same as the Cup's button; a session that already has a game offers "Open the session's game"; printed "card" totals are editable in the review (a misread total no longer forces a wrong hole value); review edits are re-bounded; a women's-only rated tee counts as rated; a half-read forward index must be finished or removed; HEIC/corrupt photos get a plain message; a 4 MB check before upload; the daily limit comes from the server's constant; `maxDuration` on the route; the captain select is disabled while a change saves.
+
+**Tests:** lib/scorecard-scan.test.tsx (24, the Oak Quarry card as fixture: parse + bounds, all checks pass on the real card, wrong par / missing SI / duplicate SI / wrong yardage / no rated tee each caught, → Course with (W) tees, the review grid and its flags).
+
+## 212.179.261226 — Tee Times (Release C): invite-only tee times, invite more / open up, tee time types per club
+
+Stacks on 212.178. **Migration 0260** (`0260_tee_invites_kinds.sql`): staging first, then production, before the code. No data change (existing "Scheduled" tee times keep their key and now read "Club game"). Mockups: "BNN — Release C mockups" page (Dec 26) and the design canvas, boards 5–7.
+
+**Owner, Dec 26: "create a tee time and invite certain people from the club — a selective invite"; "the ability to invite more people should always be there — I invite 8 people first and then open it up to others if some can't make it"; "Scheduled, Major, Friendly doesn't always apply … customizable for each club, done by the admin"; "list the names with the avatars as a list (sorted alphabetically)"; "we should be able to select what is default, perhaps make Club Game as a default to start"; "my name in black … hard to read on a green background".**
+
+- **Who's it for** on a new or edited tee time: **Whole club / 🏆 A Cup / Invite only**. Invite only shows the club's members as an alphabetical avatar list (tap to tick; Select all / Clear). Posting notifies the invited alone ("Post #2711 · notice goes to the 8"). `tee_times.invite_only`, `tee_time_invites`; visibility through `tee_time_visible_to` / `tee_time_readable_to` (the invited, the poster, club admins); the RSVP RPC, deadline reminders and policies follow. Switching an existing tee time to invite-only drops the RSVPs of the uninvited (as switching to a Cup does).
+- **Invite more… / Open to the whole club** stay on the tee time for the poster or an admin until it has passed. Invite more lists the not-yet-invited; the newly invited get the notice then, everyone already invited keeps their response (`invite_tee_time_members`). Open to the club turns it into an ordinary club tee time, responses kept, the rest of the club told once (`open_tee_time_to_club`). The tee time shows "✉ Invite only · 8 invited" (list and detail) and an **Invited** list with each person's response; "Not responded" counts only the invited.
+- **Tee time types per club** — Club settings (admins): rename, colour (six readable badge pairs), reorder, remove, add (up to six), and tap the circle to make one the default (pre-selected on a new tee time). Every club starts with **Club game (default)**, Major, Friendly. A type an upcoming tee time uses can't be removed; renaming renames it on every tee time (the label is looked up by key). `groups.tee_kinds`, `set_group_tee_kinds`; lib/tee-kinds.
+- **Sign-up rows**: names and index were near-black on the green card; now cream and sage. Section headers on the Tee Times screen in caps (NEEDS YOUR RESPONSE, IN — 1 OF 12 SPOTS, MAYBE, OUT, INVITED, NOT RESPONDED), as ALL UPCOMING already was.
+
+**Cold review (one P1, fixed):** switching an existing club tee time to invite-only flipped the flag before the invites existed, so the trigger would have dropped everyone's RSVPs — the invite RPC now takes `p_make_invite_only`: invites in first, then the flag, and the CI test covers it (an invited member's RSVP survives, an uninvited one is dropped, nobody is re-told). Also: a create whose invites fail no longer leaves the form open (a second tap would have posted twice) — it closes, keeps the tee time and says to use Invite more; editing an invite-only tee time back to the whole club goes through `open_tee_time_to_club` so the rest of the club is told; a tee time that feeds a Cup session can't change audience; opening a past/cancelled tee time refused; a poster who left the club no longer reads old tee times; a 'scheduled' tee time whose club dropped that key reads "Club game", never today's default; the new-player sign-up link is hidden on invite-only tee times; a resumed draft naming someone who left is filtered; the 0258 helpers are dropped.
+
+**Tests:** ci/assert-tee-invites-kinds.sql (posting an invite-only tee time notifies nobody; inviting notifies the new people once; who sees it; RSVP by the invited only, in the RPC and by insert; only poster/admin invites, members only; deadline reminder audience; open to the club notifies the rest once and keeps RSVPs; back to invite-only drops the uninvited RSVP; types: admin only, one default, known colours, unique keys, a key in use can't be removed, null restores the built-ins); lib/tee-kinds.test.tsx (22: defaults, lookups, key generation, validation, the picker). Fresh-db chain through 0260.
+
+## 212.178.261226 — Trip sign-ups (Release B): the captains' pairings, seeded into the game, on the live Cup page
+
+Stacks on 212.177. **Migration 0259** (`0259_cup_pairings.sql`): staging first, then production, before the code. No data change. Mockups: canvas "Trip sign-ups to Cup matchups — mockups", Pairings board.
+
+**Owner, Dec 26: "the captains will decide the players and match ups for each round"; uneven fields: "the odd player gets matched up against another player if possible — so one player might face off against 2 from the opposing team. if its a format where even players are required then the extra player will not count towards the team score"; "a summary page for the trip — somewhere all members can open and see all the games and matchups".**
+
+- **Pairings on a session card** (before its game exists; not Colosseum) — each captain fills their OWN side's slots, match by match, from their players who are **in** on the session's tee time (the whole team when the session has no tee time); the other side is read-only names. The organizer or a club admin edits either side. "Confirm Red's side" per captain; any change to a side clears that side's confirmation. Status: "Red confirmed · Blue pending". "＋ Add a match" for more. Table `competition_session_pairings` (one row per session: `matches` [{n,a[],b[]}], `play_along`, per-side `*_confirmed_at`); RPCs `set_session_pairings(session, side, slots)`, `confirm_session_pairings`, `set_session_play_along`; `is_cup_captain(competition, side, user)`. Server checks: own side (or manager), roster side, in the field, no duplicates, ≤ 4 a side, frozen once the session's game exists.
+- **Uneven sides, by format** (lib/cup-pairings): four-ball and trifecta — one player takes on two, the match is seeded **1 v 2** and the app scores it (the 2-v-1 foursome 212.1xx already supports); alternate shot — pairs only, the extra player is marked **"plays along, not scored"** and is left out of the game; singles — one v one, the odd player **sits out** (Create Game needs equal sides). The panel names what is still wrong ("Not placed: Vik — pair them or mark them as playing along", "Match 2: at most 1 a side").
+- **Seeding the game** — "Set up this session's game with the pairings": the plan becomes the Create Game line-up — a tee group per match (the four-ball family's foursomes follow), singles pairings by player, play-along and sitting-out players left out of the game's players. The organizer can still set it up before both captains confirm (the button says so) and can re-group on the lineup page as before. `GameSeed.lineup`; components/tournaments.tsx applies it once when the draft starts.
+- **Live Cup page** (`/live/cup/[token]`, and the in-app Cup) — a session without a game now shows the captains' planned matches by name, "Planned by the captains, both confirmed", who plays along and who sits out; before any plan, how many have signed up and the course. `get_live_competition` (0259) adds per-session `tee_time`, `field` and `plan`, and `is_captain` per player.
+- **A Cup tee time's field is the roster** (owner, Dec 26: "it should limit the field for the applicable sign ups") — on a trip tee time, "Not responded", the reminder count and the captain picker count only the Cup's roster, never the whole club (components/tee-times.tsx `fieldFor`).
+- **Tee Times list** (owner, Dec 26): ALL UPCOMING in caps; tee times picked for a Ryder Cup are grouped under the Cup's name inside it, the club's own under the club's name after them.
+- **Tee Times colours** (owner: "they are not always visible") — the In / Maybe / Out accents were dark green, amber and red on green cards (1.4–4:1, "In" near invisible); now light accents (≥ 5:1 on every green), with dark variants on the sage "Your response" strip; the "Left" tile was green-on-green, now cream; the form's error line reads on its dark card.
+- Captains and the trip: captains are roster members (212.177), so they see the trip's tee times and the Cup; the Cup page in the app shows the panel to captains and the organizer.
+
+**Cold review (no P1):** fixed — four-ball plans now follow Create Game's rule (2 v 2 groups, at most ONE 2 v 1; a 3 v 2 field is one 2 v 2 and a player sits out — the old check would have accepted a plan the groups step then refused); a placed player who has since gone out is named ("Dropped out: … — replace them"), struck through, and dropped from what is sent and seeded; a player in a match can't also play along (panel disables, server refuses, both ways); setting who plays along clears both confirmations; a trailing empty match is dropped so one can be taken away; a match listed twice is refused; setting up the game from an unfinished plan asks first and names who would be left out; the live page shows "Sitting out" only once both sides confirmed; one leftover dark-green accent on the sage strip. Noted: the public Cup link now also carries each session's tee time (course, date, start times).
+
+**Tests:** ci/assert-cup-pairings.sql (own side, out-of-field and wrong-team refused, duplicates, confirmations clear per side, organizer override, non-captain refused, play-along rules, trailing match dropped, match listed twice, live page JSON with plan/field/tee time/captains, frozen after the game); lib/cup-pairings.test.tsx (24: side sizes, uneven rules, matches a field allows, checkPlan per format, planToLineup, status, the panel for a captain: own side editable, other side read-only). Fresh-db chain through 0259.
+
+## 212.177.261226 — Trip sign-ups (Release A): tee times for every club, trip-only tee times, Cup sessions from a tee time, captains
+
+Stacks on 212.176. **Migration 0258** (`0258_trip_signups.sql`): staging first, then production, before the code. No data change. Mockups: canvas "Trip sign-ups to Cup matchups — mockups" (owner, Dec 26).
+
+**Owner, Dec 26: a 12-player January trip, six rounds over four days, not everyone plays every round; "tee time notifications should go only to the people in the trip"; "we have Ryder Cup functionality, just some things need to be added".**
+
+- **Tee Times for every club** (owner: "we might as well use it") — the tab was TGC-only; the feature was always multi-club. Help cards updated (one-pagers regenerated).
+- **A tee time for a Ryder Cup** — "Who's it for" on a new or edited tee time: the whole club, or one of the club's Cups. For a Cup: only its roster sees the tee time and its RSVPs, can RSVP (or be RSVP'd), gets the new-tee-time notice and the deadline reminder; the rest of the club sees nothing. `tee_times.competition_id`; `tee_time_visible()`; policies, `notify_tee_new`, `send_tee_reminders`, `upsert_tee_time_rsvp` all narrowed. Rows and the detail show "🏆 Trip Cup · session 2" or "— roster only, not in a session yet".
+- **A Cup session from a tee time** — the session form offers FROM A TEE TIME (this Cup's trip tee times and the club's, not yet taken); choosing one fills the date and name. The session card shows **Field: 9 of 12 in · Red 5 · Blue 4**, maybes, who's sitting out, and "uneven sides" when they differ. "Set up this session's game" seeds the game with the **field** (whoever is in) and the tee time's course, and links the tee time to the game; it waits while fewer than two are in. `competition_sessions.tee_time_id` (one session per tee time; same club; a trip tee time only feeds its own Cup).
+- **Captains** — on the Cup's TEAMS, the organizer taps "Set captain" (one per team; a "C" marks them). `competition_players.is_captain`; allowed after the roster locks. Release B gives captains the pairings step.
+- Not in this release: the pairings step and seeding the game's matchups (Release B, early January); the live Cup page's field line for sessions without a game.
+
+**Cold review:** no P1 left. Fixed: the poster and club admins always see a trip tee time even off the roster (`tee_time_readable`); a tee time under a session can't be re-targeted to another Cup; switching a club tee time to a Cup drops non-roster RSVPs; a locked schedule keeps its tee times; the tee-time draft keeps the audience; a Cup session's setup draft stays the Cup's; captain change clears the team first. Known: the new-tee-time notice goes out on posting only — pick the audience before posting (the form says so).
+
+**Tests:** ci/assert-trip-signups.sql (notice and reminder audiences, poster off the roster, re-targeting refused, RSVPs dropped on switch, locked schedule, visibility, RSVP by RPC and by insert, cross-club refusals, one session per tee time, captains incl. after lock) in the fresh-database chain; lib/trip-signups.test.tsx (the field from sign-ups). Security-contract snapshot updated (new helper + two trigger functions, narrowed policies).
+
 ## 212.176.261225 — the scoring banner says WHICH device is primary
 
 Stacks on 212.175. **Migration 0257** (`0257_scoring_device_label.sql`): staging first, then production, before the code. Replaces `claim_scoring_device(uuid,uuid,boolean)` with `claim_scoring_device(uuid,uuid,boolean,text)` (4th argument optional — every existing caller still works); adds `scoring_devices.label`. Security contract snapshot updated for the signature change (that one EXECUTE grant moved, nothing else).

@@ -64,7 +64,7 @@ export function GameRecapCard({ game, players, altShotScores, userId, betStale, 
     return `You shot ${gross} (net ${net})${nb ? ` · ${nb.birdies} net birdie${nb.birdies === 1 ? "" : "s"}${nb.eagles ? `, ${nb.eagles} net eagle${nb.eagles === 1 ? "" : "s"}` : ""}` : ""}.`;
   })();
   const changed = (game as any).recap_signature && (game as any).recap_signature !== recap.signature;
-  const shown = { ...game, players_count: players.filter((p) => !p.no_show).length } as Game;
+  const shown = { ...game, players_count: players.filter((p) => !p.no_show && !p.plays_along).length } as Game;
 
   const shareRef = useRef<HTMLDivElement>(null);
   const caption = `${game.name || game.course || "Game"} — ${recap.headline} 🏆`;

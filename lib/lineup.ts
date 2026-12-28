@@ -15,7 +15,7 @@ export type LineupPlayer = {
   id: string; user_id: string | null; display_name: string;
   handicap_index?: number | null; course_handicap?: number | null; course_handicap_source?: "derived" | "manual" | null;
   slope?: number | null; rating?: number | null;
-  tee_name?: string | null; team?: string | null; tee_group?: number | null; no_show?: boolean | null;
+  tee_name?: string | null; team?: string | null; tee_group?: number | null; no_show?: boolean | null; plays_along?: boolean | null;
 };
 export type LineupGame = {
   name?: string | null; course?: string | null; game_type: string; allowance_pct?: number | null; played_at?: string | null;
@@ -50,6 +50,7 @@ export type LineupRow = {
   playingExact: number | null;     // CH × allowance, unrounded
   playingHandicap: number | null;  // the figure actually played off
   noShow: boolean;
+  playsAlong: boolean;   // 212.186
   contests: LineupContest[];
 };
 
@@ -119,7 +120,7 @@ export function buildLineup(game: LineupGame, players: LineupPlayer[], courseTee
     }
 
     // Trifecta: two genuine singles first.
-    if (game.game_type === "trifecta" && f.a.length === 2 && f.b.length === 2) {
+    if (game.game_type === "trifecta" && f.a.length && f.b.length && f.a.length + f.b.length >= 3) {   // 212.196: a 2 v 1 group's singles too
       for (const [aK, bK] of trifectaSingles(f.a, f.b, !!f.swap)) {
         if (aK !== me && bK !== me) continue;
         const oppKey = aK === me ? bK : aK;
@@ -133,7 +134,7 @@ export function buildLineup(game: LineupGame, players: LineupPlayer[], courseTee
 
     // Four-ball leg (fourball and trifecta): strokes off the low man of the foursome.
     if (game.game_type === "fourball" || game.game_type === "trifecta") {
-      const members = [...f.a, ...f.b].map((k) => byKey.get(k)).filter((x): x is LineupPlayer => !!x && !x.no_show);
+      const members = [...f.a, ...f.b].map((k) => byKey.get(k)).filter((x): x is LineupPlayer => !!x && !x.no_show && !x.plays_along);
       const adj = members.map((m) => ({ m, ph: chOf(m) != null ? applyAllowance(chOf(m), allowance) : null }));
       const known = adj.filter((x): x is { m: LineupPlayer; ph: number } => x.ph != null);
       let strokes: number | null = null; let basis = "off the low man of the group";
@@ -164,6 +165,7 @@ export function buildLineup(game: LineupGame, players: LineupPlayer[], courseTee
         playingExact: ch != null ? r1(applyAllowanceExact(ch, allowance)) : null,
         playingHandicap: ch != null ? applyAllowance(ch, allowance) : null,
         noShow: !!p.no_show,
+        playsAlong: !!p.plays_along,
         contests: contestsFor(p),
       };
     });
@@ -202,7 +204,7 @@ export function buildLineupText(game: LineupGame, lineup: Lineup): string {
     const hcp = r.courseHandicap == null ? "CH \u2014"
       : lineup.allowancePct === 100 ? `CH ${r.courseHandicap} (idx ${r.index ?? "\u2014"})`
       : `CH ${r.courseHandicapExact} \u00d7 ${lineup.allowancePct}% = ${r.playingExact} \u2192 PH ${r.playingHandicap} (idx ${r.index ?? "\u2014"})`;
-    lines.push(`${r.name}${bits ? ` \u2014 ${bits}` : ""}${r.noShow ? " \u00b7 no-show" : ""}`);
+    lines.push(`${r.name}${bits ? ` \u2014 ${bits}` : ""}${r.noShow ? " \u00b7 no-show" : r.playsAlong ? " \u00b7 plays along" : ""}`);
     lines.push(`  ${hcp}`);
     for (const c of r.contests) {
       lines.push(`  ${c.label}${c.partner ? ` with ${c.partner}` : ""} vs ${c.opponents.join(" & ")}: ${strokesPhrase(c.strokes)}`);
