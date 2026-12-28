@@ -434,7 +434,8 @@ async function matchups() {
     await must("out of the Cup", service.from("competition_sessions").update({ game_id: null }).eq("id", r.id).select()); await must("an App Testing game", service.from("games").update({ group_id: APP }).eq("id", r.game_id!).select()); mg = await manage();
     check(txt(mg.el).includes("APP TESTING · AUTO-SCORE"), "an App Testing game has it"); await press(mg.el, /Random scores for everyone/); await settle();
     const said = txt(mg.el); mg.unmount();
-    const auto = (await must("cards", db.from("game_players").select("scores").eq("game_id", r.game_id!))) as { scores: (number | null)[] }[];   // bounded: one test game
+    const auto = (await must("cards", db.from("game_players").select("scores,putts,fairways,penalties,sand").eq("game_id", r.game_id!))) as { scores: (number | null)[]; putts: (number | null)[]; fairways: (string | null)[]; penalties: (number | null)[]; sand: (boolean | null)[] }[];   // bounded: one test game
+    check(auto.every((x) => x.scores.slice(0, 9).every((v, i) => x.putts[i] != null && x.penalties[i] != null && x.sand[i] != null && ["hit", "left", "right"].includes(x.fairways[i]!) && v! - x.putts[i]! - x.penalties[i]! >= 2) && x.putts.slice(9).every((v) => v == null)), "every hole has putts, a fairway, penalties and sand that add up to its score");
     check(/Scored 12 players through hole 9/.test(said) && auto.length === 12 && auto.every((x) => x.scores.slice(0, 9).every((v) => v! >= 2 && v! <= 6) && x.scores.slice(9).every((v) => v == null)), `12 cards filled to hole 9, each hole 2 under to 2 over (${(said.match(/Scored[^.]*\.|Couldn't[^.]*\./) || ["nothing said"])[0]})`);
     await must("tidy up", service.from("games").delete().eq("id", r.game_id!).select()); done.push(`${L}: trifecta 6 v 6`);
   } catch (e) { ok(false, `${L}: stopped at ${stage} — ${(e as Error).message}${refused.length ? ` | refused: ${refused.slice(-4).join(" | ")}` : ""}`); document.body.innerHTML = ""; }

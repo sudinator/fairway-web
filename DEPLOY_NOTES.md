@@ -1,3 +1,12 @@
+## 212.204.261228 — Random scores come with believable stats (owner, Dec 28)
+**No migration.** Contains 212.203. App Testing on production, and staging; not Dec 29–31.
+- "Random scores for everyone" also fills putts, fairways (hit, left, right), greenside bunkers and penalties for each hole. They are
+  worked out from the score, which comes from the player's handicap: shots to the green + putts + penalties always make the score, a
+  green hit never has a bunker, a penalty comes only with a bogey or worse, and the worse the hole the more fairways missed.
+- A scored hole with no stats gets them, so a game already filled can be filled again. Anything already entered is kept.
+- Scramble and alternate shot keep team scores only; nobody has stats of their own there.
+Tests: lib/auto-score.test.ts; lib/cup-e2e.tsx "matchups" (what is saved, on the real database).
+
 ## 212.203.261228 — Random scores in the App Testing club (owner, Dec 28)
 **No migration.** Contains 212.202; migrations 0264–0266 go in before it on production. Not Dec 29–31.
 - **"Random scores for everyone"** (Manage Game → Players), until now on staging only, is also there on production for a game in the

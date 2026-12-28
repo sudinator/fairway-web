@@ -20,7 +20,7 @@ import { rpcAll } from "@/lib/fetch-all";
 import { TeamColourDot } from "@/components/team-colour-dot";
 import { shortNamer } from "@/lib/short-names";
 import { balanceTeams, balanceSummary } from "@/lib/balance-teams";
-import { autoScoreAllowed, autoScores, playerStrokes, sideStrokes } from "@/lib/auto-score";
+import { autoScoreAllowed, autoScores, autoStats, playerStrokes, sideStrokes } from "@/lib/auto-score";
 import { useScoringDevice } from "@/components/scoring-device";
 import { isPrimaryScoringDevice, isDeviceRejection, markScoringDeviceRevoked, storageWriteFailed, archiveScoringBackups } from "@/lib/scoring-device";
 import { createGameScoreWriter } from "@/lib/game-score-sync";
@@ -3397,7 +3397,7 @@ function GameRoom({
     for (const p of players) {
       if (p.no_show) continue;
       const next = autoScores(p.scores as (number | null)[] | null, holes, through, playerStrokes(game, p));
-      const { error } = await supabase.rpc("save_game_score_bundle", { p_player: p.id, p_version: game.scoring_version ?? 0, p_patch: { scores: next }, p_stats_only: false });
+      const { error } = await supabase.rpc("save_game_score_bundle", { p_player: p.id, p_version: game.scoring_version ?? 0, p_patch: { scores: next, ...autoStats(p, next, holes, through) }, p_stats_only: false });
       if (error) throw new Error(error.message);
       n++;
     }

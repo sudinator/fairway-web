@@ -338,7 +338,7 @@ export function OrganizerPanel({
                     onClick={async () => { setAutoBusy(true); setAutoMsg(null); try { setAutoMsg(await onAutoScore(autoThrough)); } catch (e: any) { setAutoMsg(`Couldn't auto-score: ${e?.message || "try again"}`); } finally { setAutoBusy(false); } }}>
                     {autoBusy ? "Scoring…" : "🎲 Random scores for everyone"}
                   </button>
-                  <span style={{ color: C.sage, fontSize: 11, flex: 1, minWidth: 160 }}>Fills holes 1–{autoThrough} with random scores for every player, 2 under to 2 over net par on each hole (existing scores kept). Only in the App Testing club.</span>
+                  <span style={{ color: C.sage, fontSize: 11, flex: 1, minWidth: 160 }}>Fills holes 1–{autoThrough} with random scores for every player, 2 under to 2 over net par on each hole, and putts, fairways, bunkers and penalties to match (anything already entered is kept). Only in the App Testing club.</span>
                 </div>
                 {autoMsg ? <div style={{ color: C.cream, fontSize: 12, marginTop: 8 }}>{autoMsg}</div> : null}
               </div>
