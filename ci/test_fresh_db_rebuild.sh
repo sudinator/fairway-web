@@ -291,6 +291,10 @@ psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$ROOT/ci/assert-session-final.sql"   # 
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$ROOT/ci/assert-uneven-cup-workflow.sql"   # 212.190: the uneven Cup, end to end
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$ROOT/ci/assert-singles-double-up.sql"   # 0263: singles double-up
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$ROOT/ci/assert-uneven-colosseum.sql"   # 212.195: a 5 v 4 Colosseum
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$ROOT/ci/assert-tee-time-changes.sql"   # 0264: a changed tee time is told, with each group's time
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$ROOT/ci/assert-cup-final.sql"   # 0265: a Ryder Cup ends, and is told once
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$ROOT/ci/assert-replace-player.sql"   # 0265: replace a player before the round
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$ROOT/ci/assert-matchups-decide.sql"   # 0266: the matchups decide a Cup session's matches
 BNN_DISPOSABLE_DATABASE=1 bash "$ROOT/ci/test_daily_stale_concurrency.sh" "$DB_URL"
 
 # 211.2: THE SECURITY CONTRACT — every table, rule, permission and privileged function, against the snapshot

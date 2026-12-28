@@ -1,5 +1,6 @@
 "use client";
 import { notifyError } from "@/components/toast";
+import { TeeTimeGroups } from "@/components/game/group-times";
 import { askConfirm } from "@/components/confirm";
 import { fetchAll, fetchAllIn, rpcAll } from "@/lib/fetch-all";
 import { shortNamer } from "@/lib/short-names";
@@ -9,7 +10,7 @@ import { createClient } from "@/lib/supabase";
 import { C, courseHandicap, effectiveGroupId } from "@/lib/golf";
 import { DEFAULT_KINDS, defaultKind, kindOf as kindOfClub, kindsFor, type TeeKind } from "@/lib/tee-kinds";
 import type { GameSeed } from "@/lib/game-types";
-import { checkPlan, planToLineup, type PairingsPlan } from "@/lib/cup-pairings";
+import { checkPlan, halfFilled, planToLineup, type PairingsPlan } from "@/lib/cup-pairings";
 import { Avatar, btn, inputStyle, Eyebrow, FieldLabel, BottomSheet } from "@/components/ui";
 import { loadFormDraft, saveFormDraft, clearFormDraft, draftAgeLabel } from "@/lib/form-draft";
 
@@ -404,6 +405,8 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
         const plan: PairingsPlan | null = planRow ? { matches: Array.isArray(planRow.matches) ? planRow.matches : [], play_along: Array.isArray(planRow.play_along) ? planRow.play_along : [], a_confirmed_at: planRow.a_confirmed_at ?? null, b_confirmed_at: planRow.b_confirmed_at ?? null } : null;
         const lineup = plan && plan.matches.some((m) => m.a.length && m.b.length) ? planToLineup(plan, full.format, inA, inB) : null;
         const members = inIds;   // 212.186: whoever the plan leaves out of the matches plays along — in the game, on their own card
+        const half = halfFilled(plan);   // 212.200
+        if (half.length) { setActionErr(`The Cup's matchup ${half.join(" and ")} has only one side. Finish it or remove it in the Ryder Cup.`); return; }
         if (lineup && plan) {
           // same gate as the Cup's own button: an unfinished plan — say what, and ask
           const check = checkPlan(plan, full.format, inA, inB, nameOf, full.scramble_team_size);
@@ -422,7 +425,7 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
           teamNames: { A: comp.team_a_name, B: comp.team_b_name }, participantTeams,
           competitionSession: { sessionId: full.id, competitionId: comp.id, name: full.name, sessionOrder: full.session_order, format: full.format,
             scrambleTeamSize: full.format === "scramble" || full.format === "lowdown" ? (full.scramble_team_size ?? 2) : undefined, lowdownCount: full.format === "lowdown" ? (full.lowdown_count ?? 1) : undefined,
-            playDate: full.play_date, pointsPerMatch: Number(full.points_per_match), plannedMatchCount: Number(full.planned_match_count || 0), scheduleLocked: comp.schedule_status === "locked" },
+            playDate: full.play_date, pointsPerMatch: Number(full.points_per_match), plannedMatchCount: Number(full.planned_match_count || 0) },
         });
       } catch (e) { setActionErr(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
     };
@@ -512,6 +515,7 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
               </div>
             ))}
           </div>
+          {sel.game_id ? <TeeTimeGroups gameId={sel.game_id} times={sel.tee_off_times} /> : null}
           <div style={{ background: C.greenLight, borderRadius: 14, padding: "11px 14px", marginTop: 10, display: "flex", alignItems: "center", gap: 10 }}>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 12, color: C.sage }}>Captain</div>
@@ -1024,7 +1028,7 @@ function CreateForm({ user, groupId, editing, existingSeqs, members, kinds, invi
       {label("Play date")}
       <input type="date" value={date} min={editing ? undefined : todayStr} onChange={(e) => setDate(e.target.value)} style={dateStyle} />
       {hint("Tap to choose the round date.")}
-      {label("Tee-off time(s) — required, comma separated")}
+      {label("Tee-off time(s) — required, comma separated; the first is Group 1's")}
       <input value={times} onChange={(e) => setTimes(e.target.value)} placeholder="e.g. 8:10 AM, 8:20 AM" style={{ ...inputStyle, width: "100%" }} />
       {label("Course")}
       <select value={course} onChange={(e) => setCourse(e.target.value)} style={{ ...inputStyle, width: "100%" }}>

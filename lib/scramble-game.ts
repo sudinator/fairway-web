@@ -1,7 +1,7 @@
 // A scramble game's results (211.1) — teams, the leaderboard or the matches — from the game, its players and the
 // team scores. ONE implementation for the game screen, the recap and the emails. Pure.
 import type { Game, Player } from "@/lib/game-types";
-import { resultHoles } from "@/lib/golf";
+import { unplayedLabel, resultHoles } from "@/lib/golf";
 import type { AltShotScoreRow } from "@/lib/alt-shot-side-scores";
 import { canonicalAltShotGross } from "@/lib/alt-shot-side-scores";
 import { pkey, scrambleTeamHandicapFor, scrambleMethodOf } from "@/lib/game-shape";
@@ -37,7 +37,7 @@ export function scrambleResults(game: Game, players: Player[], rows: AltShotScor
     const groupPlayers = [...(g.a || []), ...(g.b || [])].map((k) => byKey.get(k)).filter((p): p is Player => !!p);
     const status = scrambleMatch(resultHoles(game, groupPlayers) as never, { scores: a.scores, handicap: a.handicap }, { scores: b.scores, handicap: b.handicap });
     const leader = status.lead > 0 ? a.name : b.name;
-    const line = status.thru === 0 ? "Not started"
+    const line = status.thru === 0 ? unplayedLabel(status)
       : status.decided ? (status.lead === 0 ? "Halved" : `${leader} won ${status.result}`)
       : status.lead === 0 ? `All square thru ${status.thru}` : `${leader} ${Math.abs(status.lead)} UP thru ${status.thru}`;
     return [{ groupId: g.id, name: g.name, a, b, status, line }];

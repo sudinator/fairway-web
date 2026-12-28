@@ -37,7 +37,7 @@ export function missingScoreEffect(game: { game_type: string; scramble_mode?: st
   const lowdownMatch = t === "lowdown" && (cup || game.lowdown_mode === "match");
   const skinsMatch = t === "skins" && ((Array.isArray(game.pairings) && (game.pairings as unknown[]).length > 0) || (Array.isArray(game.foursomes) && (game.foursomes as unknown[]).length > 0));
   const match = t === "match" || t === "fourball" || t === "alt_shot" || t === "trifecta" || t === "colosseum" || lowdownMatch || skinsMatch || (t === "scramble" && game.scramble_mode === "match");
-  if (match) return "If the game ends with a score still missing, that hole is lost by the side without one (halved if neither side has a score).";
+  if (match) return "A score missing before the last hole played loses that hole for the side without one (halved if neither side has a score). A match with 9 or more holes played counts as it stands; with fewer there's no result.";
   if (t === "lowdown") { const n = Number(game.lowdown_count) || 2; return `If the game ends with a score still missing, the team counts its best ${n === 1 ? "score" : `${n} scores`} from those who scored that hole; a hole with too few scores doesn't count.`; }
   return "If the game ends with a score still missing, that hole doesn't count.";
 }

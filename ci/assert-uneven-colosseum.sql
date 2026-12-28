@@ -1,6 +1,6 @@
 -- assert-uneven-colosseum.sql — 212.195 (owner, Dec 27): a 5 v 4 Ryder Cup COLOSSEUM on the database — created with no
 -- pairings or foursomes, linked to its session, the session's matches following the field both ways (25 → 20, and
--- 16 → 20 while the schedule is open), and a LOCKED schedule refusing to grow.
+-- 16 → 20 while the schedule is open), and a LOCKED schedule growing only before the first score.
 begin;
 insert into auth.users(id, email)
 select ('26500000-0000-0000-0000-0000000000' || lpad(i::text, 2, '0'))::uuid, 'u' || i || '@t.test' from generate_series(0, 9) i;
@@ -38,13 +38,15 @@ begin
   -- the schedule is open: the session follows the bigger field, and a smaller one
   perform public.set_session_actual_matches(s, 20, '20 matches made from the field');
   select planned_match_count into n from public.competition_sessions where id = s; if n <> 20 then raise exception 'FAIL: 16 did not become 20: %', n; end if;
-  -- locked: it may not grow
+  -- locked: it may grow until the first score, then not (0266)
   perform public.lock_competition_schedule(cup);
-  if pg_temp.allowed(format('select public.set_session_actual_matches(%L, 25, %L)', s, 'x')) then raise exception 'FAIL: a locked schedule grew'; end if;
+  if not pg_temp.allowed(format('select public.set_session_actual_matches(%L, 25, %L)', s, 'x')) then raise exception 'FAIL: a locked schedule refused to grow before the first score'; end if;
+  perform pg_temp.as_maintenance(); update public.game_players set scores = '[4]'::jsonb where game_id = gid and user_id = pg_temp.u(1); perform pg_temp.as_user(org);
+  if pg_temp.allowed(format('select public.set_session_actual_matches(%L, 25, %L)', s, 'x')) then raise exception 'FAIL: a locked schedule grew after the first score'; end if;
   perform public.set_session_actual_matches(s, 16, 'U5 plays along');
   perform pg_temp.as_maintenance();
   select count(*) into n from public.game_players where game_id = gid and team = 'A'; if n <> 5 then raise exception 'FAIL: Red has % players', n; end if;
   select count(*) into n from public.game_players where game_id = gid and team = 'B'; if n <> 4 then raise exception 'FAIL: Blue has % players', n; end if;
-  raise notice 'PASS: uneven Colosseum — 5 v 4 created with no pairings, linked, 16 → 20 while open, a locked schedule only shrinks';
+  raise notice 'PASS: uneven Colosseum — 5 v 4 created with no pairings, linked, 16 → 20 while open, a locked schedule grows only before the first score';
 end $$;
 rollback;

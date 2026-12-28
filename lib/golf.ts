@@ -499,9 +499,22 @@ export function resultHoles<H extends { n: number; par: number; si?: number | nu
   game: { status?: string | null; holes_meta?: H[] | null },
   // 212.149: the players of THIS match/contest — their shared start hole puts the holes in play order (none → hole order)
   players?: readonly unknown[],
-): (H & { closed?: boolean; pos?: number })[] {
+  /** 212.198: everyone in the game — a match between two GROUPS is played only over the holes both groups got to */
+  field?: readonly unknown[],
+): (H & { closed?: boolean; ended?: boolean; pos?: number })[] {
   const hs = withPlayStart((game.holes_meta || []) as H[], players ? sharedStartHole(players) : null);
-  return game.status === "ended" ? hs.map((h) => ({ ...h, closed: true })) : hs;
+  if (game.status !== "ended") return hs;
+  // 212.198 (owner, Dec 27): group 1 finished and group 2 was rained off after 11 — a match between them (a Colosseum's, or
+  // singles across groups) is those 11 holes. Without this the player who stopped lost every hole the other group played on
+  // for. Within one group nothing changes: a score left out on a hole the group played still loses it (212.143).
+  type P = { tee_group?: number | null; scores?: (number | null)[] | null };
+  const groups = [...new Set((players ?? []).map((p) => (p as P | null)?.tee_group).filter((g): g is number => g != null))];
+  if (groups.length < 2) return hs.map((h) => ({ ...h, closed: true, ended: true }));
+  const reach = groups.map((g) => {
+    const inG = (field ?? players!).filter((p) => (p as P | null)?.tee_group === g), start = sharedStartHole(inG);
+    return playedThrough(inG.map((p) => (p as P).scores || []), hs.length, true, start == null ? null : hs.findIndex((h) => h.n === start)).through;
+  });
+  return hs.map((h, i) => ({ ...h, closed: reach.every((r) => r[i]), ended: true }));
 }
 
 /**
@@ -643,7 +656,21 @@ export type MatchCloseoutStatus = {
   lead: number;
   result: string;
   decided: boolean;
+  /** 212.198: the game ended before this match had MIN_MATCH_HOLES holes (or before it was played at all) — nobody wins,
+   *  nothing is halved, and a Cup takes its points out of the total. thru and lead read 0, so no tally can count it. */
+  noResult?: boolean;
+  /** 212.198: with noResult, how many holes had been played */
+  holesPlayed?: number;
 };
+/** 212.198 (owner, Dec 27: "you need a minimum of 9 holes to count the results of an unfinished match"): once the game has
+ *  ENDED, a match with this many holes played counts as it stands; fewer has no result. A shorter game needs all of its
+ *  holes (or a lead that can't be caught), as lib/round-rules isValidRound. */
+export const MIN_MATCH_HOLES = 9;
+/** Whether these holes belong to a game that has ended (resultHoles marks them). */
+export const holesClosed = (holes: readonly unknown[]): boolean => holes.some((h) => { const x = h as { closed?: boolean; ended?: boolean } | null; return !!(x?.ended || x?.closed); });
+/** "Not started", or for a match the end of the game left without a result "No result · 7 holes". */
+export const unplayedLabel = (st: { noResult?: boolean; holesPlayed?: number }): string =>
+  !st.noResult ? "Not started" : st.holesPlayed ? `No result · ${st.holesPlayed} hole${st.holesPlayed === 1 ? "" : "s"}` : "No result";
 
 // Resolve a running match at the instant it becomes mathematically final. Scores
 // entered after that point remain stored for the round, but cannot rewrite the
@@ -653,9 +680,11 @@ export function matchCloseoutStatus(
   holeCount: number = progress.length,
   // 212.149: hole indices in play order (playOrder(holes)) — the margin freezes at the hole that decided it AS PLAYED
   order?: number[],
+  // 212.198: the game has ended — a match short of its last hole is settled as it stands (9+ holes) or has no result
+  closed = false,
 ): MatchCloseoutStatus {
   const played = (order ? order.map((i) => progress[i]) : progress).filter((lead): lead is number => lead != null);
-  if (!played.length) return { thru: 0, lead: 0, result: "", decided: false };
+  if (!played.length) return closed ? { thru: 0, lead: 0, result: "", decided: false, noResult: true, holesPlayed: 0 } : { thru: 0, lead: 0, result: "", decided: false };
   for (let i = 0; i < played.length; i++) {
     const thru = i + 1;
     const lead = played[i];
@@ -666,7 +695,8 @@ export function matchCloseoutStatus(
   }
   const thru = played.length;
   const lead = played[played.length - 1];
-  return thru === holeCount
+  if (closed && thru < Math.min(MIN_MATCH_HOLES, holeCount)) return { thru: 0, lead: 0, result: "", decided: false, noResult: true, holesPlayed: thru };
+  return thru === holeCount || closed
     ? { thru, lead, result: lead === 0 ? "Halved" : `${Math.abs(lead)} UP`, decided: true }
     : { thru, lead, result: "", decided: false };
 }
@@ -678,7 +708,7 @@ export function matchStatus(
   chA: number | null,
   chB: number | null,
   allowancePct: number = 100
-): { thru: number; lead: number; aWins: number; bWins: number; halves: number; result: string } {
+): { thru: number; lead: number; aWins: number; bWins: number; halves: number; result: string; decided: boolean; noResult?: boolean; holesPlayed?: number } {
   const allow = matchAllowance(chA, chB, allowancePct);
   let aWins = 0, bWins = 0, halves = 0;
   holes.forEach((h, i) => {
@@ -695,12 +725,13 @@ export function matchStatus(
   // 5 & 3 stays 5 & 3 even if the remaining holes are scored. Before 184.1 this counted every played
   // hole, so the in-game card showed "8 UP" on a match won 5 & 3 at the 6th (staging 571157).
   // aWins/bWins/halves stay full-round counts — they are hole statistics, not match state.
-  const { thru, lead, result } = matchCloseoutStatus(
+  const c = matchCloseoutStatus(
     matchProgress(holes, grossA, grossB, chA, chB, allowancePct),
     holes.length,
     playOrder(holes),
+    holesClosed(holes),
   );
-  return { thru, lead, aWins, bWins, halves, result };
+  return { ...c, aWins, bWins, halves };
 }
 
 // ---------------- Dashboard analytics ----------------
@@ -979,15 +1010,15 @@ export function fourballStatus(
   bIds: string[],
   allowancePct: number = 100,
   mode: "best_ball" | "aggregate" = "best_ball",
-): { thru: number; lead: number; result: string } {
+): MatchCloseoutStatus {
   const prog = fourballProgress(holes, members, aIds, bIds, allowancePct, mode);
   // One close-out rule, shared with singles, Trifecta, the Cup tally and the public share page.
-  const c = matchCloseoutStatus(prog, holes.length, playOrder(holes));
+  const c = matchCloseoutStatus(prog, holes.length, playOrder(holes), holesClosed(holes));
   const { thru, lead } = c;
   let result = c.result;
-  if (thru === 0) result = "Not started";
+  if (thru === 0) result = unplayedLabel(c);
   else if (!result) result = lead === 0 ? "All square" : `${Math.abs(lead)} UP`; // still in progress
-  return { thru, lead, result };
+  return { ...c, result };
 }
 
 // ---------------- Trifecta (2-v-2: two singles + a team point, per hole) ----------------
@@ -1009,6 +1040,7 @@ export type TrifectaMode = "best_ball" | "aggregate";
 export type ContestHole = { hole: number; aNet: number | null; bNet: number | null; r: number | null; aRun: number; bRun: number };
 
 export type TrifectaContest = {
+  noResult?: boolean; holesPlayed?: number;   // 212.198: see MatchCloseoutStatus
   kind: "single" | "team";
   aIds: string[];
   bIds: string[];
@@ -1104,10 +1136,10 @@ export function computeTrifecta(
       else if (d.r < 0) runningLead--;
       return runningLead;
     });
-    const { lead, thru, decided: settled, result } = matchCloseoutStatus(progress, holes.length, playOrder(holes));
+    const { lead, thru, decided: settled, result, noResult, holesPlayed } = matchCloseoutStatus(progress, holes.length, playOrder(holes), holesClosed(holes));
     let aPts = 0, bPts = 0;
     if (settled) { if (lead > 0) aPts = 1; else if (lead < 0) bPts = 1; else { aPts = 0.5; bPts = 0.5; } }
-    return { kind, aIds: aIdsC, bIds: bIdsC, aPts, bPts, thru, lead, settled, result, perHole };
+    return { kind, aIds: aIdsC, bIds: bIdsC, aPts, bPts, thru, lead, settled, result, noResult, holesPlayed, perHole };
   };
 
   for (const [aId, bId] of singles) {
@@ -1730,17 +1762,17 @@ export function altShotStatus(
   holes: MatchHoleMeta[],
   a: AltShotSideInput,
   b: AltShotSideInput,
-): { thru: number; lead: number; result: string } {
+): MatchCloseoutStatus {
   // ONE close-out rule, shared with singles, four-ball, Trifecta, the Cup tally and the public share
   // page. 184.1 unified matchStatus and fourballStatus and MISSED this one, so an Alternate Shot card
   // kept counting past the decision: staging 248110 read "4 UP" in the app on a match won 3 & 2,
   // while the share page (which goes through matchCloseoutStatus) read it correctly.
-  const c = matchCloseoutStatus(altShotProgress(holes, a, b), holes.length, playOrder(holes));
+  const c = matchCloseoutStatus(altShotProgress(holes, a, b), holes.length, playOrder(holes), holesClosed(holes));
   const { thru, lead } = c;
   let result = c.result;
-  if (thru === 0) result = "Not started";
+  if (thru === 0) result = unplayedLabel(c);
   else if (!result) result = lead === 0 ? "All square" : `${Math.abs(lead)} UP`; // still in progress
-  return { thru, lead, result };
+  return { ...c, result };
 }
 
 /**

@@ -1,6 +1,5 @@
 {
   "known": [
-    "components/game/leader-row.tsx",
     "components/round-detail.tsx",
     "lib/badges.ts",
     "lib/setup-summary.ts"

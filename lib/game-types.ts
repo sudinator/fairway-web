@@ -125,10 +125,10 @@ export type GameSeed = {
     lowdownCount?: number;
     playDate: string;
     pointsPerMatch: number;
-    /** 212.68: the matches the session planned (a trifecta foursome counts 3) — Review checks the line-up against it. */
+    /** 212.68: the matches the session planned (a trifecta foursome counts 3) — Review says when the line-up differs. */
     plannedMatchCount?: number;
-    /** 212.195: the Cup schedule is locked — a session's matches can only go down (0262) */
-    scheduleLocked?: boolean;
+    /** 212.200: the Cup's points to play for now, so Review can say what a different match count makes them */
+    cupTotalPoints?: number;
   };
 };
 

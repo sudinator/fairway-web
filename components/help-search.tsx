@@ -112,6 +112,7 @@ const FAQ: Faq[] = [
       "Team Singles - Ryder Cup style: two teams, each player plays an opponent 1 v 1, every match won is a point for the team.",
       "Four-ball - two teams, best ball or shootout (aggregate).",
       "Trifecta - four-ball plus the two 1-v-1 singles (three contests).",
+      "A player with two opponents (a Trifecta 2 v 1, or a second singles match) has a column for each on the card: one score, with the strokes and net for each match.",
       "Alternate Shot - partners alternate strokes with one ball per side and a shared team scorecard.",
       "Scramble - teammates choose the best shot each time and record one score per team per hole.",
       "Colosseum - everyone plays everyone: every pair of players is a match off the same scorecards; 1 point a win, half for a halve; the table decides.",
@@ -159,11 +160,15 @@ const FAQ: Faq[] = [
   },
   {
     q: "Can we organise a Ryder Cup?",
-    keywords: "ryder cup competition event sessions schedule teams standings points",
+    keywords: "ryder cup competition event sessions schedule teams standings points final winner report replace substitute",
     steps: [
       "Open Games and select Ryder Cup to create a team event.",
       "Create the teams and schedule sessions, choosing their formats and match points.",
       "Create the linked session games and follow their match results and the overall team standings.",
+      "You enter the points for each match; the app works out how many matches a session has from the two teams, then from the matchups. Remove takes a matchup away, and the session's matches and points follow.",
+      "It becomes Final by itself when the schedule is locked and the last session's game has ended. The Cup's page then leads with the winner, the list says Final with the score, and every player is told once with their own record.",
+      "The Ryder Cup report on the Cup's page has each player's record and points (tap a name for their matches) and the best pairs. While captains pick matchups, the list says who has already partnered or played whom.",
+      "Someone can't make it? In the game, Manage Game, Players, Replace: pick a teammate and they take the same place - team, matchup, group and tee time - with their own handicap. It works until the first score.",
     ],
   },
   {
@@ -173,7 +178,8 @@ const FAQ: Faq[] = [
       "The organizer can end the game from the Setup tab.",
       "If your group has its own marker, use 'Finish my group' to lock and post that group's scores.",
       "Finishing posts each player's round to their Rounds tab and handicap.",
-      "Missing scores are listed first. In match play, if the game is ended with a score still missing, that hole is lost by the side without one (halved if neither side has a score).",
+      "Missing scores are listed first. In match play, a score missing on a hole your group played loses that hole for the side without one (halved if neither side has a score).",
+      "Ended early? A match with at least 9 holes played counts as it stands: 2 up after 14 is a 2 up win. With fewer than 9 holes there's no result, and in a Ryder Cup its points come out of the total. The end-game screen lists how each unfinished match will count.",
     ],
   },
   {

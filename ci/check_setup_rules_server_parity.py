@@ -17,6 +17,7 @@ SERVER_TESTS = {   # action → (database test, the words of its server check)
     "set_foursomes":    ("ci/assert-setup-locks.sql", "rule 8: foursomes changed after scoring"),
     "add_player":       ("ci/assert-setup-locks.sql", "rule 9: a player joined a four-ball after scoring"),
     "remove_player":    ("ci/assert-setup-locks.sql", "rule 10: a scored player was removed"),
+    "replace_player":   ("ci/assert-replace-player.sql", "'round has started'"),
     "set_team":         ("ci/assert-setup-locks.sql", "rule 11: a scored player changed team"),
     "set_tee_group":    ("ci/assert-group-changes-after-scores.sql", "a player with scores was moved"),
     "clear_groups":     ("ci/assert-group-changes-after-scores.sql", "Start over cleared a scored player"),

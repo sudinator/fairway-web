@@ -12,6 +12,7 @@ import { chBasis } from "@/lib/game-shape";
 import { ScoreMark, btn, backdropDismiss } from "@/components/ui";
 import { createClient } from "@/lib/supabase";
 import { loadCoursesForGroup, type CourseTee } from "@/lib/courses";
+import { useGroupTimes, groupTime } from "@/components/game/group-times";
 
 const supabase = createClient();
 
@@ -443,10 +444,14 @@ export function ShareLineupModal({
   const [groupName, setGroupName] = useState<string>(myGroup || groupNames[0] || "Players");
   const groupRows = lineup.rows.filter((r) => (r.group || "Players") === groupName);
 
+  // 212.198: the group's tee time, on the card and in the copied text
+  const times = useGroupTimes();
+  const timeOf = (name: string) => { const keys = new Set(lineup.rows.filter((r) => (r.group || "Players") === name).map((r) => r.key)); return groupTime(times, (players || []).find((p) => p.tee_group != null && (keys.has(p.user_id) || keys.has(p.id)))?.tee_group); };
+  const groupTitle = `${groupName}${timeOf(groupName) ? ` · ${timeOf(groupName)}` : ""}`;
   const isScramble = game.game_type === "scramble";   // 212.4: a scramble's line-up is by TEAM — the shared card
   const { busy, msg, shareImage, copyText } = useCardExport(
-    cardRef, isScramble ? "lineup-scramble" : `lineup-${groupName.replace(/\s+/g, "-").toLowerCase()}`, isScramble ? "Line-up — scramble" : `Line-up — ${groupName}`,
-    () => (isScramble ? scrambleLineupText(game, players || []) : buildLineupText(game, { ...lineup, rows: groupRows })),
+    cardRef, isScramble ? "lineup-scramble" : `lineup-${groupName.replace(/\s+/g, "-").toLowerCase()}`, isScramble ? "Line-up — scramble" : `Line-up — ${groupTitle}`,
+    () => (isScramble ? scrambleLineupText(game, players || []) : `${timeOf(groupName) ? `${groupName} tees off at ${timeOf(groupName)}\n` : ""}${buildLineupText(game, { ...lineup, rows: groupRows })}`),
   );
 
   return (
@@ -478,7 +483,7 @@ export function ShareLineupModal({
           ) : null}
           {!isScramble ? <div ref={cardRef} style={{ background: C.green, borderRadius: 14, padding: "16px 14px 14px", marginTop: 10 }}>
             <div style={{ textAlign: "center", marginBottom: 12 }}>
-              <div style={{ color: C.gold, fontSize: 11, letterSpacing: 2.4, fontWeight: 700 }}>LINE-UP · {groupName.toUpperCase()}</div>
+              <div style={{ color: C.gold, fontSize: 11, letterSpacing: 2.4, fontWeight: 700 }}>LINE-UP · {groupTitle.toUpperCase()}</div>
               <div style={{ color: C.cream, fontSize: 19, fontWeight: 800, fontFamily: "Georgia, serif", marginTop: 3 }}>{game.name || "Game"}</div>
               <div style={{ color: C.sage, fontSize: 12, marginTop: 2 }}>{[game.course, fmtMatchDate(String(game.played_at || "").slice(0, 10)) || game.played_at].filter(Boolean).join(" · ")}</div>
               {lineup.tees.length ? (

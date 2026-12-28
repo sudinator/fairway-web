@@ -22,7 +22,7 @@ export const playerLookup = (players: Player[]) => (uid: string) => players.find
 /** 212.149: a match's result holes in its players' play order (their shared start hole), from player keys/ids. */
 export function matchHoles(game: Game, players: Player[], ids: (string | null | undefined)[]) {
   const playerOf = playerLookup(players);
-  return resultHoles(game, ids.map((k) => (k ? playerOf(k) : null)));
+  return resultHoles(game, ids.map((k) => (k ? playerOf(k) : null)), players);
 }
 export function membersOf(game: Game, players: Player[], f: { a: string[]; b: string[] }): FourballMember[] {
   const playerOf = playerLookup(players);
@@ -58,9 +58,9 @@ export function singlesTeamStandings(game: Game, players: Player[]): TeamStandin
   (game.pairings || []).forEach((pr) => {
     const pa = playerOf(pr.a), pb = playerOf(pr.b);
     if (!pa || !pb) return;
-    const st = matchStatus(resultHoles(game, [pa, pb]), pa.scores || [], pb.scores || [], chBasis(pa, game.course_par, game.holes_meta?.length), chBasis(pb, game.course_par, game.holes_meta?.length), game.allowance_pct ?? 100);
+    const st = matchStatus(resultHoles(game, [pa, pb], players), pa.scores || [], pb.scores || [], chBasis(pa, game.course_par, game.holes_meta?.length), chBasis(pb, game.course_par, game.holes_meta?.length), game.allowance_pct ?? 100);
     const ta = pa.team, tb = pb.team;
-    if (!ta || !tb || ta === tb) return;
+    if (!ta || !tb || ta === tb || st.noResult) return;   // 212.198: no result is not "still out"
     valid++;
     const decided = !!st.result;
     if (decided) dec++;
@@ -89,12 +89,13 @@ export function foursomeTeamStandings(game: Game, players: Player[], altShotScor
     if (!ta || !tb || ta === tb) return;
     const alt = altShotInputsFor(game, players, altShotScores, f);
     if (isAltShot && !alt) return;
-    valid++;
     const st = isAltShot
       ? altShotStatus(resultHoles(game, [...f.a, ...f.b].map(playerOf)), alt!.a as never, alt!.b as never)
       : fourballStatus(resultHoles(game, [...f.a, ...f.b].map(playerOf)), membersOf(game, players, f), f.a, f.b, game.allowance_pct ?? 100, game.team_score_mode === "aggregate" ? "aggregate" : "best_ball");
+    if (st.noResult) return;   // 212.198
+    valid++;
     if (st.thru === 0) return;
-    const decided = st.thru === holesCount || Math.abs(st.lead) > holesCount - st.thru;
+    const decided = st.decided;
     if (decided) dec++;
     if (st.lead === 0) { pts.A += 0.5; pts.B += 0.5; if (decided) { decidedPts.A += 0.5; decidedPts.B += 0.5; } }
     else { const w = st.lead > 0 ? ta : tb; pts[w] += 1; if (decided) decidedPts[w] += 1; }
@@ -107,7 +108,7 @@ export function trifectaResults(game: Game, players: Player[], teamKeys: [string
   const playerOf = playerLookup(players);
   const mode: "best_ball" | "aggregate" = game.team_score_mode === "aggregate" ? "aggregate" : "best_ball";
   const pts: Record<string, number> = { A: 0, B: 0 };
-  const cs: { lead: number; thru: number; settled: boolean }[] = [];
+  const cs: { lead: number; thru: number; settled: boolean; noResult?: boolean }[] = [];
   foursomes.forEach((f) => {
     if (!f.a.length || !f.b.length) return;
     const ta = playerOf(f.a[0])?.team, tb = playerOf(f.b[0])?.team;
@@ -116,7 +117,7 @@ export function trifectaResults(game: Game, players: Player[], teamKeys: [string
     pts[ta] = (pts[ta] ?? 0) + r.aPts;
     pts[tb] = (pts[tb] ?? 0) + r.bPts;
     const flip = ta !== teamKeys[0];
-    r.contests.forEach((c) => cs.push({ lead: flip ? -c.lead : c.lead, thru: c.thru, settled: c.settled }));
+    r.contests.forEach((c) => cs.push({ lead: flip ? -c.lead : c.lead, thru: c.thru, settled: c.settled, noResult: c.noResult }));
   });
   return { pts, outlook: pointsOutlook(cs) };
 }

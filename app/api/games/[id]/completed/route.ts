@@ -9,6 +9,7 @@ import { createClient } from "@supabase/supabase-js";
 import { createRouteClient } from "@/lib/supabase-route";
 import { buildRecap } from "@/lib/game-recap";
 import { pkey } from "@/lib/game-shape";
+import { announceCupFinal } from "@/lib/cup-announce";
 import type { Game, Player } from "@/lib/game-types";
 
 export const runtime = "nodejs";
@@ -61,6 +62,12 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
   const rows = rowsFor("final");
   const { data: claim, error: cErr } = await admin.rpc("announce_game_recap", { p_game: id, p_signature: recap.signature, p_final: rows, p_updated: rowsFor("updated") });
   if (cErr) return NextResponse.json({ error: "Couldn't announce the game — please try again." }, { status: 502 });
+  // 212.199: the last session's game ends the Ryder Cup (0265 marks it) — its players are told once. Best effort: the game's
+  // own announcement stands either way.
+  try {
+    const { data: link } = await admin.from("competition_sessions").select("competition_id").eq("game_id", id).maybeSingle();
+    if (link?.competition_id) await announceCupFinal(admin, link.competition_id as string);
+  } catch (e) { console.error("cup final announcement failed", e); }
   if (claim !== "final" && claim !== "updated") return NextResponse.json({ announced: claim });
   return NextResponse.json({ announced: claim, recipients: rows.length });
 }

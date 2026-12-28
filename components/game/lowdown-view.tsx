@@ -11,7 +11,7 @@
  */
 import { CountedMark } from "@/components/game/counted-mark";
 import React, { useState } from "react";
-import { C } from "@/lib/golf";
+import { unplayedLabel, C } from "@/lib/golf";
 import { Eyebrow, btn } from "@/components/ui";
 import { lowdownResults, lowdownSubtitle, lowdownSidePoints, type LowdownTeamCard, type LowdownMatch } from "@/lib/lowdown";
 import { matchStateLabel } from "@/lib/head-to-head";
@@ -61,7 +61,7 @@ export function LowdownView({ game, players, user, embedded = false }: { game: G
       <div data-lowdown-match-ledger style={{ marginTop: embedded ? 8 : 18 }}>
         <button type="button" data-lowdown-back onClick={() => setOpenMatch(null)} style={{ ...btn(false), fontSize: 13 }}>‹ Lowdown</button>
         <div style={{ color: C.cream, fontSize: 15, fontWeight: 800, marginTop: 8 }}>{om.name ? `${om.name} · ` : ""}{a.name} v {b.name}</div>
-        <div style={{ color: C.sage, fontSize: 12, marginTop: 2 }}>{om.status.thru === 0 ? "Not started" : matchStateLabel(om.status, om.status.lead)}{!om.status.decided && om.status.thru ? ` · thru ${om.status.thru}` : ""} · {best}</div>
+        <div style={{ color: C.sage, fontSize: 12, marginTop: 2 }}>{om.status.thru === 0 ? unplayedLabel(om.status) : matchStateLabel(om.status, om.status.lead)}{!om.status.decided && om.status.thru ? ` · thru ${om.status.thru}` : ""} · {best}</div>
         <div style={{ marginTop: 8 }}><LowdownMatchLedger a={a} b={b} match={om} holes={(game.holes_meta || []) as { n: number; par: number }[]} nameOf={(k) => short(nameOf(k))} aColor={colA} bColor={colB} /></div>
         <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
           <button type="button" data-lowdown-open-card={a.key} onClick={() => setOpen(a.key)} style={{ ...btn(false), flex: 1, fontSize: 12 }}>{a.name} card ›</button>
@@ -132,7 +132,7 @@ function MatchRow({ m, cards, mineKey, members, onOpen }: { m: LowdownMatch; car
   const a = cards.find((c) => c.key === m.a)!, b = cards.find((c) => c.key === m.b)!;
   const viewerB = mineKey === m.b;
   const [left, right, lead] = viewerB ? [b, a, -m.status.lead] : [a, b, m.status.lead];
-  const state = m.status.thru === 0 ? "Not started" : matchStateLabel(m.status, lead);
+  const state = m.status.thru === 0 ? unplayedLabel(m.status) : matchStateLabel(m.status, lead);
   return (
     <div data-lowdown-match style={{ background: C.greenLight, borderRadius: 12, padding: "8px 12px", marginTop: 8 }}>
       {/* gold never on greenLight (DISPLAY_RULES 7): the match name in sage */}

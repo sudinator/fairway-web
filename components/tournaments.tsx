@@ -107,6 +107,10 @@ import type { Game, Player, GameSeed } from "@/lib/game-types";
 export type { GameSeed } from "@/lib/game-types";
 import { teamAccent, teamColour, TEAM_COLOR_BY_NAME } from "@/lib/game-colors";
 import { TeamTag } from "@/components/game/team-tag";
+import type { ReplaceCandidate } from "@/components/game/replace-player";
+import { GroupTimesFor, useGroupTimes, groupTime } from "@/components/game/group-times";
+import { EarlyEndMatches } from "@/components/game/early-end-matches";
+import { opponentCards } from "@/lib/two-opponents";
 import { refreshBlocked, refreshedRow, type ClubIndexes } from "@/lib/handicap-refresh";
 import { useNowTick } from "@/lib/use-now-tick";
 import { ScoreHistory, SkinsView, MatchView, MatchSetupBuilder, FourballView, StrokesSummary, SweepBroom, CleanSweepBanner, SweepTrophy, SweepAchievedBanner, TeamClinchLine } from "@/components/game/scoring-views";
@@ -234,6 +238,7 @@ export default function Tournaments({
 
   if (view === "create")
     return (
+      <GroupTimesFor teeTimeId={effectiveSeed?.teeTimeId}>
       <CreateGame
         user={user}
         displayName={displayName}
@@ -242,9 +247,11 @@ export default function Tournaments({
         onCancel={() => { setCompetitionSeed(null); setView("list"); }}
         onCreated={(gameId, tab, setupTab) => { setCompetitionSeed(null); setView({ gameId, tab, setupTab }); }}
       />
+      </GroupTimesFor>
     );
   if (typeof view === "object")
     return (
+      <GroupTimesFor gameId={view.gameId}>
       <GameRoom
         gameId={view.gameId}
         initialTab={view.tab}
@@ -255,6 +262,7 @@ export default function Tournaments({
         onBack={() => { clearActiveGame(); setView("list"); onExitOpenGame?.(); }}
         onOpenCompetition={(id) => { clearActiveGame(); setView("list"); setListMode("cups"); setCompetitionId(id); }}
       />
+      </GroupTimesFor>
     );
   return (
     <div>
@@ -1019,7 +1027,6 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
   // session to this when it's short). Singles: filled pairings. Colosseum: every player on one side v every player on
   // the other (A × B). Scramble / Lowdown: team-v-team groups. Four-ball family: every group with players on both
   // sides (a 2 v 1 counts); a Trifecta foursome is three matches. Players who play along are in none of these.
-  const sessionGrow = session && gameType === "colosseum" ? (session.scheduleLocked ? "locked" as const : "open" as const) : undefined;
   const sessionMatchesMade = (): number => {
     if (!draft) return 0;
     // 212.195: Colosseum FIRST — it is a matchOneStep format too, and asking for its pairings (it has none) read "0 matches"
@@ -1045,7 +1052,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
         ...(matchHasMatchups ? [(() => { const mp = matchupsProblem(gameType as GC.GameTypeOpt, { teamMode, players: draft.players as never, pairings: (draft.game.pairings ?? []) as never, teams: (draft.game.teams ?? null) as never, keyOf: pkey as never });
           return { ok: !mp, label: "Matchups", value: mp ?? `${pairs.length} ${pairs.length === 1 ? "match" : "matches"}` }; })()] : []),
         { ok: !groupsProblem(draft.players as never), label: "Groups", value: groupsProblem(draft.players as never) ?? (grouped ? `${groupCount} ${groupCount === 1 ? "group" : "groups"}` : "None — everyone keeps their own card") },
-        ...(session ? [(() => { const pl = plannedMatchesLine(session.plannedMatchCount, sessionMatchesMade(), draft.players.filter((x: any) => x.plays_along).map((x: any) => x.display_name), sessionGrow);
+        ...(session ? [(() => { const pl = plannedMatchesLine(session.plannedMatchCount, sessionMatchesMade(), draft.players.filter((x: any) => x.plays_along).map((x: any) => x.display_name), { each: session.pointsPerMatch, cupTotal: session.cupTotalPoints });
           return { ok: pl.ok, warn: pl.warn, label: `${session.name}`, value: pl.value }; })()] : []),
         { ok: !flightBlocked, label: "Flights", value: flightMode === "oneoff" ? `${flightCount} flights ready` : "Off" },
       ];
@@ -1063,7 +1070,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
         { ok: draft.players.every((x: any) => !!x.team), label: "Teams", value: t.map((x) => `${x.name} ${draft.players.filter((y: any) => y.team === x.key).length}`).join(" · ") },
         { ok: lineupOk, label: "Groups", value: lineupOk ? (fs.some((f) => (f.a ?? []).length !== 2 || (f.b ?? []).length !== 2)
             ? `${fs.length} groups — one plays 2 v 1` : `${fs.length} group${fs.length === 1 ? "" : "s"} of 2 v 2`) : (draftProblem as string) },
-        ...(session ? [(() => { const pl = plannedMatchesLine(session.plannedMatchCount, sessionMatchesMade(), draft.players.filter((x: any) => x.plays_along).map((x: any) => x.display_name), sessionGrow);
+        ...(session ? [(() => { const pl = plannedMatchesLine(session.plannedMatchCount, sessionMatchesMade(), draft.players.filter((x: any) => x.plays_along).map((x: any) => x.display_name), { each: session.pointsPerMatch, cupTotal: session.cupTotalPoints });
           return { ok: pl.ok, warn: pl.warn, label: `${session.name}`, value: pl.value }; })()] : []),
         { ok: !flightBlocked, label: "Flights", value: flightMode === "oneoff" ? `${flightCount} flights ready` : "Off" },
       ];
@@ -1077,7 +1084,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
       { ok: n > 0, label: "Players", value: String(n) },
       { ok: !draftProblem, label: scrambleModeNow === "match" || (gameType === "lowdown" && session) ? "Matches" : "Teams", value: draftProblem ? draftProblem : scrambleModeNow === "match" || (gameType === "lowdown" && session) ? `${groups.length} match${groups.length === 1 ? "" : "es"}` : (new Set(sizes).size === 1 ? `${groups.length} team${groups.length === 1 ? "" : "s"} of ${sizes[0]}` : `${groups.length} teams of ${[...new Set(sizes)].sort().join(" and ")}`) },
       { ok: !draftProblem, label: "Groups", value: tees.size ? `${tees.size} group${tees.size === 1 ? "" : "s"} on the course` : "—" },
-        ...(session && draft ? [(() => { const pl = plannedMatchesLine(session.plannedMatchCount, sessionMatchesMade(), draft.players.filter((x: any) => x.plays_along).map((x: any) => x.display_name), sessionGrow);
+        ...(session && draft ? [(() => { const pl = plannedMatchesLine(session.plannedMatchCount, sessionMatchesMade(), draft.players.filter((x: any) => x.plays_along).map((x: any) => x.display_name), { each: session.pointsPerMatch, cupTotal: session.cupTotalPoints });
           return { ok: pl.ok, warn: pl.warn, label: `${session.name}`, value: pl.value }; })()] : []),
       { ok: !flightBlocked, label: "Flights", value: flightMode === "oneoff" ? `${flightCount} flights ready` : "Off" },
     ];
@@ -1124,10 +1131,9 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
           try { await supabase.rpc("delete_game", { p_game: gameId, p_delete_rounds: true }); } catch {}
           throw new Error(`The game was not linked to the Ryder Cup session: ${linkErr?.message || "the session was already linked or no longer exists"}`);
         }
-        // 212.186 (owner, Dec 27): fewer matches than the session planned (someone plays along, a side is short) — the
-        // session's count follows what was made, logged with who and why (0261; allowed even while the schedule is locked)
+        // 212.200 (owner, Dec 28): the session's count follows what was made, up or down, logged with who and why
         const made = sessionMatchesMade();
-        if (session.plannedMatchCount && made > 0 && (made < session.plannedMatchCount || (sessionGrow === "open" && made > session.plannedMatchCount))) {   // 212.195: a Colosseum may grow
+        if (session.plannedMatchCount && made > 0 && made !== session.plannedMatchCount) {   // 212.200: either way, every format (0266)
           const along = draft.players.filter((x: any) => x.plays_along).map((x: any) => x.display_name);
           const reason = along.length ? `${along.join(", ")} ${along.length === 1 ? "plays" : "play"} along` : `${made} ${made === 1 ? "match" : "matches"} made from the field`;
           const { error: adjErr } = await supabase.rpc("set_session_actual_matches", { p_session: session.sessionId, p_count: made, p_reason: reason });
@@ -2135,6 +2141,7 @@ function GameRoom({
   onBack: () => void;
   onOpenCompetition: (id: string) => void;
 }) {
+  const teeOffTimes = useGroupTimes();   // 212.198
   const deviceState = useScoringDevice();
   const primary = deviceState === "primary";
   const [game, setGame] = useState<Game | null>(null);
@@ -3827,6 +3834,38 @@ function GameRoom({
     await load();
   };
 
+  // 212.199 (owner, Dec 27): someone drops out before the round — who can step in (the same Cup team, or the club), and the swap
+  const replaceCandidates = async (p: Player): Promise<ReplaceCandidate[] | null> => {
+    if (!game) return null;
+    const inGame = new Set(players.map((x) => x.user_id).filter(Boolean) as string[]);
+    let pool: { id: string; display_name: string; handicap_index: number | null }[];
+    if (competitionLink) {
+      // bounded: one Cup's roster
+      const { data, error } = await supabase.from("competition_players").select("user_id, display_name").eq("competition_id", competitionLink.competition_id).eq("team_key", p.team ?? "");
+      if (error || !data) return null;
+      const ids = data.map((x: any) => x.user_id as string).filter((id: string) => !inGame.has(id)); if (!ids.length) return [];
+      // bounded: one Cup team
+      const { data: profs, error: e2 } = await supabase.from("profiles").select("id, display_name, handicap_index").in("id", ids);
+      if (e2 || !profs) return null;
+      pool = profs.map((x: any) => ({ id: x.id, display_name: x.display_name || "Player", handicap_index: x.handicap_index == null ? null : Number(x.handicap_index) }));
+    } else pool = eligibleMembers.filter((m) => !inGame.has(m.id)).map((m) => ({ ...m, handicap_index: m.handicap_index == null ? null : Number(m.handicap_index) }));
+    const answers = new Map<string, string>();
+    const { data: tt } = await supabase.from("tee_times").select("id").eq("game_id", game.id).limit(1);
+    // bounded: one tee time's answers
+    if (tt?.[0]) { const { data: rs } = await supabase.from("tee_time_rsvps").select("user_id, choice").eq("tee_time_id", tt[0].id); (rs ?? []).forEach((r: any) => answers.set(r.user_id, r.choice)); }
+    const rank = { in: 0, maybe: 1, none: 2, out: 3 } as Record<string, number>;
+    return pool.map((m) => ({ ...m, choice: (answers.get(m.id) ?? null) as ReplaceCandidate["choice"] })).sort((a, b) => rank[a.choice ?? "none"] - rank[b.choice ?? "none"] || byName(a, b));
+  };
+  const replacePlayer = async (p: Player, m: ReplaceCandidate): Promise<boolean> => {
+    if (!game || !requireOnline("You're offline. Replacing a player needs a connection.") || !(await allowSetupChange({ type: "replace_player", player: p }))) return false;
+    const { error } = await supabase.rpc("replace_game_player", { p_game: game.id, p_player: p.id, p_member: m.id });
+    if (error) { notifyError(failureMessage(`Couldn't replace ${p.display_name}`, error)); await load(); return false; }
+    await logActivity(supabase, { actor_id: user.id, actor_name: displayName, action: "player_replaced", group_id: game.group_id, summary: `Replaced ${p.display_name} with ${m.display_name} in "${game.name}"` });
+    notifyInfo(`${m.display_name} is in for ${p.display_name}.${m.handicap_index == null ? " Set their handicap below." : ""}`);
+    await load();
+    return true;
+  };
+
   const removePlayer = async (p: Player) => {
     if (!game || p.user_id === game.created_by || !(await allowSetupChange({ type: "remove_player", player: p }))) return;
     const removedKey = pkey(p);
@@ -4389,6 +4428,11 @@ function GameRoom({
         )}
       </div>
 
+      {/* 212.198: before play, when your group goes off (the game's tee time: group n plays the nth time) */}
+      {!isEnded && myRow?.tee_group != null && !(myRow.scores || []).some((x) => x != null) && groupTime(teeOffTimes, myRow.tee_group) ? (
+        <div data-my-tee-off style={{ color: C.cream, fontSize: 14, marginTop: 12 }}>You tee off at <b style={{ color: C.gold }}>{groupTime(teeOffTimes, myRow.tee_group)}</b> in Group {myRow.tee_group}</div>
+      ) : null}
+
       {/* Sub-tabs: Scorecard (play) vs Setup (organizer/teams/matchups) */}
       <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
         <button onClick={() => setRoomTab("play")}
@@ -4519,6 +4563,7 @@ function GameRoom({
             if (!(await askConfirm("Re-post every player's round for this game from the corrected scores?"))) return;
             const { error } = await supabase.rpc("repost_game_rounds", { p_game: game.id });
             saved(error, "re-post the rounds", "Rounds re-posted from the corrected scores.");
+            if (!error && competitionLink) try { await fetch(`/api/cups/${competitionLink.competition_id}/final`, { method: "POST" }); } catch { /* the notice only */ }   // 212.199: a corrected result of a finished Cup
             await load();
           }} style={{ ...btn(true), marginTop: 10, fontSize: 13 }}>Re-post rounds</button>
         </div>
@@ -4601,7 +4646,7 @@ function GameRoom({
           game, players, user,
           onOverride: overridePlayerHandicap, courseTees, onSetTee: setPlayerTee, onSetManualHandicap: setManualHandicap,
           handicapRefresh: { clubIndexes, onLoad: async () => { const r = await loadClubIndexes(); if (!r) notifyError("Couldn't read the club's handicaps — check your connection and try again."); return r; }, onApply: applyHandicapRefresh },
-          onRemove: removePlayer, onToggleNoShow: toggleNoShow, onTogglePlaysAlong: togglePlaysAlong, onSetTeam: setPlayerTeam, onBalanceTeams: balanceTeamsByHandicap, onAutoScore: autoScoreThrough, onRenameTeams: renameTeams,
+          onRemove: removePlayer, replace: { cup: !!competitionLink, load: replaceCandidates, save: replacePlayer }, onToggleNoShow: toggleNoShow, onTogglePlaysAlong: togglePlaysAlong, onSetTeam: setPlayerTeam, onBalanceTeams: balanceTeamsByHandicap, onAutoScore: autoScoreThrough, onRenameTeams: renameTeams,
           onRename: renameGame, onDelete: deleteGame, onSetTeamColours: setTeamColours,
           canDelete: !completedGame, deleteRestriction: "Only a system admin can delete a completed game. Posted own-ball rounds remain in player history; Alternate Shot rounds are removed.",
           onEnd: requestEndGame, onReopen: reopenGame, onReset: resetScores, onShare: setShare,
@@ -4766,6 +4811,8 @@ function GameRoom({
                       </div>
                     ))}
                   </div>
+                  {/* 212.198 (owner, Dec 27): what an early end does to each match, before it's done */}
+                  {fp.kind === "game" && game ? <EarlyEndMatches game={game} players={players} altShotScores={altShotScores} /> : null}
                   <div style={{ color: C.sage, fontSize: 12.5, marginTop: 12, lineHeight: 1.5 }}>{lockMsg} You can finish anyway. {game ? FG.missingScoreEffect(game as never) : ""}</div>
                 </>
               )}
@@ -5185,6 +5232,7 @@ function GameRoom({
               }));
             })()}
             hasHandicap={hasCourseHandicap(me, game.course_par)}
+            opponents={opponentCards(game, me, players)}   /* 212.202: only for a player with two opponents */
             showIndivDots={shapeOf(game).dotBasis !== "absolute"}
             matchStrokeLabel={game.game_type === "fourball" ? "Four-Ball" : game.game_type === "trifecta" ? "Trifecta" : "match"}
             matchMode={game.game_type === "match"}
@@ -5220,7 +5268,7 @@ function GameRoom({
                 const oppP = players.find((p) => pkey(p) === oppId);
                 if (!oppP) return undefined;
                 // Compute from MY perspective: me = A.
-                const prog = matchProgress(resultHoles(game, [me, oppP]),   // 212.149: our start hole sets play order
+                const prog = matchProgress(resultHoles(game, [me, oppP], players),   // 212.149: our start hole sets play order
                   me.scores || [],
                   oppP.scores || [],
                   chBasis(me, game.course_par, game.holes_meta?.length),

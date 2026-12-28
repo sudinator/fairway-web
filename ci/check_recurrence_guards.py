@@ -18,6 +18,7 @@ Each check names the release where the class of bug last shipped. Negative-teste
      last initial, then full name); components and lib must go through it. components/player-card.tsx is
      the documented exception (a single person's own name; no set to collide with).
 """
+import json
 import re, sys
 from pathlib import Path
 
@@ -132,6 +133,27 @@ catalogue = (ROOT / 'ci' / 'assert-no-app-call-to-revoked.sql').read_text(encodi
 private_names = set(re.findall(r"\('public\.([a-z_][a-z0-9_]*)\(", catalogue))
 if not {'run_daily_stale_games', 'finish_stale_rounds', 'sweep_stale_games'} <= private_names:
     problems.append('I stale maintenance is missing from the central server-only privilege check')
+# 212.201: the hand-kept list missed a new function, and a call written as TEXT for an error-trapping helper ran as a member and
+# crashed the CI server (Dec 28). The names now also come from the security snapshot (every privileged function no app role may
+# run), and calls inside string literals are read too. No test may build such a call, whatever role it means to use.
+definer = json.loads((ROOT / 'ci' / 'security_contract.json').read_text(encoding='utf-8'))['definer_execute']
+bare = lambda sig: sig.split('(')[0].replace('public.', '')
+snapshot_private = {bare(k) for k, v in definer.items() if 'authenticated' not in v} - {bare(k) for k, v in definer.items() if 'authenticated' in v}
+def text_calls(sql, names):
+    clean = re.sub(r'--[^\n]*', lambda m: ' ' * len(m.group()), sql)
+    return [(sql.count('\n', 0, m.start()) + 1, x.group(1)) for m in re.finditer(r"'(?:''|[^'])*'", clean)
+            for x in re.finditer(r'\b(?:select|perform|from)\s+(?:public\.)?([a-z_][a-z0-9_]*)\s*\(', m.group(), re.I) if x.group(1).lower() in names]
+for sql, expected in [
+    ("if pg_temp.allowed(format('select public.private_job(%L)', s)) then null; end if;", 1),
+    ("execute 'select * from private_job()';", 1),
+    ("select has_function_privilege('authenticated', 'public.private_job(uuid)', 'execute');", 0),
+    ("-- 'select public.private_job()'\nselect 1;", 0),
+]:
+    if len(text_calls(sql, {'private_job'})) != expected: problems.append('I text-call source-guard canary failed')
+if 'apply_session_matches' not in snapshot_private: problems.append('I the security snapshot no longer lists server-only functions')
+for f in sorted((ROOT / 'ci').glob('*.sql')):
+    for line, name in text_calls(f.read_text(encoding='utf-8'), snapshot_private | private_names):
+        problems.append(f'I {f.relative_to(ROOT)}:{line}: builds a call to server-only {name} — it crashes the CI database; check has_function_privilege instead (212.201)')
 for f in sorted((ROOT / 'ci').glob('assert-*.sql')):
     for line, name in app_role_calls(f.read_text(encoding='utf-8'), private_names):
         problems.append(f'I {f.relative_to(ROOT)}:{line}: app role calls server-only {name} — check has_function_privilege instead (208.4, 212.105)')

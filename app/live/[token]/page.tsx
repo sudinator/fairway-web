@@ -1,6 +1,6 @@
 "use client";
 
-import { withPlayStart, sharedStartHole } from "@/lib/golf";   // 212.149: play order
+import { unplayedLabel, withPlayStart, sharedStartHole } from "@/lib/golf";   // 212.149: play order
 import { noSplit } from "@/lib/no-split";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { fmtSkins } from "@/lib/skins-format";
@@ -125,10 +125,11 @@ function teamScores(game: LiveGame, players: LivePlayer[], pairings: LiveData["p
     const legs = liveLegs(
       { game_type: game.game_type, status: game.status, allowance_pct: game.allowance_pct, team_score_mode: game.team_score_mode, course_par: game.course_par, teams,
         lowdown_count: game.lowdown_count, lowdown_mode: game.lowdown_mode, lowdown_rotation: game.lowdown_rotation },
-      Object.fromEntries(Object.entries(byId).map(([k, v]) => [k, { id: v.id, ch: v.ch, course_handicap_source: v.course_handicap_source, team: v.team, no_show: v.no_show, scores: v.scores || [], start_hole: v.start_hole ?? null }])),
+      Object.fromEntries(Object.entries(byId).map(([k, v]) => [k, { id: v.id, ch: v.ch, course_handicap_source: v.course_handicap_source, team: v.team, no_show: v.no_show, scores: v.scores || [], start_hole: v.start_hole ?? null, tee_group: v.tee_group ?? null }])),
       pairings, foursomes, meta, allowance, altShotScores,
     );
     legs.forEach((leg) => {
+      if (leg.noResult) return;   // 212.198
       if (!leg.settled) { out++; return; }
       const aT = teamOf(leg.aIds[0]), bT = teamOf(leg.bIds[0]);
       if (leg.lead === 0) { addPts(pts, aT, .5); addPts(pts, bT, .5); }
@@ -143,7 +144,7 @@ function teamScores(game: LiveGame, players: LivePlayer[], pairings: LiveData["p
       tri.contests.forEach((c) => {
         const aLive = c.aIds.some((id) => !players.find((p) => p.id === id)?.no_show);
         const bLive = c.bIds.some((id) => !players.find((p) => p.id === id)?.no_show);
-        if (aLive && bLive) unclaimed += c.settled ? 0 : 1; // one point per contest, claimed at settle
+        if (aLive && bLive) unclaimed += c.settled || c.noResult ? 0 : 1; // one point per contest, claimed at settle
       });
     });
   } else if (game.game_type === "skins") {
@@ -190,10 +191,13 @@ function summaryText(game: LiveGame, teamRows?: TeamRows["rows"]): string {
 
 function statusFor(p: LivePlayer, game: LiveGame, pairings: LiveData["pairings"], foursomes: LiveData["foursomes"], byId: Record<string, LivePlayer>, meta: LiveMeta[], allowance: number): string {
   if (game.game_type === "match") {
-    const pr = pairings.find((x) => x.a === p.id || x.b === p.id); if (!pr) return "";
+    // 212.202: a player with a second match has a line for each
+    const mine = pairings.filter((x) => x.a === p.id || x.b === p.id);
+    if (mine.length > 1) return mine.map((x) => { const s = statusFor(p, game, [x], foursomes, byId, meta, allowance), o = byId[(x.a === p.id ? x.b : x.a) ?? ""]; return s && o ? `${s} v ${o.display_name}` : ""; }).filter(Boolean).join(" · ");
+    const pr = mine[0]; if (!pr) return "";
     const a = pr.a ? byId[pr.a] : null, b = pr.b ? byId[pr.b] : null; if (!a || !b) return "";
-    const st = matchStatus(resultHoles({ status: game.status, holes_meta: meta } as never, [a, b]), a.scores || [], b.scores || [], a.ch, b.ch, allowance);
-    if (st.thru === 0) return "not started";
+    const st = matchStatus(resultHoles({ status: game.status, holes_meta: meta } as never, [a, b], Object.values(byId)), a.scores || [], b.scores || [], a.ch, b.ch, allowance);
+    if (st.thru === 0) return unplayedLabel(st).toLowerCase();
     const lead = pr.a === p.id ? st.lead : -st.lead;
     if (st.result !== "") { if (st.lead === 0) return "halved"; return lead > 0 ? `won ${st.result}` : `lost ${st.result}`; }
     return lead > 0 ? `${lead} up` : lead < 0 ? `${-lead} dn` : "all square";
@@ -203,8 +207,9 @@ function statusFor(p: LivePlayer, game: LiveGame, pairings: LiveData["pairings"]
     const aIds = (f.a || []).filter(Boolean) as string[]; const bIds = (f.b || []).filter(Boolean) as string[];
     const members = [...aIds, ...bIds].map((id) => { const q = byId[id]; return { id, gross: q?.scores || [], ch: liveCh(q?.ch ?? null, meta.length, q?.course_handicap_source), noShow: !!q?.no_show }; });
     const st = fourballStatus(resultHoles({ status: game.status, holes_meta: meta } as never, [...aIds, ...bIds].map((id) => byId[id])), members, aIds, bIds, allowance);
-    if (st.thru === 0) return "not started";
+    if (st.thru === 0) return unplayedLabel(st).toLowerCase();
     const lead = aIds.includes(p.id) ? st.lead : -st.lead;
+    if (st.decided) return lead === 0 ? "halved" : lead > 0 ? `team won ${st.result}` : `team lost ${st.result}`;
     if (lead === 0) return "all square";
     return lead > 0 ? `team ${lead} up` : `team ${-lead} dn`;
   }
@@ -586,9 +591,9 @@ function PlayerDetail({ stat, meta, gameType, strokeNet, setsFor }: { stat: PSta
 }
 
 
-function matchLabel(st: { thru: number; lead: number; result: string }): { text: string; color: string } {
+function matchLabel(st: { thru: number; lead: number; result: string; noResult?: boolean; holesPlayed?: number }): { text: string; color: string } {
   const WIN = "#1B7A4B", LOSE = "#C0392B", TIE = "#1E5B8A", NEU = "#8B8775";
-  if (st.thru === 0) return { text: "not started", color: NEU };
+  if (st.thru === 0) return { text: unplayedLabel(st).toLowerCase(), color: NEU };
   if (st.result !== "") {
     if (st.lead === 0 || st.result === "AS") return { text: "halved", color: TIE };
     return st.lead > 0 ? { text: `won ${st.result}`, color: WIN } : { text: `lost ${st.result}`, color: LOSE };
@@ -601,10 +606,10 @@ function matchLabel(st: { thru: number; lead: number; result: string }): { text:
 // trifectaRowState, so the public page can never drift from Results (183.1). Before 183.1 the
 // singles were recomputed here with matchStatus, which is count-based: a match won 4 & 2 on the
 // 16th kept counting and rendered "won 4 UP" at 18 while Results said "4 & 2".
-function contestLabel(c: { thru: number; lead: number; settled: boolean; result: string }): { text: string; color: string; aSide: TrifectaRowSide; bSide: TrifectaRowSide } {
+function contestLabel(c: { thru: number; lead: number; settled: boolean; result: string; noResult?: boolean; holesPlayed?: number }): { text: string; color: string; aSide: TrifectaRowSide; bSide: TrifectaRowSide } {
   const WIN = "#1B7A4B", TIE = "#1E5B8A", NEU = "#8B8775";
   const st = trifectaRowState(c);
-  if (!c.thru) return { text: "not started", color: NEU, aSide: st.aSide, bSide: st.bSide };
+  if (!c.thru) return { text: unplayedLabel(c).toLowerCase(), color: NEU, aSide: st.aSide, bSide: st.bSide };
   if (st.aSide === "level") return { text: c.settled ? "halved" : "all square", color: TIE, aSide: st.aSide, bSide: st.bSide };
   // Read from the WINNING/LEADING side, never the left player's. 184.0 highlighted the winner's name
   // but kept the old left-player wording, so a row could show Christopher's name in bold green next
@@ -613,9 +618,10 @@ function contestLabel(c: { thru: number; lead: number; settled: boolean; result:
   return { text, color: WIN, aSide: st.aSide, bSide: st.bSide };
 }
 
-function teamLegLabel(lead: number, thru: number, _holes: number, result: string, teamA: string, teamB: string): { text: string; color: string } {
+function teamLegLabel(st: { lead: number; thru: number; result: string; settled: boolean; noResult?: boolean; holesPlayed?: number }, teamA: string, teamB: string): { text: string; color: string } {
   const WIN = "#1B7A4B", TIE = "#1E5B8A", NEU = "#8B8775";
-  if (thru === 0 || result === "Not started") return { text: "not started", color: NEU };
+  const { lead, thru } = st, result = st.settled ? st.result || "" : "";
+  if (thru === 0) return { text: unplayedLabel(st).toLowerCase(), color: NEU };
   if (result === "Halved") return { text: "halved", color: TIE };
   if (result && result !== "") return { text: `${(lead > 0 ? teamA : teamB) || "Team"} won ${result}`, color: WIN };
   if (lead === 0) return { text: "all square", color: TIE };
@@ -661,7 +667,7 @@ function MatchupsBlock({ game, byId, pairings, foursomes, meta, allowance, altSh
   // own answers (lib/live-parity.diff.test.ts). Display stays local to this route; arithmetic does not.
   const legs: LiveLeg[] = liveLegs(
     { game_type: gt, status: game.status, allowance_pct: game.allowance_pct, team_score_mode: game.team_score_mode },
-    Object.fromEntries(Object.entries(byId).map(([k, v]) => [k, { id: v.id, ch: v.ch, course_handicap_source: v.course_handicap_source, team: v.team, no_show: v.no_show, scores: v.scores || [], start_hole: v.start_hole ?? null }])),
+    Object.fromEntries(Object.entries(byId).map(([k, v]) => [k, { id: v.id, ch: v.ch, course_handicap_source: v.course_handicap_source, team: v.team, no_show: v.no_show, scores: v.scores || [], start_hole: v.start_hole ?? null, tee_group: v.tee_group ?? null }])),
     pairings,
     foursomes,
     meta,
@@ -689,11 +695,11 @@ function MatchupsBlock({ game, byId, pairings, foursomes, meta, allowance, altSh
       const aIds = (f.a || []).filter(Boolean) as string[]; const bIds = (f.b || []).filter(Boolean) as string[];
       if (!aIds.length || !bIds.length) return null;
       const leg = legs.find((l) => l.kind === "fourball" && l.aIds.join() === aIds.join() && l.bIds.join() === bIds.join());
-      const st = leg || { lead: 0, thru: 0, result: "", settled: false };
-      const lbl = teamLegLabel(st.lead, st.thru, meta.length, st.settled ? st.result : "", teamNameOf(aIds[0]), teamNameOf(bIds[0]));
+      const st: Pick<LiveLeg, "lead" | "thru" | "result" | "settled" | "noResult" | "holesPlayed"> = leg || { lead: 0, thru: 0, result: "", settled: false };
+      const lbl = teamLegLabel(st, teamNameOf(aIds[0]), teamNameOf(bIds[0]));
       return (
         <div key={`f${i}`} style={cardStyle}>
-          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6, fontWeight: 800, fontSize: 14 }}><span>{f.name || `Foursome ${i + 1}`}</span><span style={{ color: C.faint, fontSize: 11, fontWeight: 500 }}>{st.thru ? `thru ${st.thru}` : "not started"}</span></div>
+          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6, fontWeight: 800, fontSize: 14 }}><span>{f.name || `Foursome ${i + 1}`}</span><span style={{ color: C.faint, fontSize: 11, fontWeight: 500 }}>{st.thru ? `thru ${st.thru}` : unplayedLabel(st).toLowerCase()}</span></div>
           {Leg(`f${i}r`, true, aIds, bIds, lbl)}
         </div>
       );
@@ -708,11 +714,11 @@ function MatchupsBlock({ game, byId, pairings, foursomes, meta, allowance, altSh
       const aIds = (f.a || []).filter(Boolean) as string[]; const bIds = (f.b || []).filter(Boolean) as string[];
       if (!aIds.length || !bIds.length) return null;
       const leg = legs.find((l) => l.kind === "team" && l.aIds.join() === aIds.join() && l.bIds.join() === bIds.join());
-      const st = leg || { lead: 0, thru: 0, result: "", settled: false };
-      const lbl = teamLegLabel(st.lead, st.thru, meta.length, st.settled ? st.result : "", teamNameOf(aIds[0]), teamNameOf(bIds[0]));
+      const st: Pick<LiveLeg, "lead" | "thru" | "result" | "settled" | "noResult" | "holesPlayed"> = leg || { lead: 0, thru: 0, result: "", settled: false };
+      const lbl = teamLegLabel(st, teamNameOf(aIds[0]), teamNameOf(bIds[0]));
       return (
         <div key={`as${i}`} style={cardStyle}>
-          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6, fontWeight: 800, fontSize: 14 }}><span>{f.name || `Foursome ${i + 1}`}</span><span style={{ color: C.faint, fontSize: 11, fontWeight: 500 }}>{st.thru ? `thru ${st.thru}` : "not started"}</span></div>
+          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6, fontWeight: 800, fontSize: 14 }}><span>{f.name || `Foursome ${i + 1}`}</span><span style={{ color: C.faint, fontSize: 11, fontWeight: 500 }}>{st.thru ? `thru ${st.thru}` : unplayedLabel(st).toLowerCase()}</span></div>
           {Leg(`as${i}r`, true, aIds, bIds, lbl)}
         </div>
       );
@@ -726,16 +732,16 @@ function MatchupsBlock({ game, byId, pairings, foursomes, meta, allowance, altSh
       const mine = legs.filter((l) => l.aIds.every((x) => aIds.includes(x)) && l.bIds.every((x) => bIds.includes(x)));
       const singles = mine.filter((c) => c.kind === "single");
       const team = mine.find((c) => c.kind === "team");
-      const tri = { thru: Math.max(0, ...mine.map((c) => c.thru)) };
+      const tri = { thru: Math.max(0, ...mine.map((c) => c.thru)), noResult: mine.some((c) => c.noResult), holesPlayed: Math.max(0, ...mine.map((c) => c.holesPlayed ?? 0)) };
       return (
         <div key={`t${i}`} style={cardStyle}>
-          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6, fontWeight: 800, fontSize: 14 }}><span>{f.name || `Foursome ${i + 1}`}</span><span style={{ color: C.faint, fontSize: 11, fontWeight: 500 }}>{tri.thru ? `thru ${tri.thru}` : "not started"}</span></div>
+          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6, fontWeight: 800, fontSize: 14 }}><span>{f.name || `Foursome ${i + 1}`}</span><span style={{ color: C.faint, fontSize: 11, fontWeight: 500 }}>{tri.thru ? `thru ${tri.thru}` : unplayedLabel(tri).toLowerCase()}</span></div>
           {singles.map((c, si) => {
             const lbl = contestLabel(c);
             return Leg(`t${i}s${si}`, si === 0, [c.aIds[0]], [c.bIds[0]], lbl, "Single", lbl);
           })}
           {team && (() => {
-            const lbl = teamLegLabel(team.lead, team.thru, meta.length, team.settled ? (team.result || "") : "", teamNameOf(aIds[0]), teamNameOf(bIds[0]));
+            const lbl = teamLegLabel(team, teamNameOf(aIds[0]), teamNameOf(bIds[0]));
             return (
               <div style={{ background: "#F4F0E1", borderRadius: 8, padding: "8px 10px", marginTop: 8, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                 <span style={{ fontSize: 12, fontWeight: 700 }}>Team point <span style={{ color: C.faint, fontWeight: 500 }}>({mode === "aggregate" ? "aggregate" : "better ball"})</span></span>
@@ -868,7 +874,7 @@ function LiveLowdown({ data }: { data: LiveData }) {
               <div style={{ fontWeight: 800, fontSize: 14 }}>{m.name ? `${m.name} · ` : ""}{m.aName} v {m.bName}</div>
               {/* 212.188: the match's ledger — both teams hole by hole, as in the app */}
               {m.status.thru > 0 ? <div style={{ marginTop: 6 }}><LowdownMatchLedger a={r.cards.find((c) => c.key === m.a)!} b={r.cards.find((c) => c.key === m.b)!} match={m} holes={meta as { n: number; par: number }[]} nameOf={(k) => name(k)} /></div> : null}
-              <div style={{ color: C.faint, fontSize: 12 }}>{noSplit(m.status.thru === 0 ? "Not started" : m.status.decided ? (m.status.lead === 0 ? "Halved" : `${m.status.lead > 0 ? m.aName : m.bName} won ${m.status.result}`) : m.status.lead === 0 ? `All square thru ${m.status.thru}` : `${m.status.lead > 0 ? m.aName : m.bName} ${Math.abs(m.status.lead)} UP thru ${m.status.thru}`)}</div>
+              <div style={{ color: C.faint, fontSize: 12 }}>{noSplit(m.status.thru === 0 ? unplayedLabel(m.status) : m.status.decided ? (m.status.lead === 0 ? "Halved" : `${m.status.lead > 0 ? m.aName : m.bName} won ${m.status.result}`) : m.status.lead === 0 ? `All square thru ${m.status.thru}` : `${m.status.lead > 0 ? m.aName : m.bName} ${Math.abs(m.status.lead)} UP thru ${m.status.thru}`)}</div>
             </div>
           ))
         )}
@@ -916,7 +922,7 @@ function LiveScramble({ data }: { data: LiveData }) {
             const groupPlayers = [...(f.a || []), ...(f.b || [])].filter(Boolean).map((id) => data.players.find((p) => p.id === id)).filter(Boolean);
             const st = scrambleMatch(resultHoles({ status: game.status, holes_meta: meta } as never, groupPlayers) as never, a, b);   // 212.143
             const leader = st.lead > 0 ? a.name : b.name;
-            const line = st.thru === 0 ? "Not started" : st.decided ? (st.lead === 0 ? "Halved" : `${leader} won ${st.result}`) : st.lead === 0 ? `All square thru ${st.thru}` : `${leader} ${Math.abs(st.lead)} UP thru ${st.thru}`;
+            const line = st.thru === 0 ? unplayedLabel(st) : st.decided ? (st.lead === 0 ? "Halved" : `${leader} won ${st.result}`) : st.lead === 0 ? `All square thru ${st.thru}` : `${leader} ${Math.abs(st.lead)} UP thru ${st.thru}`;
             return <div key={f.id} style={{ marginBottom: 10 }}><div style={{ fontWeight: 800, fontSize: 15 }}>{noSplit(line)}</div>
               <div style={{ color: C.faint, fontSize: 12, marginTop: 3 }}>{a.name}: {a.members.join(" · ")} — {b.name}: {b.members.join(" · ")}</div></div>;
           })}

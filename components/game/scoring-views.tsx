@@ -1,6 +1,6 @@
 "use client";
 import { matchHoles } from "@/lib/game-results";   // 212.149
-import { withPlayStart, sharedStartHole, playOrder, rowsInPlayOrder } from "@/lib/golf";   // 212.149: play order
+import { unplayedLabel, withPlayStart, sharedStartHole, playOrder, rowsInPlayOrder } from "@/lib/golf";   // 212.149: play order
 import { noSplit } from "@/lib/no-split";
 import { HeadToHeadCard } from "@/components/game/head-to-head-card";
 import { askConfirm } from "@/components/confirm";
@@ -717,7 +717,7 @@ export function MatchView({
         const pa = reverseTeamDisplay ? rawB : rawA;
         const pb = reverseTeamDisplay ? rawA : rawB;
 
-        const st = matchStatus(resultHoles(game, [pa, pb]),
+        const st = matchStatus(resultHoles(game, [pa, pb], players),
           pa.scores || [],
           pb.scores || [],
           chBasis(pa, game.course_par, game.holes_meta?.length),
@@ -750,7 +750,7 @@ export function MatchView({
           const leftLeading = st.lead > 0;
           const rightLeading = st.lead < 0;
           const allSquare = st.thru > 0 && st.lead === 0;
-          const finalHalved = st.thru > 0 && st.thru === game.holes_meta.length && st.lead === 0;
+          const finalHalved = st.decided && st.lead === 0;
           const leftStatus = finalHalved ? "Halved" : st.result && st.lead > 0 ? st.result : leftLeading ? `${Math.abs(st.lead)} UP` : "";
           const rightStatus = finalHalved ? "Halved" : st.result && st.lead < 0 ? st.result : rightLeading ? `${Math.abs(st.lead)} UP` : "";
           return (
@@ -784,8 +784,8 @@ export function MatchView({
                 </button>
 
                 <button type="button" onClick={toggleProgress} aria-expanded={openProgress === idx} style={{ minHeight: 64, background: C.green, border: "none", borderLeft: `1px solid ${C.borderGreen}`, borderRight: `1px solid ${C.borderGreen}`, padding: "8px 12px", textAlign: "center", cursor: "pointer", color: C.cream }}>
-                  <div style={{ fontSize: 20, fontWeight: 800, lineHeight: 1 }}>{st.thru}</div>
-                  {finalHalved || st.result ? <div style={{ marginTop: 6, color: C.sage, fontSize: 11, fontWeight: 800 }}>Final</div> : allSquare ? <div style={{ marginTop: 6, color: C.sage, fontSize: 11, fontWeight: 800 }}>AS</div> : null}
+                  <div style={{ fontSize: 20, fontWeight: 800, lineHeight: 1 }}>{st.noResult ? <>{st.holesPlayed ?? 0}</> : <>{st.thru}</>}</div>
+                  {st.noResult ? <div data-no-result style={{ marginTop: 6, color: C.sage, fontSize: 11, fontWeight: 800 }}>No result</div> : finalHalved || st.result ? <div style={{ marginTop: 6, color: C.sage, fontSize: 11, fontWeight: 800 }}>Final</div> : allSquare ? <div style={{ marginTop: 6, color: C.sage, fontSize: 11, fontWeight: 800 }}>AS</div> : null}
                 </button>
 
                 <button type="button" onClick={toggleProgress} aria-expanded={openProgress === idx} style={{ minWidth: 0, minHeight: 64, background: "none", border: "none", padding: "8px 12px", textAlign: "right", cursor: "pointer", color: C.cream }}>
@@ -807,10 +807,10 @@ export function MatchView({
                     const [L, R, aL, aR] = viewerIsB ? [pb, pa, allow.b, allow.a] : [pa, pb, allow.a, allow.b];
                     // each side's strokes from strokeSets' opponent set — the one source for every dot (185.0), the same
                     // numbers matchStatus scores with (pairStrokes → matchStrokesFor off the difference)
-                    const sideOf = (p: typeof pa) => ({ name: p.display_name, gross: game.holes_meta.map((_, h) => p.scores?.[h] ?? null), strokes: game.holes_meta.map((x) => strokeSets(game, p, x.si, players).find((set) => set.key === "opponent")?.strokes ?? 0) });
+                    const sideOf = (p: typeof pa, v: typeof pa) => ({ name: p.display_name, gross: game.holes_meta.map((_, h) => p.scores?.[h] ?? null), strokes: game.holes_meta.map((x) => strokeSets(game, p, x.si, players, pkey(v)).find((set) => set.key === "opponent")?.strokes ?? 0) });
                     const give = Math.round(aL) - Math.round(aR);
                     const stakes = `${give > 0 ? `${iAmIn ? "You get" : `${L.display_name} gets`} ${give}` : give < 0 ? `${R.display_name} gets ${-give}` : "Level"} · strokes off the difference`;
-                    return <HeadToHeadCard holes={resultHoles(game, [L, R])} a={sideOf(L)} b={sideOf(R)} basis="opponent" aIsViewer={iAmIn} stakes={stakes} host="greenLight" />;
+                    return <HeadToHeadCard holes={resultHoles(game, [L, R], players)} a={sideOf(L, R)} b={sideOf(R, L)} basis="opponent" aIsViewer={iAmIn} stakes={stakes} host="greenLight" />;
                   })()}
                 </div>
               )}
@@ -1178,7 +1178,7 @@ export function FourballView({
         const aLive = c.aIds.some((id) => !playerOf(id)?.no_show && !playerOf(id)?.plays_along);
         const bLive = c.bIds.some((id) => !playerOf(id)?.no_show && !playerOf(id)?.plays_along);
         if (!aLive || !bLive) return;
-        rem += c.settled ? 0 : 1; // one point per contest
+        rem += c.settled || c.noResult ? 0 : 1; // one point per contest
       });
     });
     return rem;
@@ -1348,7 +1348,7 @@ export function FourballView({
           : null;
         const myKey = players.find((p) => p.user_id === user.id)?.user_id ?? user.id;
         const mine = f.a.includes(myKey) || f.b.includes(myKey);
-        const matchDecided = !!st && st.thru > 0 && (st.thru === game.holes_meta.length || Math.abs(st.lead) > game.holes_meta.length - st.thru);
+        const matchDecided = !!st?.decided;
         const tri = isTrifecta && full ? computeTrifecta(matchHoles(game, players, [...f.a, ...f.b]), ms, f.a, f.b, game.allowance_pct ?? 100, teamScoreMode, !!f.swap) : null;
         // Show the LIVE provisional match tally (who currently leads each contest) rather than
         // 0–0 until matches settle.
@@ -1360,7 +1360,7 @@ export function FourballView({
             <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
               <div style={{ color: C.cream, fontWeight: 800, fontSize: 15 }}>{embedded ? "Match status" : `${f.name}${mine ? " · your match" : ""}`}</div>
               <div style={{ flex: 1 }} />
-              <div style={{ color: C.cream, fontWeight: 800, fontSize: 14, fontFamily: "Georgia, serif", whiteSpace: "nowrap" }}>{isTrifecta ? (tri ? `${fmtPts(triTally ? triTally.a : tri.aPts)}–${fmtPts(triTally ? triTally.b : tri.bPts)}` : "—") : !st || st.thru === 0 ? "Not started" : matchDecided ? "Final" : "Live"}</div>
+              <div style={{ color: C.cream, fontWeight: 800, fontSize: 14, fontFamily: "Georgia, serif", whiteSpace: "nowrap" }}>{isTrifecta ? (tri ? `${fmtPts(triTally ? triTally.a : tri.aPts)}–${fmtPts(triTally ? triTally.b : tri.bPts)}` : "—") : !st ? "Not started" : st.thru === 0 ? unplayedLabel(st) : matchDecided ? "Final" : "Live"}</div>
             </div>
             {!embedded && <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
               <div style={{ flex: 1, background: C.greenLight, borderRadius: 8, padding: "8px 10px" }}>

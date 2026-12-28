@@ -17,7 +17,7 @@ import type { Game, Player } from "@/lib/game-types";
 const short = plannedMatchesLine(6, 5, ["Vikram"]);
 ok(short.ok && short.warn === true && short.value.includes("sets it to 5") && short.value.includes("Vikram plays along"), `fewer than planned: a notice that names who plays along (got ${short.value})`);
 const over = plannedMatchesLine(6, 7);
-ok(!over.ok && !over.warn, "more than planned still blocks");
+ok(over.ok && over.warn === true && over.value.includes("sets it to 7"), "212.200: more than planned is told, never a block");
 ok(plannedMatchesLine(6, 6).ok && !plannedMatchesLine(6, 6).warn && plannedMatchesLine(6, 6).value.includes("✓"), "exactly as planned: the tick");
 ok(!plannedMatchesLine(6, 0).ok, "no matches at all still blocks");
 ok(plannedMatchesLine(undefined, 3).ok && plannedMatchesLine(undefined, 3).value === "3 matches", "no plan: just the count");

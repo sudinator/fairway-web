@@ -2,13 +2,10 @@
 // The same scoring functions and "decided" rules as the recap's match list (lib/game-recap-sections):
 // matchStatus / fourballStatus / altShotStatus / computeTrifecta, course handicap through chBasis.
 // lib/match-outcomes.test.ts checks the winners agree with the recap's on the same games.
-import { matchStatus, fourballStatus, altShotStatus, computeTrifecta, resultHoles } from "@/lib/golf";
-import { pkey, chBasis } from "@/lib/game-shape";
-import { membersOf, altShotInputsFor, playerLookup } from "@/lib/game-results";
+import { playerLookup } from "@/lib/game-results";
+import { gameMatches } from "@/lib/game-matches";
 import type { AltShotScoreRow } from "@/lib/alt-shot-side-scores";
 import type { Game, Player } from "@/lib/game-types";
-import { colosseumMatches } from "@/lib/colosseum";
-import { lowdownCards, lowdownMatches, lowdownModeOf } from "@/lib/lowdown";
 
 export type Side = { key: string; userId: string | null; name: string }[];
 /** kind "singles" = one against one (head-to-head); "pairs" = two against two (partners). winner "a" | "b" | "halved". */
@@ -19,64 +16,13 @@ export type MatchOutcome = { gameId: string; date: string; course: string; forma
 export const compactMargin = (r: string | null | undefined) => !r || /halved/i.test(r) ? "" : r.replace(/\s*&\s*/, "&").replace(/\s*UP$/i, " up").trim();
 
 export function matchOutcomes(game: Game, players: Player[], altShotScores: AltShotScoreRow[] = []): MatchOutcome[] {
-  const out: MatchOutcome[] = [];
-  const holes = game.holes_meta?.length ?? 18;
   const playerOf = playerLookup(players);
-  const ch = (p: Player) => chBasis(p, game.course_par, holes);
   const side = (keys: string[]): Side => keys.map((k) => { const p = playerOf(k); return { key: k, userId: (p as { user_id?: string | null } | null)?.user_id ?? null, name: p?.display_name ?? "?" }; });
   const base = { gameId: game.id, date: String((game as { played_at?: string }).played_at || "").slice(0, 10), course: game.course || "", format: game.game_type };
-  const add = (kind: "singles" | "pairs", a: string[], b: string[], lead: number, result?: string) =>
-    out.push({ ...base, kind, a: side(a), b: side(b), winner: lead > 0 ? "a" : lead < 0 ? "b" : "halved", margin: lead === 0 ? "" : compactMargin(result) });
-
-  if (game.game_type === "match") {
-    for (const pr of game.pairings || []) {
-      const pa = playerOf(pr.a), pb = playerOf(pr.b); if (!pa || !pb) continue;
-      const st = matchStatus(resultHoles(game, [pa, pb]), pa.scores || [], pb.scores || [], ch(pa), ch(pb), game.allowance_pct ?? 100);
-      if (!st.result) continue;                                  // as the recap: only matches with a result
-      add("singles", [pkey(pa)], [pkey(pb)], st.lead, st.result);
-    }
-  } else if (game.game_type === "fourball" || game.game_type === "alt_shot") {
-    for (const f of game.foursomes || []) {
-      if (!f.a?.length || !f.b?.length) continue;
-      if (game.game_type === "alt_shot") {
-        const alt = altShotInputsFor(game, players, altShotScores, f); if (!alt) continue;
-        const st = altShotStatus(resultHoles(game, [...f.a, ...f.b].map(playerOf)), alt.a as never, alt.b as never);
-        if (!(st.thru === holes || Math.abs(st.lead) > holes - st.thru)) continue;
-        add("pairs", f.a, f.b, st.lead, (st as { result?: string }).result);
-      } else {
-        const mode = game.team_score_mode === "aggregate" ? "aggregate" : "best_ball";
-        const st = fourballStatus(resultHoles(game, [...f.a, ...f.b].map(playerOf)), membersOf(game, players, f), f.a, f.b, game.allowance_pct ?? 100, mode);
-        if (!(st.thru === holes || Math.abs(st.lead) > holes - st.thru)) continue;   // the recap's decided rule
-        add("pairs", f.a, f.b, st.lead, (st as { result?: string }).result);
-      }
-    }
-  } else if (game.game_type === "colosseum") {   // 212.136: every pair in the field is a singles record (28 for 8 players)
-    for (const m of colosseumMatches(game, players)) {
-      if (!m.status.decided) continue;   // the recap's decided rule
-      add("singles", [m.a], [m.b], m.status.lead, m.status.result);
-    }
-  } else if (game.game_type === "lowdown") {
-    // 212.141 (spec): match play writes each decided team match as a partners record, like four-ball; stroke play none
-    if (lowdownModeOf(game) === "match") {
-      const cards = lowdownCards(game as never, players as never);
-      const mem = (k: string) => cards.find((c) => c.key === k)?.members ?? [];
-      for (const m of lowdownMatches(game as never, cards)) {
-        if (!m.status.decided) continue;
-        add("pairs", mem(m.a), mem(m.b), m.status.lead, m.status.result);
-      }
-    }
-  } else if (game.game_type === "trifecta") {
-    for (const f of game.foursomes || []) {
-      if (!f.a?.length || !f.b?.length) continue;
-      const mode = game.team_score_mode === "aggregate" ? "aggregate" : "best_ball";
-      const r = computeTrifecta(resultHoles(game, [...f.a, ...f.b].map(playerOf)), membersOf(game, players, f), f.a, f.b, game.allowance_pct ?? 100, mode, !!f.swap);
-      for (const c of r.contests as { kind: "single" | "team"; aIds: string[]; bIds: string[]; lead: number; settled: boolean; result?: string }[]) {
-        if (!c.settled) continue;
-        add(c.kind === "single" ? "singles" : "pairs", c.aIds, c.bIds, c.lead, c.result);
-      }
-    }
-  }
-  return out;
+  if (game.game_type === "scramble") return [];   // one ball a team: no head-to-head or partner record (owner)
+  // 212.198: the matches and which of them are decided come from the one list (lib/game-matches), as the recap and the Cup
+  return gameMatches(game, players, altShotScores).filter((m) => m.status.decided).map(({ kind, a, b, status: { lead, result } }) =>
+    ({ ...base, kind: kind === "singles" ? "singles" as const : "pairs" as const, a: side(a), b: side(b), winner: lead > 0 ? "a" as const : lead < 0 ? "b" as const : "halved" as const, margin: lead === 0 ? "" : compactMargin(result) }));
 }
 
 /** 212.133 (owner): every record opens the games behind it — "Lost 4&3 · Nov 3 · Francis Byrne", newest first */

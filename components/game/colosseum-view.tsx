@@ -7,7 +7,7 @@
  */
 import { matchHoles } from "@/lib/game-results";   // 212.149
 import React, { useState } from "react";
-import { C, resultHoles } from "@/lib/golf";
+import { unplayedLabel, C, resultHoles } from "@/lib/golf";
 import { Eyebrow, btn } from "@/components/ui";
 import { colosseumStandings, colosseumPlayerMatches, colosseumSummaryLine, colosseumSidePoints, isCupColosseum, fmtHalf, colosseumSides, colosseumStakes, type ColosseumRow } from "@/lib/colosseum";
 import { HeadToHeadCard } from "@/components/game/head-to-head-card";
@@ -64,7 +64,7 @@ export function ColosseumView({ game, players, user, embedded = false }: { game:
                 </div>
                 <div style={{ textAlign: "right" }}>
                   <div style={{ color, fontWeight: 800 }}>{m.started ? m.result : "—"}</div>
-                  <div style={{ color: C.sage, fontSize: 11 }}>{m.started ? (m.decided ? "final" : `thru ${m.thru}`) : "not started"} ›</div>
+                  <div style={{ color: C.sage, fontSize: 11 }}>{m.started ? (m.decided ? "final" : `thru ${m.thru}`) : unplayedLabel(m).toLowerCase()} ›</div>
                 </div>
               </div>
             );

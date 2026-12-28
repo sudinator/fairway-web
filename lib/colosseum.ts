@@ -13,7 +13,7 @@
  * Standings: 1 point a win, ½ a halve; a match still in play counts as it stands ("if it ended now"). Ties on
  * points break by the points won in the matches between the tied players, then by aggregate holes up, then name.
  */
-import { matchCloseoutStatus, holeOutcome, closedMask, mapInPlayOrder, playOrder, type MatchCloseoutStatus, type MatchHoleMeta, resultHoles } from "./golf";
+import { holesClosed, matchCloseoutStatus, holeOutcome, closedMask, mapInPlayOrder, playOrder, type MatchCloseoutStatus, type MatchHoleMeta, resultHoles } from "./golf";
 import { fullStrokes, strokeSets, chBasis, pkey, type DotGame, type ShapePlayer } from "./game-shape";
 import { applyAllowance } from "./golf";
 import { matchStateLabel, type H2HSide } from "./head-to-head";
@@ -97,7 +97,7 @@ export function colosseumMatches(game: ColosseumGame, players: ColosseumPlayer[]
       if (!paired(game, a, b)) continue;
       const na = nets.get(pkey(a))!, nb = nets.get(pkey(b))!;
       let lead = 0;
-      const rh = resultHoles(game as never, [a, b]) as { closed?: boolean; pos?: number }[];   // 212.149: the pair's shared start hole
+      const rh = resultHoles(game as never, [a, b], players) as { closed?: boolean; pos?: number }[];   // 212.149: the pair's shared start hole
       const closed = closedMask(rh, [na], [nb]);
       const progress = mapInPlayOrder(rh, (_h, k) => {
         const x = na[k];
@@ -106,7 +106,7 @@ export function colosseumMatches(game: ColosseumGame, players: ColosseumPlayer[]
         lead += r;
         return lead;
       });
-      out.push({ a: pkey(a), b: pkey(b), progress, status: matchCloseoutStatus(progress, holeCount, playOrder(rh)), gives: ph(b) - ph(a) });   // the lower handicap GIVES strokes
+      out.push({ a: pkey(a), b: pkey(b), progress, status: matchCloseoutStatus(progress, holeCount, playOrder(rh), holesClosed(rh)), gives: ph(b) - ph(a) });   // the lower handicap GIVES strokes
     }
   }
   return out;
@@ -148,7 +148,7 @@ export function colosseumSidePoints(st: ColosseumStandings, teamOf: (key: string
   for (const m of st.matches) {
     const ta = teamOf(m.a), tb = teamOf(m.b);
     if ((ta !== "A" && ta !== "B") || (tb !== "A" && tb !== "B") || ta === tb) continue;
-    if (!m.status.decided) out.open++;
+    if (!m.status.decided && !m.status.noResult) out.open++;
     if (m.status.thru === 0) continue;
     const add = (side: "A" | "B", v: number) => { out[side] += v; if (m.status.decided) out[side === "A" ? "decidedA" : "decidedB"] += v; };
     if (m.status.lead > 0) add(ta, 1); else if (m.status.lead < 0) add(tb, 1); else { add(ta, 0.5); add(tb, 0.5); }
@@ -180,7 +180,7 @@ export function colosseumStakes(game: ColosseumGame, players: ColosseumPlayer[],
 export type ColosseumOpponentLine = {
   opponent: string; opponentName: string; group: number | null;
   /** from this player's perspective */
-  lead: number; thru: number; result: string; decided: boolean; started: boolean;
+  lead: number; thru: number; result: string; decided: boolean; started: boolean; noResult?: boolean; holesPlayed?: number;
   gives: number;
 };
 /** One player's matches, best-standing first, for the tap-through screen. */
@@ -192,7 +192,7 @@ export function colosseumPlayerMatches(st: ColosseumStandings, key: string): Col
     const mine = m.a === key;
     const opp = mine ? m.b : m.a, r = nameOf(opp);
     const lead = mine ? m.status.lead : -m.status.lead;
-    out.push({ opponent: opp, opponentName: r?.name || "—", group: r?.group ?? null, lead, thru: m.status.thru, result: resultFor(m.status, lead), decided: m.status.decided, started: m.status.thru > 0, gives: mine ? m.gives : -m.gives });
+    out.push({ opponent: opp, opponentName: r?.name || "—", group: r?.group ?? null, lead, thru: m.status.thru, result: resultFor(m.status, lead), decided: m.status.decided, started: m.status.thru > 0, noResult: m.status.noResult, holesPlayed: m.status.holesPlayed, gives: mine ? m.gives : -m.gives });
   }
   return out.sort((x, y) => y.lead - x.lead || x.opponentName.localeCompare(y.opponentName));
 }
@@ -204,6 +204,6 @@ export const resultFor = (status: MatchCloseoutStatus, lead: number): string => 
 export function colosseumSummaryLine(st: ColosseumStandings, key: string): string {
   const r = st.rows.find((x) => x.key === key);
   if (!r || !r.played) return "No matches under way yet";
-  const mine = st.matches.filter((m) => m.a === key || m.b === key).length;
+  const mine = st.matches.filter((m) => (m.a === key || m.b === key) && !m.status.noResult).length;
   return `${r.won} up · ${r.lost} down · ${r.halved} halved${r.decided === mine ? "" : " so far"}`;
 }

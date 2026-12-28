@@ -82,6 +82,7 @@ import {
   Avatar,
 } from "@/components/ui";
 import type { Game, Player } from "@/lib/game-types";
+import { ReplacePlayer, type ReplaceSetup } from "@/components/game/replace-player";
 import { RefreshHandicaps, type RefreshHandicapsProps } from "@/components/game/refresh-handicaps";
 import { teamAccent, teamColour, TEAM_COLOR_BY_NAME, nameColour, TEAM_PALETTE } from "@/lib/game-colors";
 import { FormatFamilySelector, type FormatFamily } from "@/components/game/setup/format-family-selector";
@@ -102,6 +103,8 @@ export type OrganizerPanelProps = {
   /** 212.197: "Refresh handicaps from the club" (components/game/refresh-handicaps) */
   handicapRefresh?: Pick<RefreshHandicapsProps, "clubIndexes" | "onLoad" | "onApply">;
   onRemove: (p: Player) => Promise<void>;
+  /** 212.199: Replace — someone else takes this player's place, before the first score */
+  replace?: ReplaceSetup;
   onToggleNoShow: (p: Player) => Promise<void>;
   /** 212.186: plays along — keeps their card, counts for nothing */
   onTogglePlaysAlong?: (p: Player) => Promise<void>;
@@ -149,7 +152,7 @@ export function OrganizerPanel({
   courseTees,
   onSetTee,
   onSetManualHandicap, handicapRefresh,
-  onRemove,
+  onRemove, replace,
   onToggleNoShow,
   onTogglePlaysAlong,
   onSetTeam,
@@ -259,6 +262,7 @@ export function OrganizerPanel({
   // the mutation handler will enforce, so disabled controls and writes cannot drift.
   // Free-text allowance, seeded from the game so the field opens showing the current value
   // rather than blank. Kept local: it is editor state, not game state, until committed.
+  const [replacing, setReplacing] = React.useState<string | null>(null);   // 212.199: a player row id
   const [allowanceText, setAllowanceText] = React.useState(String(game.allowance_pct ?? 100));
   const policy = (action: SetupAction) => decideSetupChange({ game, players, action });
   const blocked = (action: SetupAction) => policy(action).decision === "block";
@@ -352,6 +356,7 @@ export function OrganizerPanel({
                 {balanceMsg ? <div style={{ color: C.cream, fontSize: 12, marginTop: 8 }}>{balanceMsg}</div> : null}
               </div>
             )}
+            {replace && replacing && players.some((x) => x.id === replacing) ? <ReplacePlayer key={replacing} game={game} players={players} player={players.find((x) => x.id === replacing)!} setup={replace} onClose={() => setReplacing(null)} /> : null}
             {orderedPlayers.map((p) => {
               const raw = edits[p.id] ?? (p.handicap_index != null ? String(p.handicap_index) : "");
               return (
@@ -480,6 +485,10 @@ export function OrganizerPanel({
                   </div>
 
                   <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", flexWrap: "wrap", marginTop: 12 }}>
+                    {replace && (replace.cup || p.user_id !== game.created_by) ? (
+                      <button data-replace={p.display_name} style={{ background: "none", border: `1px solid ${C.gold}`, borderRadius: 6, color: C.gold, fontWeight: 800, cursor: "pointer", padding: "8px 12px", fontSize: 12, opacity: blocked({ type: "replace_player", player: p }) ? 0.5 : 1 }}
+                        disabled={blocked({ type: "replace_player", player: p })} title={reasonFor({ type: "replace_player", player: p }) || "Someone else takes this place"} onClick={() => setReplacing(p.id)}>Replace</button>
+                    ) : null}
                     {(
                       <button
                         style={{

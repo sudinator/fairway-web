@@ -1,3 +1,64 @@
+## 212.202.261228 — A player with two opponents has two columns (owner, Dec 28)
+**No migration.** Contains 212.201; migrations 0264–0266 still go in before it on production. Not Dec 29–31.
+- **Cause:** the scoring always gave the lone player of a Trifecta 2 v 1 (and a singles player with a second match) the right strokes in
+  each match, but every card looked up only his FIRST opponent, so the second match's strokes and running score were never shown.
+- **Group card:** a column per opponent, headed "v Sam" / "v Vikram", with that match's strokes, and net v that opponent in the green
+  box and in OUT / IN / TOT. One score fills both. A 2 v 1 is four columns, five with a fourth player. Singles keep his column beside
+  each opponent, under the right match number.
+- **His own card:** both opponents under every hole, with strokes, net and running score; also in the nine and round totals.
+- Details in Results, and the public link, show both matches for a singles player with two.
+- Somebody playing along in a match format no longer shows strokes "v opponent" or "off the low"; he has no match.
+- Scoring, results and points are untouched. Four-ball 2 v 1 (one match) and Colosseum (full handicaps) keep one column.
+Tests: lib/two-opponents.test.tsx (the card's strokes are compared with the ones the match is scored with).
+
+## 212.201.261228 — a test fix so the checks can pass (Dec 28)
+**No migration, no app change.** 212.200 with one database test corrected; the app and migrations 0264–0266 are the same.
+- The `database` check crashed (signal 11) in ci/assert-matchups-decide.sql: the test called the internal `apply_session_matches` as a
+  member, inside text, to see it refused. Supabase's test image crashes on that refusal (supabase/postgres #2366). It now asks the
+  catalogue instead.
+- The guard for this rule used a hand-kept list and didn't read calls inside text. It now takes the names from the security snapshot
+  and reads text too; it fails on the 212.200 test.
+
+## 212.200.261228 — The matchups decide a Cup session's matches; remove a matchup (owner, Dec 28)
+**Migration 0266** (after 0264 and 0265; staging, then production, before the code). Contains 212.199 and 212.198. Not Dec 29–31.
+- **Cause:** the session kept a match count someone typed. A trifecta down for 6 whose matchups made 9 could not be created, in every
+  format but a Colosseum. Now nobody types it: the session form works it out from the two teams (less anyone Out on the tee time),
+  the matchups change it, and the game has the last word. Review says what changes and what the Cup total becomes; it never blocks.
+- **Points for each match** are still entered per session (a Colosseum starts at ¼), with the session's total shown as they are typed.
+- **Remove** on every matchup, with Undo. Players left over play along or aren't playing. A one-sided matchup stops Create: finish or remove.
+- A locked schedule lets the count follow the matchups, logged, until that session's first score; points for each match stay locked.
+- Removing a session's game puts back the count it had before. A game whose matchups changed later: one tap sets the session to it.
+Tests: lib/cup-e2e.tsx "matchups" (real database); ci/assert-matchups-decide.sql; lib/screen-workflow-uneven.test.tsx (more than planned,
+trifecta and four-ball); lib/team-tags-colosseum.test.tsx (the form); ci/test-cup-final-fit.cjs (the form and the panel, 320–430 px).
+
+## 212.199.261228 — A Ryder Cup ends and says who won; the Cup report; replace a player (owner, Dec 27)
+**Migration 0265** (after 0264; staging, then production, before the code). Contains 212.198, so that zip can be skipped. Not Dec 29–31.
+- **The Cup's ending.** With the schedule locked, the Cup is Final when the last session's game ends; reopening one puts it back in
+  progress. The Cup page leads with the winner (or shared / retained), the list says Final / In progress / Not started with the score,
+  and everyone on the teams is told once, with their own record (type cup_final, push by default; told again only if the result
+  changes). Won with sessions left: "has won the Cup", with the points still to play. All played but not locked: a reminder to lock.
+  Cups already finished show Final and tell nobody; their public links expire like any finished Cup's (3 days after the last game).
+- **Ryder Cup report** on the Cup page: each player's played, won-lost-halved, points; a tap lists their matches; the best pairs.
+- **Captains see history** while picking matchups: who partnered or played whom, which day, and how it went. A Colosseum isn't counted.
+- **Replace a player** (Manage Game → Players, until the first score): the new player takes the same team, matchup, group and tee
+  time with their own handicap; both answers on the tee time follow; both are told unless the game is a draft.
+Tests: lib/cup-report.test.tsx; ci/test-cup-final-fit.cjs (a real browser, 320–430 px); ci/assert-cup-final.sql;
+ci/assert-replace-player.sql; lib/cup-e2e.tsx "replace" and the finished Cup in every format (real database).
+
+## 212.198.261227 — Unfinished matches count (9+ holes); each group has its tee time, and changes are told (owner, Dec 27)
+**Migration 0264** (staging, then production, before the code; after 0258–0263). Not Dec 29–31.
+- **A game ended early.** A match with 9 or more holes counts as it stands; fewer has no result and leaves the Cup total. It was not a
+  Cup bug: a stopped match counted for nothing everywhere (four-ball read "tied 0–0" at 2 up), except a Colosseum, which counted any.
+  Singles, four-ball, trifecta, alternate shot, scramble, Lowdown, Colosseum; the room, recap, records, Cup page, public pages.
+  Computed, not stored: past games follow the rule too (docs/sql/early_ended_games.sql lists the games to look at).
+- **Matches between groups** use the holes both groups played (a Colosseum player whose group stopped used to lose the rest).
+- **The end-game sheet** lists each unfinished match and how it will count. Cup session card: the points taken out.
+- **Tee times.** Group 1 has the first time, group 2 the second: group builders, the game room before play, the line-up card, the tee
+  time's page. A group past the last time says so.
+- **Changed or cancelled tee times** notify (type tee_change, push by default): a Cup's or invite-only one, everyone who can see it but
+  those Out; a club one, those In or Maybe. With the player's own group and time once the game has been sent.
+Tests: lib/early-end.test.tsx; ci/assert-tee-time-changes.sql; lib/cup-e2e.tsx "stopped early" (seven formats, real database).
+
 ## 212.197.261227 — Refresh handicaps from the club (owner, Dec 27)
 No migration. A game keeps the handicaps its players had when it was created. Manage Game → Players now has a gold
 "↻ Refresh handicaps from the club" button at the top: it compares the game with each member's BNN profile (not GHIN), shows

@@ -662,8 +662,10 @@ export function strokeGlyph(key: string, color: string, gives = false, i: number
   );
 }
 
-export function ScoreEntryCard({ readOnly = false, holes, hasHandicap, onSet, savingHole, showFairway = true, showPutts = true, showPenalties = true, opp, oppLabel, matchRun, matchMode = false, showSixes = false, strokeSixes = false, uncap = false, showIndivDots = false, matchStrokeLabel, scoreLocked = false, lockedByName, onActiveHole, resumeHole }: {
+export function ScoreEntryCard({ readOnly = false, holes, hasHandicap, onSet, savingHole, showFairway = true, showPutts = true, showPenalties = true, opp, oppLabel, matchRun, matchMode = false, showSixes = false, strokeSixes = false, uncap = false, showIndivDots = false, matchStrokeLabel, scoreLocked = false, lockedByName, onActiveHole, resumeHole, opponents }: {
   readOnly?: boolean;
+  /** 212.202: one per opponent when the player has two — strokes, net and running score against each, under every hole */
+  opponents?: { key: string; name: string; strokes: number[]; gives: number[]; run: string[] }[];
   holes: EntryHole[];
   hasHandicap: boolean;
   onSet: (i: number, patch: { strokes?: number | null; putts?: number | null; fairway?: "hit" | "miss" | "left" | "right" | null; penalties?: number | null; sand?: boolean | null }) => void;
@@ -686,8 +688,9 @@ export function ScoreEntryCard({ readOnly = false, holes, hasHandicap, onSet, sa
   onActiveHole?: (i: number) => void; // fires when a hole's editor opens, so the parent can persist the resume point
   resumeHole?: number | null;         // on mount, scroll this hole into view (lock/refresh resume)
 }) {
-  const showOpp = Array.isArray(opp);
-  const showRun = Array.isArray(matchRun);
+  const two = opponents && opponents.length > 1 ? opponents : null;
+  const showOpp = Array.isArray(opp) && !two;
+  const showRun = Array.isArray(matchRun) && !two;
   // iOS WebKit can paint a controlled <select> blank when its value is set as the
   // screen first renders (e.g. resuming a round). Flipping this flag right after
   // mount forces the dropdowns to re-render so they show their saved value.
@@ -748,7 +751,7 @@ export function ScoreEntryCard({ readOnly = false, holes, hasHandicap, onSet, sa
           ? { key: "opponent" as const, strokes: h.recv || 0, gives: h.gives || 0, label: matchStrokeLabel }
           : { key: "course" as const, strokes: h.recv || 0, gives: h.gives || 0, label: "course hcp" },
         ...(showIndivDots ? [{ key: "course" as const, strokes: h.indRecv || 0, gives: 0, label: "course hcp" }] : []),
-      ]).filter((x) => x.strokes > 0 || x.gives > 0);
+      ]).filter((x) => (x.strokes > 0 || x.gives > 0) && !(two && x.key === "opponent"));
   /** Stableford points are always scored off the COURSE handicap, never a match-relative basis. */
   const courseRecv = (h: EntryHole) => {
     const c = (h.sets || []).find((x) => x.key === "course");
@@ -760,6 +763,24 @@ export function ScoreEntryCard({ readOnly = false, holes, hasHandicap, onSet, sa
   // (match/four-ball/trifecta), matching the group scorecard; otherwise the game's own recv.
   const sfRecv = (h: EntryHole) => courseRecv(h);
   const headStyle: React.CSSProperties = { color: C.faint, fontSize: 11, letterSpacing: 0.5, fontWeight: 700, textTransform: "uppercase" };
+  /** 212.202: a box per opponent — strokes, net, running score — for holes [from, to): one hole, or OUT / IN / TOTAL. */
+  const twoStrip = (from: number, to: number) => two ? (
+    <div data-two-opponents={to - from === 1 ? "hole" : "total"} style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 6, margin: "6px 2px 2px" }}>
+      {two.map((o) => {
+        const one = to - from === 1, sum = (a: number[]) => a.slice(from, to).reduce((x, y) => x + (y || 0), 0);
+        const n = sum(o.strokes), g = sum(o.gives), played = holes.slice(from, to).some((h) => h.strokes);
+        const net = holes.slice(from, to).reduce((x, h, k) => x + (h.strokes ? h.strokes - (o.strokes[from + k] || 0) : 0), 0);
+        const run = o.run.slice(from, to).filter(Boolean).pop() ?? "", col = !run || run === "AS" ? C.ink : run.includes("UP") ? C.greenMid : C.birdie;
+        return (
+          <div key={o.key} data-vs={o.name} style={{ background: C.cell, border: `1px solid ${C.borderCard}`, borderRadius: 8, padding: "4px 10px", minWidth: 0 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 4, color: C.ink, fontSize: 11, fontWeight: 700, minWidth: 0 }}><span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>v {o.name}</span>
+              {one ? Array.from({ length: Math.min(Math.max(n, g), 3) }).map((_, d) => strokeGlyph("opponent", BASIS_COLOR.opponent, n === 0 && g > 0, d)) : null}</div>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 6, fontSize: 13, fontWeight: 800, color: C.ink, whiteSpace: "nowrap" }}><span>net {played ? net : "–"}</span><span style={{ color: col }}>{run || "·"}</span></div>
+          </div>
+        );
+      })}
+    </div>
+  ) : null;
 
   const block = (from: number, to: number, label: string) => {
     const seg = holes.slice(from, to);
@@ -890,6 +911,7 @@ export function ScoreEntryCard({ readOnly = false, holes, hasHandicap, onSet, sa
                   return <div key="ms" style={{ textAlign: "center", color: col, fontWeight: 800, fontSize: 13 }}>{lbl || "·"}</div>;
                 })()] : []),
               ])}
+              {twoStrip(i, i + 1)}
             </div>
           );
         })}
@@ -917,6 +939,7 @@ export function ScoreEntryCard({ readOnly = false, holes, hasHandicap, onSet, sa
             return <div key="ms" style={{ textAlign: "center", color: col, fontWeight: 800, fontSize: 13 }}>{lbl || "–"}</div>;
           })()] : []),
         ])}
+        {twoStrip(from, to)}
       </div>
     );
   };
@@ -949,7 +972,7 @@ export function ScoreEntryCard({ readOnly = false, holes, hasHandicap, onSet, sa
           <span style={{ fontSize: 16, fontWeight: 800 }}>{h.n}</span>
           <span style={{ fontSize: 12, color: C.sage, fontWeight: 500, flex: 1, marginLeft: 10 }}>Par <b style={{ color: "#EDE7D4" }}>{h.par}</b>{yds ? <> · <b style={{ color: "#EDE7D4" }}>{yds}</b> yds</> : null} · S.I. <b style={{ color: "#EDE7D4" }}>{h.si ?? "–"}</b></span>
           <span style={{ fontSize: 11, color: "#EDE7D4", fontWeight: 700, whiteSpace: "nowrap" }}>
-            {h.recv > 0 ? <>you <span style={{ color: C.basisOpponent, fontSize: 13, letterSpacing: 1 }}>{"•".repeat(Math.min(h.recv, 3))}</span></> : <span style={{ color: C.sage }}>—</span>}
+            {two ? null : h.recv > 0 ? <>you <span style={{ color: C.basisOpponent, fontSize: 13, letterSpacing: 1 }}>{"•".repeat(Math.min(h.recv, 3))}</span></> : <span style={{ color: C.sage }}>—</span>}
           </span>
         </div>
         <div style={{ display: "flex", alignItems: "flex-end", padding: "5px 4px 6px", gap: 3 }}>
@@ -958,12 +981,13 @@ export function ScoreEntryCard({ readOnly = false, holes, hasHandicap, onSet, sa
           {mCell("GIR", valBox(h.putts == null ? "·" : ((h.strokes != null && (h.strokes - h.putts) <= (h.par - 2)) ? "✓" : "✗"), h.putts == null ? C.faint : ((h.strokes != null && (h.strokes - h.putts) <= (h.par - 2)) ? C.greenMid : C.birdie), 14))}
           {mCell("Putt", valBox(h.putts ?? "·", C.faint, 15))}
           {mCell("S/Pen", valBox(spDisp, spActive ? C.birdie : C.faint, spDisp === "*" ? 18 : 15))}
-          <div style={{ display: "flex", alignItems: "flex-end", gap: 3, background: "#F3EFE2", borderRadius: 8, borderLeft: `1px solid ${C.borderCard}`, marginLeft: 3, paddingLeft: 2 }}>
+          {two ? null : <div style={{ display: "flex", alignItems: "flex-end", gap: 3, background: "#F3EFE2", borderRadius: 8, borderLeft: `1px solid ${C.borderCard}`, marginLeft: 3, paddingLeft: 2 }}>
             {mCell("Match", valBox(run || "·", runCol, 13))}
             {mCell("Opp", valBox(ov ?? "·", ov == null ? C.faint : C.ink))}
             {mCell("Opp str", valBox((h.gives || 0) > 0 ? "•".repeat(Math.min(h.gives || 0, 3)) : "–", C.sage, 13))}
-          </div>
+          </div>}
         </div>
+        {two ? <div style={{ margin: "0 4px 6px" }}>{twoStrip(i, i + 1)}</div> : null}
       </div>
     );
   };
@@ -984,6 +1008,7 @@ export function ScoreEntryCard({ readOnly = false, holes, hasHandicap, onSet, sa
           {item("Score", sScore || "–")}
           {item("Putts", sPutts || "–")}
           {showRun && item("Match", run || "–", runCol)}
+          {two?.map((o) => { const v = o.run.slice(from, to).filter(Boolean).pop() ?? ""; return <React.Fragment key={o.key}>{item(`v ${o.name}`, v || "–", !v ? C.sage : v === "AS" ? "#fff" : v.includes("UP") ? "#7FE3A6" : "#F0A39A")}</React.Fragment>; })}
         </div>
       </div>
     );
@@ -1047,7 +1072,10 @@ export function ScoreEntryCard({ readOnly = false, holes, hasHandicap, onSet, sa
           </div>
         );
       })()}
-      {matchMode && hasHandicap && (() => {
+      {two && hasHandicap ? <div data-two-strokes style={{ background: C.greenLight, borderRadius: 10, padding: "8px 12px", marginTop: 10, color: "#EDE7D4", fontSize: 13, lineHeight: 1.5 }}>
+        {two.map((o) => { const n = o.strokes.reduce((x, y) => x + y, 0), g = o.gives.reduce((x, y) => x + y, 0); return <div key={o.key}><b>v {o.name}</b>: {n ? `you get ${n}` : g ? `${o.name} gets ${g}` : "level, no strokes"}</div>; })}
+      </div> : null}
+      {matchMode && !two && hasHandicap && (() => {
         const totRecv = holes.reduce((sum, h) => sum + (h.recv || 0), 0);
         const totGives = holes.reduce((sum, h) => sum + (h.gives || 0), 0);
         let body: React.ReactNode;

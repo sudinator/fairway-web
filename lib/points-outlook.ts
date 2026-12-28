@@ -6,11 +6,12 @@
 //          the Results cards already use: the current leader takes the point, all square splits it.
 // open:    points not yet decided — what everyone is still playing for.
 // Nothing here is a prediction; the wording on screen says "if every match ended now".
-export type OutlookContest = { lead: number; thru: number; settled: boolean; points?: number };
+export type OutlookContest = { lead: number; thru: number; settled: boolean; noResult?: boolean; points?: number };
 
 export function pointsOutlook(contests: OutlookContest[]): { decidedA: number; decidedB: number; nowA: number; nowB: number; open: number; total: number } {
   let decidedA = 0, decidedB = 0, nowA = 0, nowB = 0, total = 0;
   for (const c of contests) {
+    if (c.noResult) continue;   // 212.198: the game ended before it had 9 holes — nothing to win
     const pts = c.points ?? 1;
     total += pts;
     const a = c.lead > 0 ? pts : c.lead < 0 ? 0 : pts / 2;
