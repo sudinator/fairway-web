@@ -8,7 +8,6 @@ import { byName } from "@/lib/names";
 import { rpcAll } from "@/lib/fetch-all";
 import { TeamColourDot } from "@/components/team-colour-dot";
 import { shortNamer } from "@/lib/short-names";
-import { isStagingClient } from "@/lib/auto-score";
 import { createLatestSaver } from "@/lib/latest-saver";
 import React, { useEffect, useState, useCallback, useMemo } from "react";
 import { FormatPicker, AllowancePicker } from "@/components/game/format-picker";
@@ -330,16 +329,16 @@ export function OrganizerPanel({
               </span>
             </div>
             {section === "players" && handicapRefresh ? <RefreshHandicaps game={game} players={players} {...handicapRefresh} /> : null}
-            {section !== "teams" && onAutoScore && isStagingClient() && (
+            {section !== "teams" && onAutoScore && (
               <div style={{ background: C.greenMid, border: `2px solid ${C.gold}`, borderRadius: 12, padding: "13px 16px", marginBottom: 10 }}>
-                <div style={{ color: C.gold, fontSize: 11, fontWeight: 800, letterSpacing: 1 }}>STAGING ONLY · AUTO-SCORE</div>
+                <div style={{ color: C.gold, fontSize: 11, fontWeight: 800, letterSpacing: 1 }}>APP TESTING · AUTO-SCORE</div>
                 <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 8, flexWrap: "wrap" }}>
                   <label style={{ color: C.cream, fontSize: 12 }}>Through hole <input type="number" min={1} max={18} value={autoThrough} onChange={(e) => setAutoThrough(Math.max(1, Math.min(18, Number(e.target.value) || 1)))} style={{ ...inputStyle, width: 64, marginLeft: 6 }} /></label>
                   <button style={{ ...btn(true), fontSize: 12, opacity: autoBusy ? 0.6 : 1 }} disabled={autoBusy}
                     onClick={async () => { setAutoBusy(true); setAutoMsg(null); try { setAutoMsg(await onAutoScore(autoThrough)); } catch (e: any) { setAutoMsg(`Couldn't auto-score: ${e?.message || "try again"}`); } finally { setAutoBusy(false); } }}>
                     {autoBusy ? "Scoring…" : "🎲 Random scores for everyone"}
                   </button>
-                  <span style={{ color: C.sage, fontSize: 11, flex: 1, minWidth: 160 }}>Fills holes 1–{autoThrough} with plausible random scores for every player (existing scores kept). Not available in production.</span>
+                  <span style={{ color: C.sage, fontSize: 11, flex: 1, minWidth: 160 }}>Fills holes 1–{autoThrough} with random scores for every player, 2 under to 2 over net par on each hole (existing scores kept). Only in the App Testing club.</span>
                 </div>
                 {autoMsg ? <div style={{ color: C.cream, fontSize: 12, marginTop: 8 }}>{autoMsg}</div> : null}
               </div>

@@ -426,7 +426,17 @@ async function matchups() {
     r = await read(); check(r.planned_match_count === 6 && head() === "2 groups · 6 matches · 6 points" && !el.querySelector("[data-not-in-match]"), `removed, the four play along (${head()})`);
     r = await create(/6 of 6 planned ✓/); const cards = (await must("cards", db.from("game_players").select("plays_along").eq("game_id", r.game_id!))) as { plays_along: boolean }[];   // bounded: one test game
     check(r.planned_match_count === 6 && cards.length === 12 && cards.filter((x) => x.plays_along).length === 4, `12 cards, 4 playing along, 6 matches (${cards.length}, ${cards.filter((x) => x.plays_along).length}, ${r.planned_match_count})`); s.unmount();
-    await must("tidy up", db.rpc("delete_competition_session_game", { p_game: r.game_id })); done.push(`${L}: trifecta 6 v 6`);
+    // 212.203: random scores — nowhere to be seen in another club (even one marked as a test club), there in App Testing, and what they save
+    stage = "random scores"; const manage = async () => { const m = await screen(<Tournaments session={{ user: { id: org, user_metadata: { full_name: nameOf(org) } } } as never} activeGroupId={CLUB} openGameId={r.game_id!} />); await press(m.el, "⚙ Manage game"); if (!m.el.querySelector("[data-plays-along]")) await press(m.el, /^(\d+|✓)?\s*Players/); return m; };
+    await must("marked as a test club", service.from("groups").update({ is_test: true }).eq("id", CLUB).select()); let mg = await manage(); check(!!mg.el.querySelector("[data-plays-along]") && !txt(mg.el).includes("AUTO-SCORE"), "another club's game has no random scores button, even one marked as a test club"); mg.unmount();
+    await must("unmark", service.from("groups").update({ is_test: false }).eq("id", CLUB).select());
+    const APP = "41935c40-282b-4c61-8887-5d4554b764f7"; await must("App Testing", service.from("groups").upsert({ id: APP, name: "App Testing", created_by: org, is_test: true }).select()); await must("its members", service.from("group_members").upsert([...A, ...B].map((u) => ({ group_id: APP, user_id: u, email: `${u}@t.test`, role: u === org ? "admin" : "member", status: "active" }))).select());
+    await must("out of the Cup", service.from("competition_sessions").update({ game_id: null }).eq("id", r.id).select()); await must("an App Testing game", service.from("games").update({ group_id: APP }).eq("id", r.game_id!).select()); mg = await manage();
+    check(txt(mg.el).includes("APP TESTING · AUTO-SCORE"), "an App Testing game has it"); await press(mg.el, /Random scores for everyone/); await settle();
+    const said = txt(mg.el); mg.unmount();
+    const auto = (await must("cards", db.from("game_players").select("scores").eq("game_id", r.game_id!))) as { scores: (number | null)[] }[];   // bounded: one test game
+    check(/Scored 12 players through hole 9/.test(said) && auto.length === 12 && auto.every((x) => x.scores.slice(0, 9).every((v) => v! >= 2 && v! <= 6) && x.scores.slice(9).every((v) => v == null)), `12 cards filled to hole 9, each hole 2 under to 2 over (${(said.match(/Scored[^.]*\.|Couldn't[^.]*\./) || ["nothing said"])[0]})`);
+    await must("tidy up", service.from("games").delete().eq("id", r.game_id!).select()); done.push(`${L}: trifecta 6 v 6`);
   } catch (e) { ok(false, `${L}: stopped at ${stage} — ${(e as Error).message}${refused.length ? ` | refused: ${refused.slice(-4).join(" | ")}` : ""}`); document.body.innerHTML = ""; }
 }
 (async () => {
