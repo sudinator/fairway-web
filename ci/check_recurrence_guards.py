@@ -61,11 +61,14 @@ for f in (ROOT / "ci").rglob("*.mjs"):
         if re.search(r"\.listen\(\s*[1-9]\d*", line):
             problems.append(f"D {f.relative_to(ROOT)}:{i}: fixed listen port in a CI helper — bind 0 (197.2)")
 
-# F. staging-only tooling must stay staging-only (204.2): any component that renders the auto-score
-#    control must gate it on isStagingClient(); the layout must set html[data-env].
-op = (ROOT / "components" / "game" / "organizer-panel.tsx").read_text(encoding="utf-8")
-if "onAutoScore" in op and "isStagingClient()" not in op:
-    problems.append("F components/game/organizer-panel.tsx: auto-score control is not gated on isStagingClient() (204.2)")
+# F. testing tools stay out of real clubs (204.2, 212.203): random scores are offered only when autoScoreAllowed says so —
+#    staging, or the App Testing club's game — and asked again before saving; the layout must set html[data-env].
+op = (ROOT / "components" / "tournaments.tsx").read_text(encoding="utf-8")
+if "onAutoScore: autoScoreAllowed(autoClub) ? autoScoreThrough : undefined" not in op or op.count("autoScoreThrough") != 2 or "if (!game || !autoScoreAllowed(autoClub))" not in op:
+    problems.append("F components/tournaments.tsx: random scores must be offered, and saved, only where autoScoreAllowed says so (212.203)")
+aso = (ROOT / "lib" / "auto-score.ts").read_text(encoding="utf-8")
+if "isStagingClient() || groupId === APP_TESTING_GROUP_ID;" not in aso:
+    problems.append("F lib/auto-score.ts: autoScoreAllowed must name the App Testing club and no other (212.203)")
 lay = (ROOT / "app" / "layout.tsx").read_text(encoding="utf-8")
 if 'data-env={isStaging ? "staging" : "production"}' not in lay:
     problems.append("F app/layout.tsx: html[data-env] marker missing — staging-only tooling would leak or vanish (204.2)")

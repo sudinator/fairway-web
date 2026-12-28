@@ -1,3 +1,13 @@
+## 212.203.261228 — Random scores in the App Testing club (owner, Dec 28)
+**No migration.** Contains 212.202; migrations 0264–0266 go in before it on production. Not Dec 29–31.
+- **"Random scores for everyone"** (Manage Game → Players), until now on staging only, is also there on production for a game in the
+  App Testing club: that one club, by its id. No other club can have it, not even one marked as a test club. Checked again before saving.
+- **Scores follow the handicap:** each hole is 2 under to 2 over net par, each result equally likely, on the strokes the player gets
+  there at the game's allowance (scramble: the team's; alternate shot: the side's). It used to ignore handicaps. Never a hole-in-one.
+  Staging uses the same scores. Scores already entered are kept.
+- An App Testing game still notifies its players as any game does.
+Tests: lib/auto-score.test.ts; lib/cup-e2e.tsx "matchups" (real database: hidden in another club, there in App Testing, what is saved).
+
 ## 212.202.261228 — A player with two opponents has two columns (owner, Dec 28)
 **No migration.** Contains 212.201; migrations 0264–0266 still go in before it on production. Not Dec 29–31.
 - **Cause:** the scoring always gave the lone player of a Trifecta 2 v 1 (and a singles player with a second match) the right strokes in

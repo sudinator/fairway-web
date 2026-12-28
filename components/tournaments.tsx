@@ -20,7 +20,7 @@ import { rpcAll } from "@/lib/fetch-all";
 import { TeamColourDot } from "@/components/team-colour-dot";
 import { shortNamer } from "@/lib/short-names";
 import { balanceTeams, balanceSummary } from "@/lib/balance-teams";
-import { autoScores, isStagingClient } from "@/lib/auto-score";
+import { autoScoreAllowed, autoScores, playerStrokes, sideStrokes } from "@/lib/auto-score";
 import { useScoringDevice } from "@/components/scoring-device";
 import { isPrimaryScoringDevice, isDeviceRejection, markScoringDeviceRevoked, storageWriteFailed, archiveScoringBackups } from "@/lib/scoring-device";
 import { createGameScoreWriter } from "@/lib/game-score-sync";
@@ -2145,6 +2145,8 @@ function GameRoom({
   const deviceState = useScoringDevice();
   const primary = deviceState === "primary";
   const [game, setGame] = useState<Game | null>(null);
+  // 212.203: random scores are offered on staging, and in the App Testing club's games — no other club
+  const autoClub = (game as { group_id?: string | null } | null)?.group_id ?? null;
   const paceNow = useNowTick();
   const [players, setPlayers] = useState<Player[]>([]);
   const [altShotScores, setAltShotScores] = useState<AltShotScoreRow[]>([]);
@@ -3363,11 +3365,10 @@ function GameRoom({
     return { changed: r.assignments.length, summary: balanceSummary(r), unrated: r.unrated };
   };
 
-  // STAGING only (204.2): randomised scores through hole N for every active player, via the same
-  // RPC a scorecard uses — so the reset fence, version and device checks all apply. The organizer
-  // panel only offers it when html[data-env]="staging".
+  // Staging, or an App Testing game (204.2, 212.203): random scores through hole N for every active player, via the same
+  // RPC a scorecard uses — so the reset fence, version and device checks all apply. Asked again here, not only at the button.
   const autoScoreThrough = async (through: number): Promise<string> => {
-    if (!game || !isStagingClient()) return "Not available here.";
+    if (!game || !autoScoreAllowed(autoClub)) return "Not available here.";
     if (!(await allowSetupChange({ type: "set_handicap", player: players[0] }))) return "Blocked.";
     const holes = (game.holes_meta || []).map((h) => ({ par: h.par }));
     let n = 0;
@@ -3380,7 +3381,7 @@ function GameRoom({
         const members = (f[side] || []) as string[];
         if (!members.length) continue;
         const existing = canonicalAltShotGross(altShotScores, f.id, side, holes.length, null);
-        const next = autoScores(existing, holes, through);
+        const next = autoScores(existing, holes, through, sideStrokes(game, players, f, side));
         for (let i = 0; i < Math.min(through, holes.length); i++) {
           if (existing[i] != null || next[i] == null) continue;
           const { error } = game.game_type === "scramble"
@@ -3395,7 +3396,7 @@ function GameRoom({
     }
     for (const p of players) {
       if (p.no_show) continue;
-      const next = autoScores(p.scores as (number | null)[] | null, holes, through);
+      const next = autoScores(p.scores as (number | null)[] | null, holes, through, playerStrokes(game, p));
       const { error } = await supabase.rpc("save_game_score_bundle", { p_player: p.id, p_version: game.scoring_version ?? 0, p_patch: { scores: next }, p_stats_only: false });
       if (error) throw new Error(error.message);
       n++;
@@ -4646,7 +4647,7 @@ function GameRoom({
           game, players, user,
           onOverride: overridePlayerHandicap, courseTees, onSetTee: setPlayerTee, onSetManualHandicap: setManualHandicap,
           handicapRefresh: { clubIndexes, onLoad: async () => { const r = await loadClubIndexes(); if (!r) notifyError("Couldn't read the club's handicaps — check your connection and try again."); return r; }, onApply: applyHandicapRefresh },
-          onRemove: removePlayer, replace: { cup: !!competitionLink, load: replaceCandidates, save: replacePlayer }, onToggleNoShow: toggleNoShow, onTogglePlaysAlong: togglePlaysAlong, onSetTeam: setPlayerTeam, onBalanceTeams: balanceTeamsByHandicap, onAutoScore: autoScoreThrough, onRenameTeams: renameTeams,
+          onRemove: removePlayer, replace: { cup: !!competitionLink, load: replaceCandidates, save: replacePlayer }, onToggleNoShow: toggleNoShow, onTogglePlaysAlong: togglePlaysAlong, onSetTeam: setPlayerTeam, onBalanceTeams: balanceTeamsByHandicap, onAutoScore: autoScoreAllowed(autoClub) ? autoScoreThrough : undefined, onRenameTeams: renameTeams,
           onRename: renameGame, onDelete: deleteGame, onSetTeamColours: setTeamColours,
           canDelete: !completedGame, deleteRestriction: "Only a system admin can delete a completed game. Posted own-ball rounds remain in player history; Alternate Shot rounds are removed.",
           onEnd: requestEndGame, onReopen: reopenGame, onReset: resetScores, onShare: setShare,
