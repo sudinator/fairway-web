@@ -110,6 +110,7 @@ import { TeamTag } from "@/components/game/team-tag";
 import type { ReplaceCandidate } from "@/components/game/replace-player";
 import { GroupTimesFor, useGroupTimes, groupTime } from "@/components/game/group-times";
 import { EarlyEndMatches } from "@/components/game/early-end-matches";
+import { opponentCards } from "@/lib/two-opponents";
 import { refreshBlocked, refreshedRow, type ClubIndexes } from "@/lib/handicap-refresh";
 import { useNowTick } from "@/lib/use-now-tick";
 import { ScoreHistory, SkinsView, MatchView, MatchSetupBuilder, FourballView, StrokesSummary, SweepBroom, CleanSweepBanner, SweepTrophy, SweepAchievedBanner, TeamClinchLine } from "@/components/game/scoring-views";
@@ -5231,6 +5232,7 @@ function GameRoom({
               }));
             })()}
             hasHandicap={hasCourseHandicap(me, game.course_par)}
+            opponents={opponentCards(game, me, players)}   /* 212.202: only for a player with two opponents */
             showIndivDots={shapeOf(game).dotBasis !== "absolute"}
             matchStrokeLabel={game.game_type === "fourball" ? "Four-Ball" : game.game_type === "trifecta" ? "Trifecta" : "match"}
             matchMode={game.game_type === "match"}

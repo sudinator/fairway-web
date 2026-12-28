@@ -807,10 +807,10 @@ export function MatchView({
                     const [L, R, aL, aR] = viewerIsB ? [pb, pa, allow.b, allow.a] : [pa, pb, allow.a, allow.b];
                     // each side's strokes from strokeSets' opponent set — the one source for every dot (185.0), the same
                     // numbers matchStatus scores with (pairStrokes → matchStrokesFor off the difference)
-                    const sideOf = (p: typeof pa) => ({ name: p.display_name, gross: game.holes_meta.map((_, h) => p.scores?.[h] ?? null), strokes: game.holes_meta.map((x) => strokeSets(game, p, x.si, players).find((set) => set.key === "opponent")?.strokes ?? 0) });
+                    const sideOf = (p: typeof pa, v: typeof pa) => ({ name: p.display_name, gross: game.holes_meta.map((_, h) => p.scores?.[h] ?? null), strokes: game.holes_meta.map((x) => strokeSets(game, p, x.si, players, pkey(v)).find((set) => set.key === "opponent")?.strokes ?? 0) });
                     const give = Math.round(aL) - Math.round(aR);
                     const stakes = `${give > 0 ? `${iAmIn ? "You get" : `${L.display_name} gets`} ${give}` : give < 0 ? `${R.display_name} gets ${-give}` : "Level"} · strokes off the difference`;
-                    return <HeadToHeadCard holes={resultHoles(game, [L, R], players)} a={sideOf(L)} b={sideOf(R)} basis="opponent" aIsViewer={iAmIn} stakes={stakes} host="greenLight" />;
+                    return <HeadToHeadCard holes={resultHoles(game, [L, R], players)} a={sideOf(L, R)} b={sideOf(R, L)} basis="opponent" aIsViewer={iAmIn} stakes={stakes} host="greenLight" />;
                   })()}
                 </div>
               )}

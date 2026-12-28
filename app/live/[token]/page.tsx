@@ -191,7 +191,10 @@ function summaryText(game: LiveGame, teamRows?: TeamRows["rows"]): string {
 
 function statusFor(p: LivePlayer, game: LiveGame, pairings: LiveData["pairings"], foursomes: LiveData["foursomes"], byId: Record<string, LivePlayer>, meta: LiveMeta[], allowance: number): string {
   if (game.game_type === "match") {
-    const pr = pairings.find((x) => x.a === p.id || x.b === p.id); if (!pr) return "";
+    // 212.202: a player with a second match has a line for each
+    const mine = pairings.filter((x) => x.a === p.id || x.b === p.id);
+    if (mine.length > 1) return mine.map((x) => { const s = statusFor(p, game, [x], foursomes, byId, meta, allowance), o = byId[(x.a === p.id ? x.b : x.a) ?? ""]; return s && o ? `${s} v ${o.display_name}` : ""; }).filter(Boolean).join(" · ");
+    const pr = mine[0]; if (!pr) return "";
     const a = pr.a ? byId[pr.a] : null, b = pr.b ? byId[pr.b] : null; if (!a || !b) return "";
     const st = matchStatus(resultHoles({ status: game.status, holes_meta: meta } as never, [a, b], Object.values(byId)), a.scores || [], b.scores || [], a.ch, b.ch, allowance);
     if (st.thru === 0) return unplayedLabel(st).toLowerCase();

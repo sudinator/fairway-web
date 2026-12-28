@@ -447,6 +447,16 @@ function groupLowStrokes(game: DotGame, me: ShapePlayer, allPlayers: ShapePlayer
   };
 }
 
+/** 212.202: the players this player has a 1 v 1 match against, in match order — two for the lone player of a Trifecta 2 v 1
+ *  and for a singles player with a second match. Empty in formats without 1 v 1 matches. */
+export function opponentsOf(game: DotGame, p: ShapePlayer, allPlayers: ShapePlayer[]): ShapePlayer[] {
+  const key = pkey(p);
+  const pairs: [string, string][] = game.game_type === "trifecta"
+    ? (game.foursomes || []).filter((f) => [...f.a, ...f.b].includes(key)).flatMap((f) => trifectaSingles(f.a, f.b, !!(f as { swap?: boolean }).swap))
+    : game.game_type === "match" ? (game.pairings || []).map((x) => [x.a, x.b] as [string, string]) : [];
+  return pairs.filter(([a, b]) => a === key || b === key).map(([a, b]) => allPlayers.find((x) => pkey(x) === (a === key ? b : a))).filter((x): x is ShapePlayer => !!x);
+}
+
 /**
  * Every stroke set in play for this player on this hole, match-relevant bases first and the
  * course handicap last. Sets with no strokes are still returned so a surface can render a
@@ -457,6 +467,8 @@ export function strokeSets(
   p: ShapePlayer,
   si: number | null,
   allPlayers: ShapePlayer[],
+  /** 212.202: which opponent the "v opponent" set is for, when a player has two; left out = the first */
+  opponentKey?: string,
 ): StrokeSet[] {
   const basis = shapeOf(game).dotBasis;
   const key = pkey(p);
@@ -471,13 +483,14 @@ export function strokeSets(
     const n = dotStrokes(game, p, si, allPlayers);   // signed: negative = a plus team gives a stroke back here
     return [{ key: "team", strokes: Math.max(0, n), gives: Math.max(0, -n), label: "your team" }];
   }
+  // 212.202: somebody playing along in a match format has no match, so no strokes "v opponent" or "off the low" — only his own
+  if (p.plays_along && (basis === "relative_pair" || basis === "relative_foursome")) return [course];
   if (basis === "alt_shot_side") {
     return [{ key: "alt_side", strokes: dotStrokes(game, p, si, allPlayers), gives: 0, label: "your side" }];
   }
 
   if (basis === "relative_pair") {
-    const pr = (game.pairings || []).find((x) => x.a === key || x.b === key);
-    const opp = pr ? allPlayers.find((x) => pkey(x) === (pr.a === key ? pr.b : pr.a)) : undefined;
+    const opps = opponentsOf(game, p, allPlayers), opp = opps.find((x) => pkey(x) === opponentKey) ?? opps[0];
     // NO OPPONENT, no 1-v-1. A player with no matchup yet — a solo round, or anyone before the
     // pairings are set — was being shown a triangle labelled "v opponent" for a match that does not
     // exist, computed against a null handicap. Their only real basis is their course handicap.
@@ -496,13 +509,7 @@ export function strokeSets(
     const teamLeg: StrokeSet = { key: "group_low", strokes, gives: 0, label: `off ${lowName}` };
     // A TRIFECTA also has a 1-v-1 single inside the same foursome, scored off the OPPONENT.
     if (game.game_type === "trifecta") {
-      const fs = (game.foursomes || []).find((f) => [...f.a, ...f.b].includes(key));
-      let opp: ShapePlayer | undefined;
-      if (fs) {
-        const pairs = trifectaSingles(fs.a, fs.b, !!(fs as { swap?: boolean }).swap);
-        const mine = pairs.find(([a, b]) => a === key || b === key);
-        if (mine) opp = allPlayers.find((x) => pkey(x) === (mine[0] === key ? mine[1] : mine[0]));
-      }
+      const opps = opponentsOf(game, p, allPlayers), opp = opps.find((x) => pkey(x) === opponentKey) ?? opps[0];
       const { strokes: sStrokes, gives } = pairStrokes(game, p, opp, si);
       return [{ key: "opponent", strokes: sStrokes, gives, label: `v ${nameOf(opp, "opponent", allPlayers)}` }, teamLeg, course];
     }

@@ -54,7 +54,7 @@ import {
   markerOwnsMyRow,
   mergeBackupRow, playedThrough, sharedStartHole } from "@/lib/golf";
 import { lowdownSitOuts, lowdownCards, lowdownTeamsOf } from "@/lib/lowdown";
-import { pkey, chBasis, shapeOf, dotStrokes, fullStrokes, strokeSets, altShotSides, scrambleTeamHandicapFor } from "@/lib/game-shape";
+import { pkey, chBasis, shapeOf, dotStrokes, fullStrokes, strokeSets, opponentsOf, altShotSides, scrambleTeamHandicapFor } from "@/lib/game-shape";
 import { randomTeeGroups, teamGroupSlotChoices, type GPlayer, groupShapeOk, allowsOneShortGroup } from "@/lib/grouping";
 import { notifyError } from "@/components/toast";
 import { buildLegs, legResult, teamTally, fmtPt, legPoints, DEFAULT_LEG_CONFIG } from "@/lib/legs";
@@ -113,9 +113,9 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
 }) {
   // Names shortened within the GROUP shown (lib/short-names): first name unless it collides here.
   const shortOf = shortNamer(players);
-  const [edit, setEdit] = useState<{ playerId: string; holeIdx: number; alt?: { foursomeId: string; side: AltShotScoreSide } } | null>(null);
+  const [edit, setEdit] = useState<{ playerId: string; holeIdx: number; vs?: Player; alt?: { foursomeId: string; side: AltShotScoreSide } } | null>(null);
   // 212.111: opening a hole that skips the group's next hole asks first ("Hole 2 hasn't been scored — score hole 2 instead?")
-  type EditTarget = { playerId: string; holeIdx: number; alt?: { foursomeId: string; side: AltShotScoreSide } };
+  type EditTarget = { playerId: string; holeIdx: number; /** 212.202: the opponent whose column was tapped */ vs?: Player; alt?: { foursomeId: string; side: AltShotScoreSide } };
   const [skipAsk, setSkipAsk] = useState<{ target: EditTarget; expectedIdx: number } | null>(null);
   const skipDismissed = useRef<Set<number>>(new Set());
   const openForScoring = (target: EditTarget) => {
@@ -140,7 +140,8 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
   // and a stroke basis that needs the opposing side — alternate shot — returns 0 when that
   // side is filtered out, so the card showed no dots at all.
   const strokePool = allPlayers && allPlayers.length ? allPlayers : players;
-  const recvFor = (p: Player, si: number | null) => dotStrokes(game, p, si, strokePool);
+  // 212.202: `vs` = a column of a player with two opponents — his strokes in THAT match
+  const recvFor = (p: Player, si: number | null, vs?: Player) => (vs ? strokeSets(game, p, si, strokePool, pkey(vs)).find((r) => r.key === "opponent")?.strokes ?? 0 : dotStrokes(game, p, si, strokePool));
   // Individual (full playing handicap) strokes for the low-net / Stableford side game.
   // Only meaningful when the game uses a relative basis (match/four-ball/trifecta) — on
   // stableford/stroke the orange dots already ARE the full-handicap strokes, so we don't
@@ -165,16 +166,22 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
     alt_side: { top: 4 },
     team: { top: 4 },
   };
-  const cellSets = (p: Player, si: number | null) =>
+  const cellSets = (p: Player, si: number | null, vs?: Player, again = false) =>
     // A set with only `gives` still draws — as a hollow glyph. Filtering on strokes alone meant the
     // group card never showed "you give a stroke here", which the personal card has always shown.
-    strokeSets(game, p, si, strokePool).filter((r) => r.strokes > 0 || r.gives > 0);
+    // 212.202: his second column is only that match's strokes; the ones that don't change are on the first
+    strokeSets(game, p, si, strokePool, vs ? pkey(vs) : undefined).filter((r) => (r.strokes > 0 || r.gives > 0) && (!again || r.key === "opponent"));
 
   // Column order + colour. Stableford: alphabetical. Team match: each pairing's
   // two players adjacent, with a divider between matches. Foursome formats: Pair A
   // then Pair B. Column underline uses the real team colour when teams exist.
   type AltSideMeta = { name: string; memberIds: string[]; memberNames: string[]; sideCh: number | null; receiving: boolean; matchStrokes: number; foursomeId: string; side: AltShotScoreSide };
-  type Col = { type: "player"; p: Player; altSide?: AltSideMeta } | { type: "divider" };
+  // 212.202 (owner, Dec 28): a player with two opponents has a column for each — `vs` names the opponent, `again` = the second
+  type Col = { type: "player"; p: Player; altSide?: AltSideMeta; vs?: Player; again?: boolean } | { type: "divider" };
+  const colsOf = (p: Player): Extract<Col, { type: "player" }>[] => {
+    const opps = opponentsOf(game, p, strokePool) as Player[];
+    return opps.length < 2 ? [{ type: "player", p }] : opps.map((vs, i) => ({ type: "player" as const, p, vs, again: i > 0 }));
+  };
   // 212.196 (owner, Dec 27: a player playing along keeps "their own card"): in the one-ball formats the card's columns are
   // the TEAMS, so a player playing along — on no team — had no column, and in a scramble no way to enter a score at all
   const withRiders = (out: Col[], ps: Player[]): Col[] => {
@@ -197,7 +204,7 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
         const pair = [byKey(pr.a), byKey(pr.b)].filter((p): p is Player => !!p);
         if (!pair.length) return;
         if (out.length) out.push({ type: "divider" });
-        pair.forEach((p) => { out.push({ type: "player", p }); used.add(p.id); });
+        pair.forEach((p) => { const mine = colsOf(p); out.push(mine.find((c) => c.vs && pkey(c.vs) === (pkey(p) === pr.a ? pr.b : pr.a)) ?? mine[0]); used.add(p.id); });
       });
       const rest = ps.filter((p) => !used.has(p.id)).sort((a, b) => a.display_name.localeCompare(b.display_name));
       if (rest.length && out.length) out.push({ type: "divider" });
@@ -265,9 +272,9 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
         const bSide = inOrder(f.b);
         const others = ps.filter((p) => !f.a.includes(pkey(p)) && !f.b.includes(pkey(p)));
         const out: Col[] = [];
-        aSide.forEach((p) => out.push({ type: "player", p }));
+        aSide.forEach((p) => out.push(...colsOf(p)));
         if (aSide.length && bSide.length) out.push({ type: "divider" });
-        bSide.forEach((p) => out.push({ type: "player", p }));
+        bSide.forEach((p) => out.push(...colsOf(p)));
         others.forEach((p) => out.push({ type: "player", p }));
         return out.length ? out : ps.map((p) => ({ type: "player" as const, p }));
       }
@@ -294,7 +301,9 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
   // a scramble's teams have their own table (scrambleBody); every other column — and a scramble's riders — is a player's card
   const scrambleTeams = game.game_type === "scramble" && cols.some((c) => c.type === "player" && !!c.altSide);
   const ownCols = scrambleTeams ? cols.filter((c) => c.type === "player" && !c.altSide) : cols;
-  const playerOrder = cols.filter((c): c is { type: "player"; p: Player } => c.type === "player").map((c) => c.p);
+  const playerOrder = cols.filter((c): c is { type: "player"; p: Player } => c.type === "player").map((c) => c.p).filter((p, i, all) => all.findIndex((x) => x.id === p.id) === i);
+  /** 212.202: somebody has two columns — the card is tight, so the header uses the short labels the legend explains */
+  const twoCols = cols.some((c) => c.type === "player" && !!c.vs);
   // Yardage for the hole header: if every shown player is on the same tee, use that
   // tee's yardages (resolves even for older games whose holes_meta had none);
   // otherwise fall back to the game's stored yardage.
@@ -341,7 +350,7 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
   const missingList = (() => {
     const byHole: { hole: number; names: string[] }[] = [];
     meta.forEach((m, i) => {
-      const names = cols.filter((c): c is Extract<typeof c, { type: "player" }> => c.type === "player").filter((c) => isMissing(c.p, i, !!c.altSide)).map((c) => c.altSide ? c.altSide.name : c.p.display_name);
+      const names = cols.filter((c): c is Extract<typeof c, { type: "player" }> => c.type === "player" && !c.again).filter((c) => isMissing(c.p, i, !!c.altSide)).map((c) => c.altSide ? c.altSide.name : c.p.display_name);
       if (names.length) byHole.push({ hole: m.n, names });
     });
     return byHole;
@@ -368,13 +377,13 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
     }
     return segs.some((x) => x.name) ? segs : null;
   })();
-  const sums = (p: Player, from: number, to: number) => {
+  const sums = (p: Player, from: number, to: number, vs?: Player) => {
     let g = 0, net = 0, mPts = 0, cPts = 0;
     for (let i = from; i <= to && i < meta.length; i++) {
       const gross = p.scores?.[i] ?? null;
       if (gross != null && gross > 0) {
         g += gross;
-        net += gross - recvFor(p, meta[i].si);
+        net += gross - recvFor(p, meta[i].si, vs);
         mPts += stablefordPts(gross, meta[i].par, recvFor(p, meta[i].si)) || 0;          // match handicap
         cPts += relBasis ? (stablefordPts(gross, meta[i].par, indRecvFor(p, meta[i].si)) || 0) : 0; // course handicap
       }
@@ -557,22 +566,22 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
             if (c.type === "divider") return <div key={`hd${i}-${ci}`} style={{ width: 2, alignSelf: "stretch", background: "rgba(216,178,74,0.5)", borderRadius: 6, margin: "16px 1px 0" }} />;
             const p = c.p;
             const gross = p.scores?.[i] ?? null;
-            const recv = recvFor(p, m.si);
+            const recv = recvFor(p, m.si, c.vs);
             const indRecv = relBasis ? indRecvFor(p, m.si) : 0;
             const oPts = stablefordPts(gross, m.par, recv);                    // orange = match handicap
             const bPts = relBasis ? stablefordPts(gross, m.par, indRecv) : null; // blue = course handicap
             return (
-              <div key={p.id + i} data-sits-out={sitOuts?.get(pkey(p))?.has(i) ? "" : undefined} data-missing={isMissing(p, i, !!c.altSide) ? "" : undefined} style={{ flex: 1, minWidth: 0 }}>
+              <div key={p.id + i + (c.vs ? pkey(c.vs) : "")} data-sits-out={sitOuts?.get(pkey(p))?.has(i) ? "" : undefined} data-missing={isMissing(p, i, !!c.altSide) ? "" : undefined} style={{ flex: 1, minWidth: 0 }}>
                 {/* 212.141: a Lowdown sit-out keeps the name (whose column it is) and says "out" — no dimming (contrast) */}
-                <div style={{ color: colorFor(p), fontSize: 11, fontWeight: 700, textAlign: "center", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", marginBottom: 3 }}>{sitOuts?.get(pkey(p))?.has(i) ? `out · ${p.display_name}` : p.display_name}</div>
-                <div data-hole-cell={`${i + 1}:${p.display_name}`}
+                <div style={{ color: colorFor(p), fontSize: 11, fontWeight: 700, textAlign: "center", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", marginBottom: 3 }}>{sitOuts?.get(pkey(p))?.has(i) ? `out · ${p.display_name}` : c.vs ? `v ${shortOf(c.vs)}` : p.display_name}</div>
+                <div data-vs={c.vs ? c.vs.display_name : undefined} data-hole-cell={`${i + 1}:${p.display_name}`}
                   style={{ position: "relative", background: C.cell, borderRadius: 6, height: 56, display: "flex", alignItems: "center", justifyContent: "center", cursor: !readOnly && (isMarker || (c.altSide ? c.altSide.memberIds.some((id) => strokePool.find((x) => x.id === id)?.user_id === user?.id) : p.user_id === user?.id)) ? "pointer" : "default", outline: readOnly ? "none" : isMarker ? "1px solid #E6E0CC" : ((c.altSide ? c.altSide.memberIds.some((id) => strokePool.find((x) => x.id === id)?.user_id === user?.id) : p.user_id === user?.id) ? "1px dashed #C9BF9B" : "none") }}
-                  onClick={!readOnly && (isMarker || (c.altSide ? c.altSide.memberIds.some((id) => strokePool.find((x) => x.id === id)?.user_id === user?.id) : p.user_id === user?.id)) ? () => { openForScoring({ playerId: p.id, holeIdx: i, alt: c.altSide ? { foursomeId: c.altSide.foursomeId, side: c.altSide.side } : undefined }); } : undefined}>
+                  onClick={!readOnly && (isMarker || (c.altSide ? c.altSide.memberIds.some((id) => strokePool.find((x) => x.id === id)?.user_id === user?.id) : p.user_id === user?.id)) ? () => { openForScoring({ playerId: p.id, holeIdx: i, vs: c.vs, alt: c.altSide ? { foursomeId: c.altSide.foursomeId, side: c.altSide.side } : undefined }); } : undefined}>
                   {/* One row per stroke basis, from lib/game-shape.strokeSets — the same source and the
                       same colours as the personal card (185.0). Before this the second row used
                       C.indivDot, a colour tuned for dark grounds: 1.83:1 on these cream cells, so the
                       course-handicap dots were effectively invisible here. */}
-                  {cellSets(p, m.si).map((r) => (
+                  {cellSets(p, m.si, c.vs, c.again).map((r) => (
                     <div key={r.key} style={{ position: "absolute", left: 5, display: "flex", gap: 2, ...DOT_SLOT[r.key] }}>
                       {Array.from({ length: Math.min(Math.max(r.strokes, r.gives), 2) }).map((_, d) =>
                         strokeGlyph(r.key, BASIS_COLOR[r.key], r.strokes === 0 && r.gives > 0, d),
@@ -586,7 +595,8 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
                   {/* Stableford points are scored off the COURSE handicap. The second box here used to
                       show points computed on the MATCH basis — a number nobody scores — so it is gone (185.0). */}
                   {/* 212.22 (owner): in STROKE PLAY the same badge shows the hole's NET score — points decide nothing there */}
-                  {!c.altSide && gross != null && gross > 0 && (relBasis && !isStrokePlay ? (
+                  {c.vs && gross != null && gross > 0 ? <span data-net-v={c.vs.display_name} style={{ position: "absolute", bottom: 3, right: 3, fontSize: 11, fontWeight: 800, minWidth: 18, textAlign: "center", borderRadius: 6, background: C.green, color: "#fff" }}>{gross - recv}</span> : null}
+                  {!c.vs && !c.altSide && gross != null && gross > 0 && (relBasis && !isStrokePlay ? (
                     <>
                       <span style={{ position: "absolute", bottom: 3, right: 3, minWidth: 16, height: 16, padding: "0 2px", border: `1.5px solid ${C.borderCard}`, borderRadius: 6, background: C.cellChip, color: C.ink, fontSize: 11, fontWeight: 800, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>{bPts ?? 0}</span>
                     </>
@@ -611,15 +621,15 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
         {ownCols.map((c, ci) => {
           if (c.type === "divider") return <div key={`sd${label}-${ci}`} style={{ width: 2, alignSelf: "stretch", background: "rgba(216,178,74,0.5)", borderRadius: 6, margin: "0 1px" }} />;
           const p = c.p;
-          const s = sums(p, from, to);
+          const s = sums(p, from, to, c.vs);
           return (
-            <div key={p.id + label} style={{ flex: 1, minWidth: 0, textAlign: "center" }}>
+            <div key={p.id + label + (c.vs ? pkey(c.vs) : "")} style={{ flex: 1, minWidth: 0, textAlign: "center" }}>
               <div style={{ position: "relative", background: C.greenLight, borderRadius: 6, height: 44, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff" }}>
                 <span style={{ fontSize: 20, fontWeight: 800 }}>{s.g || "–"}</span>
-                {c.altSide && s.g > 0 && <span style={{ position: "absolute", bottom: 2, right: 4, color: C.sage, fontSize: 11, fontWeight: 800 }}>net {s.net}</span>}
+                {(c.altSide || c.vs) && s.g > 0 && <span style={{ position: "absolute", bottom: 2, right: 4, color: C.sage, fontSize: 11, fontWeight: 800 }}>net {s.net}</span>}
                 {/* Second Stableford box removed (185.0): it showed points computed on the MATCH
                     basis, which is not a number anyone scores. Points are off the course handicap. */}
-                {!c.altSide && s.g > 0 && (relBasis && !isStrokePlay ? (
+                {!c.altSide && !c.vs && s.g > 0 && (relBasis && !isStrokePlay ? (
                   <>
                     <span style={{ position: "absolute", bottom: 3, right: 3, minWidth: 15, height: 15, padding: "0 2px", border: `1.5px solid ${C.sage}`, borderRadius: 6, color: C.cream, fontSize: 11, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center" }}>{s.cPts}</span>
                   </>
@@ -717,7 +727,7 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
             {Array.from(seen.entries()).map(([key, label]) => (
               <span key={key} style={{ color: DARK[key], fontSize: 11, display: "inline-flex", alignItems: "center", gap: 4 }}>{strokeGlyph(key, DARK[key], false, key)} {label}</span>
             ))}
-            <span style={{ color: C.faint, fontSize: 11 }}>dots = strokes &middot; box = {isStrokePlay ? "net score" : "net Stableford"}</span>
+            <span style={{ color: C.faint, fontSize: 11 }}>dots = strokes &middot; box = {isStrokePlay ? "net score" : "net Stableford"}{twoCols ? " · green box = net v that opponent" : ""}</span>
           </>;
         })()}
       </div>
@@ -758,12 +768,13 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
           {ownCols.map((c, ci) => {
             if (c.type === "divider") return <div key={`lg${ci}`} style={{ width: 2, alignSelf: "stretch", background: "rgba(216,178,74,0.5)", borderRadius: 6, margin: "0 1px" }} />;
             const p = c.p;
-            const prevP = (ownCols.slice(0, ci).reverse().find((x) => x.type !== "divider") as { p?: Player } | undefined)?.p ?? null;   // 212.62
+            const mOf = (x: { p: Player; vs?: Player }) => matchOf?.(x.vs ?? x.p) ?? null;   // 212.202: his second column belongs to the second match
+            const prevP = (ownCols.slice(0, ci).reverse().find((x) => x.type !== "divider") as { p: Player; vs?: Player } | undefined) ?? null;   // 212.62
             return (
-              <div key={p.id} data-match-col={matchOf?.(p) ?? undefined} data-card-col={p.display_name} style={{ flex: 1, minWidth: 0, textAlign: "center", padding: "4px 2px", borderBottom: `2px solid ${colorFor(p)}`,
-                  ...(matchOf && prevP && matchOf(p) !== matchOf(prevP) ? { borderLeft: `1px solid ${C.borderCard}`, marginLeft: 4 } : {}) }}>
-                {matchOf && (!prevP || matchOf(p) !== matchOf(prevP)) && matchOf(p) != null
-                  ? <div style={{ color: C.gold, fontSize: 11, fontWeight: 800, letterSpacing: 1, marginBottom: 3 }}>MATCH {matchOf(p)}</div>
+              <div key={p.id + (c.vs ? pkey(c.vs) : "")} data-match-col={mOf(c) ?? undefined} data-card-col={p.display_name} data-card-vs={c.vs?.display_name} style={{ flex: 1, minWidth: 0, textAlign: "center", padding: "4px 2px", borderBottom: `2px solid ${colorFor(p)}`,
+                  ...(matchOf && prevP && mOf(c) !== mOf(prevP) ? { borderLeft: `1px solid ${C.borderCard}`, marginLeft: 4 } : {}) }}>
+                {matchOf && (!prevP || mOf(c) !== mOf(prevP)) && mOf(c) != null
+                  ? <div style={{ color: C.gold, fontSize: 11, fontWeight: 800, letterSpacing: 1, marginBottom: 3 }}>MATCH {mOf(c)}</div>
                   : matchOf ? <div style={{ fontSize: 11, marginBottom: 3 }}>&nbsp;</div> : null}
                 {c.altSide ? (
                   <>
@@ -780,13 +791,21 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
                     <div style={{ color: C.cream, fontSize: 12, fontWeight: 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.display_name}{p.is_guest ? " ·G" : ""}</div>
                     {/* 212.186: plays along — on the card, counting for nothing in the contest */}
                     {p.plays_along ? <div data-plays-along-tag style={{ display: "inline-block", background: C.gold, color: C.green, fontSize: 11, fontWeight: 800, letterSpacing: .4, borderRadius: 6, padding: "4px 10px", marginBottom: 2 }}>PLAYS ALONG</div> : null}
+                    {c.vs ? (() => {
+                      const hs = meta.map((m) => strokeSets(game, p, m.si, strokePool, pkey(c.vs!)).find((r) => r.key === "opponent"));
+                      const gets = hs.reduce((a, r) => a + (r?.strokes ?? 0), 0), gives = hs.reduce((a, r) => a + (r?.gives ?? 0), 0);
+                      return <div data-vs-head style={{ color: C.gold, fontSize: 11, fontWeight: 800 }}>
+                        <div style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>v {shortOf(c.vs)}</div>
+                        <div style={{ color: C.sage, fontWeight: 700, whiteSpace: "nowrap" }}>{gets ? `gets ${gets}` : gives ? `gives ${gives}` : "level"}</div>
+                      </div>;
+                    })() : null}
                     {(() => {
                       const matchHcp = meta.reduce((a, m) => a + recvFor(p, m.si), 0);
                       const courseHcp = meta.reduce((a, m) => a + indRecvFor(p, m.si), 0);
                       if (!relBasis) return <div style={{ color: C.sage, fontSize: 11 }}>hcp {matchHcp}</div>;
-                      const line = (key: string, color: string, label: string, val: number) => (<div style={{ color: C.sage, fontSize: 11, display: "flex", alignItems: "center", justifyContent: "center", gap: 3, whiteSpace: "nowrap" }}><span style={{ display: "inline-flex", flex: "none" }}>{strokeGlyph(key, color, false, key)}</span>{label} {val}</div>);
+                      const line = (key: string, color: string, label: string, val: number) => (<div style={{ color: C.sage, fontSize: 11, display: "flex", alignItems: "center", justifyContent: "center", gap: 3, whiteSpace: "nowrap" }}><span style={{ display: "inline-flex", flex: "none" }}>{strokeGlyph(key, color, false, key)}</span>{twoCols ? ({ course: "hcp", group_low: "low" }[key] ?? label) : label} {val}</div>);
                       // Totals per basis, labelled by basis. Header sits on dark green.
-                      const sets = strokeSets(game, p, null, strokePool);
+                      const sets = strokeSets(game, p, null, strokePool).filter((r) => !c.vs || (!c.again && r.key !== "opponent"));
                       const totalFor = (key: string) => meta.reduce((a, m) => a + (strokeSets(game, p, m.si, strokePool).find((r) => r.key === key)?.strokes || 0), 0);
                       const DARKH: Record<string, string> = {
                         course: C.basisCourseDark, opponent: C.basisOpponentDark, group_low: C.basisGroupLowDark, alt_side: C.basisOpponentDark,
@@ -847,7 +866,7 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
         const fw = p.fairways?.[edit.holeIdx] ?? null;
         const penN = p.penalties?.[edit.holeIdx] || 0;
         const sandOn = !!p.sand?.[edit.holeIdx];
-        const recv = recvFor(p, m.si);
+        const recv = recvFor(p, m.si, edit.vs);
         const order = cols.flatMap((c) => (c.type === "player" && !c.altSide ? [c.p] : []));   // 212.196: players, never a team's column
         const scoreLocked = sideCol?.altSide ? false : (!isMarker && !!p.user_id && p.user_id === user?.id); // alternate shot edits the SIDE; ordinary non-marker self-row stays stats-only
         const goNext = () => {

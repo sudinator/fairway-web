@@ -112,6 +112,7 @@ const FAQ: Faq[] = [
       "Team Singles - Ryder Cup style: two teams, each player plays an opponent 1 v 1, every match won is a point for the team.",
       "Four-ball - two teams, best ball or shootout (aggregate).",
       "Trifecta - four-ball plus the two 1-v-1 singles (three contests).",
+      "A player with two opponents (a Trifecta 2 v 1, or a second singles match) has a column for each on the card: one score, with the strokes and net for each match.",
       "Alternate Shot - partners alternate strokes with one ball per side and a shared team scorecard.",
       "Scramble - teammates choose the best shot each time and record one score per team per hole.",
       "Colosseum - everyone plays everyone: every pair of players is a match off the same scorecards; 1 point a win, half for a halve; the table decides.",

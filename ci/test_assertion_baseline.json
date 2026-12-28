@@ -1,5 +1,5 @@
 {
-  "total": 448228,
+  "total": 448274,
   "suites": {
     "(unnamed suites)": 522,
     "add player blocked": 4,
@@ -142,6 +142,7 @@
     "trifecta card render": 8,
     "trifecta results row": 20,
     "trip sign-ups": 6,
+    "two opponents": 46,
     "unsubscribe route": 12,
     "update safety": 38,
     "your data card": 6

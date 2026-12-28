@@ -1,3 +1,16 @@
+## 212.202.261228 — A player with two opponents has two columns (owner, Dec 28)
+**No migration.** Contains 212.201; migrations 0264–0266 still go in before it on production. Not Dec 29–31.
+- **Cause:** the scoring always gave the lone player of a Trifecta 2 v 1 (and a singles player with a second match) the right strokes in
+  each match, but every card looked up only his FIRST opponent, so the second match's strokes and running score were never shown.
+- **Group card:** a column per opponent, headed "v Sam" / "v Vikram", with that match's strokes, and net v that opponent in the green
+  box and in OUT / IN / TOT. One score fills both. A 2 v 1 is four columns, five with a fourth player. Singles keep his column beside
+  each opponent, under the right match number.
+- **His own card:** both opponents under every hole, with strokes, net and running score; also in the nine and round totals.
+- Details in Results, and the public link, show both matches for a singles player with two.
+- Somebody playing along in a match format no longer shows strokes "v opponent" or "off the low"; he has no match.
+- Scoring, results and points are untouched. Four-ball 2 v 1 (one match) and Colosseum (full handicaps) keep one column.
+Tests: lib/two-opponents.test.tsx (the card's strokes are compared with the ones the match is scored with).
+
 ## 212.201.261228 — a test fix so the checks can pass (Dec 28)
 **No migration, no app change.** 212.200 with one database test corrected; the app and migrations 0264–0266 are the same.
 - The `database` check crashed (signal 11) in ci/assert-matchups-decide.sql: the test called the internal `apply_session_matches` as a
