@@ -1,3 +1,11 @@
+## 212.201.261228 — a test fix so the checks can pass (Dec 28)
+**No migration, no app change.** 212.200 with one database test corrected; the app and migrations 0264–0266 are the same.
+- The `database` check crashed (signal 11) in ci/assert-matchups-decide.sql: the test called the internal `apply_session_matches` as a
+  member, inside text, to see it refused. Supabase's test image crashes on that refusal (supabase/postgres #2366). It now asks the
+  catalogue instead.
+- The guard for this rule used a hand-kept list and didn't read calls inside text. It now takes the names from the security snapshot
+  and reads text too; it fails on the 212.200 test.
+
 ## 212.200.261228 — The matchups decide a Cup session's matches; remove a matchup (owner, Dec 28)
 **Migration 0266** (after 0264 and 0265; staging, then production, before the code). Contains 212.199 and 212.198. Not Dec 29–31.
 - **Cause:** the session kept a match count someone typed. A trifecta down for 6 whose matchups made 9 could not be created, in every

@@ -46,7 +46,8 @@ begin
   select planned_match_count into n from public.competition_sessions where id = s; if n <> 6 then raise exception 'FAIL: undo gave % matches', n; end if;
   select count(*) into ev from public.competition_schedule_events where session_id = s and action = 'matches_adjusted'; if ev < 3 then raise exception 'FAIL: the changes were not logged (%)', ev; end if;
   if pg_temp.allowed(format('update public.competition_sessions set planned_match_count = 9 where id = %L', s)) or pg_temp.allowed(format('update public.competition_sessions set matches_before_game = 9 where id = %L', s)) then raise exception 'FAIL: a direct edit got past the locked schedule'; end if;
-  if pg_temp.allowed(format('select public.apply_session_matches(%L, 9, %L)', s, 'x')) then raise exception 'FAIL: the internal writer is open to members'; end if;
+  -- asked of the catalogue, never by calling it: a refused call crashes the CI image (HANDOFF rule, 208.4)
+  if has_function_privilege('authenticated', 'public.apply_session_matches(uuid, integer, text)', 'execute') or has_function_privilege('anon', 'public.apply_session_matches(uuid, integer, text)', 'execute') then raise exception 'FAIL: the internal writer is open to members'; end if;
   -- the game: its own count, then deleted
   insert into public.games(id, code, name, course, group_id, game_type, status, holes_meta, course_par, teams, created_by)
   values (gid, '266001', 'G', 'C', club, 'trifecta', 'active', (select jsonb_agg(jsonb_build_object('n', i, 'par', 4, 'si', i)) from generate_series(1, 18) i), 72, '[{"key":"A","name":"Red"},{"key":"B","name":"Blue"}]'::jsonb, org);
