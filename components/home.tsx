@@ -281,15 +281,30 @@ export function Home({ session }: { session: any }) {
   // after the deep link's refresh) can't put the member back on their usual club.
   const pendingClubRef = useRef<string | null>(null);
 
+  // 212.199: a "Cup is final" notice opens that Cup — in its own club, which may not be the one on screen
+  const [deepCup, setDeepCup] = useState<{ id: string; club: string | null } | null>(null);
+  useEffect(() => {
+    if (!deepCup || groupsLoading) return;
+    if (deepCup.club && deepCup.club !== activeGroupId && groups.some((g) => g.id === deepCup.club)) {
+      const gid = deepCup.club;
+      setActiveGroupId(gid); saveAppBootCache({ groups, activeGroupId: gid });
+      supabase.from("profiles").update({ active_group_id: gid }).eq("id", user.id).then(() => {});
+      setProfile((p: any) => (p ? { ...p, active_group_id: gid } : p));
+      return;   // runs again once that club is the active one
+    }
+    setGameSeed(null); setOpenGameId(null); setOpenGameReturnTab(null); setOpenCupId(deepCup.id); setTab("games"); setDeepCup(null);
+  }, [deepCup, groupsLoading, groups, activeGroupId]);
+
   // Deep link from a notification (/?tab=money|games|teetimes…): open that tab once.
   useEffect(() => {
     try {
       const l = parseAppLink(window.location.search);   // lib/app-links — the same reading as an in-app tap
+      if (l.cup) setDeepCup({ id: l.cup, club: l.cupClub });
       if (l.club) setDeepClubId(l.club);
       if (l.clubStory && l.club) setClubStoryYear({ year: l.clubStory, club: l.club });
       if (l.tab) setTab(l.tab as Tab);
-      if (l.tab || l.club) {
-        const url = new URL(window.location.href); url.searchParams.delete("tab"); url.searchParams.delete("club"); url.searchParams.delete("clubstory");
+      if (l.tab || l.club || l.cup) {
+        const url = new URL(window.location.href); url.searchParams.delete("tab"); url.searchParams.delete("club"); url.searchParams.delete("clubstory"); url.searchParams.delete("cup");
         window.history.replaceState({}, "", url.pathname + url.search);
       }
     } catch { /* ignore */ }
@@ -302,7 +317,8 @@ export function Home({ session }: { session: any }) {
     try {
       const l = parseAppLink(link);   // lib/app-links — the same reading as opening from a phone notification
       setStage(null); setViewing(null); setMoreOpen(false); setReturnTab(null);
-      if (l.club) { setDeepClubId(l.club); if (l.clubStory) setClubStoryYear({ year: l.clubStory, club: l.club }); setTab("groups"); }
+      if (l.cup) setDeepCup({ id: l.cup, club: l.cupClub });
+      else if (l.club) { setDeepClubId(l.club); if (l.clubStory) setClubStoryYear({ year: l.clubStory, club: l.club }); setTab("groups"); }
       else if (l.wrapped) { setWrappedYear(l.wrapped); setTab("dashboard"); }
       else if (l.game) { setDeepGameCode(l.game); setTab("games"); }
       else if (l.teeTime) { setDeepTeeId(l.teeTime); setTab("teetimes"); }
@@ -373,7 +389,7 @@ export function Home({ session }: { session: any }) {
   useEffect(() => {
     if (resumeChecked || scoringDevice === "checking" || !activeGameChecked) return;
     // A tee-time deep link takes priority over resuming a round/game.
-    if (deepTeeId || parseScoreCorrection(window.location.search)) { setResumeChecked(true); return; }
+    if (deepTeeId || deepCup || openCupId || parseScoreCorrection(window.location.search)) { setResumeChecked(true); return; }
     // If the user was in a game room, reopen the Games tab so it can restore the room.
     if (loadActiveGame()) {
       setResumeChecked(true);

@@ -1,3 +1,31 @@
+## 212.199.261228 — A Ryder Cup ends and says who won; the Cup report; replace a player (owner, Dec 27)
+**Migration 0265** (after 0264; staging, then production, before the code). Contains 212.198, so that zip can be skipped. Not Dec 29–31.
+- **The Cup's ending.** With the schedule locked, the Cup is Final when the last session's game ends; reopening one puts it back in
+  progress. The Cup page leads with the winner (or shared / retained), the list says Final / In progress / Not started with the score,
+  and everyone on the teams is told once, with their own record (type cup_final, push by default; told again only if the result
+  changes). Won with sessions left: "has won the Cup", with the points still to play. All played but not locked: a reminder to lock.
+  Cups already finished show Final and tell nobody; their public links expire like any finished Cup's (3 days after the last game).
+- **Ryder Cup report** on the Cup page: each player's played, won-lost-halved, points; a tap lists their matches; the best pairs.
+- **Captains see history** while picking matchups: who partnered or played whom, which day, and how it went. A Colosseum isn't counted.
+- **Replace a player** (Manage Game → Players, until the first score): the new player takes the same team, matchup, group and tee
+  time with their own handicap; both answers on the tee time follow; both are told unless the game is a draft.
+Tests: lib/cup-report.test.tsx; ci/test-cup-final-fit.cjs (a real browser, 320–430 px); ci/assert-cup-final.sql;
+ci/assert-replace-player.sql; lib/cup-e2e.tsx "replace" and the finished Cup in every format (real database).
+
+## 212.198.261227 — Unfinished matches count (9+ holes); each group has its tee time, and changes are told (owner, Dec 27)
+**Migration 0264** (staging, then production, before the code; after 0258–0263). Not Dec 29–31.
+- **A game ended early.** A match with 9 or more holes counts as it stands; fewer has no result and leaves the Cup total. It was not a
+  Cup bug: a stopped match counted for nothing everywhere (four-ball read "tied 0–0" at 2 up), except a Colosseum, which counted any.
+  Singles, four-ball, trifecta, alternate shot, scramble, Lowdown, Colosseum; the room, recap, records, Cup page, public pages.
+  Computed, not stored: past games follow the rule too (docs/sql/early_ended_games.sql lists the games to look at).
+- **Matches between groups** use the holes both groups played (a Colosseum player whose group stopped used to lose the rest).
+- **The end-game sheet** lists each unfinished match and how it will count. Cup session card: the points taken out.
+- **Tee times.** Group 1 has the first time, group 2 the second: group builders, the game room before play, the line-up card, the tee
+  time's page. A group past the last time says so.
+- **Changed or cancelled tee times** notify (type tee_change, push by default): a Cup's or invite-only one, everyone who can see it but
+  those Out; a club one, those In or Maybe. With the player's own group and time once the game has been sent.
+Tests: lib/early-end.test.tsx; ci/assert-tee-time-changes.sql; lib/cup-e2e.tsx "stopped early" (seven formats, real database).
+
 ## 212.197.261227 — Refresh handicaps from the club (owner, Dec 27)
 No migration. A game keeps the handicaps its players had when it was created. Manage Game → Players now has a gold
 "↻ Refresh handicaps from the club" button at the top: it compares the game with each member's BNN profile (not GHIN), shows

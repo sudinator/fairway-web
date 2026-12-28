@@ -23,7 +23,7 @@
  * games store each team as a group with its players in `a`; a Ryder Cup session stores each match as a group with
  * side A's team in `a` and side B's in `b`.
  */
-import { matchCloseoutStatus, holeOutcome, playedThrough, closedMask, type MatchCloseoutStatus, type MatchHoleMeta, resultHoles, sharedStartHole, withPlayStart, mapInPlayOrder, playOrder } from "./golf";
+import { holesClosed, unplayedLabel, matchCloseoutStatus, holeOutcome, playedThrough, closedMask, type MatchCloseoutStatus, type MatchHoleMeta, resultHoles, sharedStartHole, withPlayStart, mapInPlayOrder, playOrder } from "./golf";
 import { fullStrokes, pkey, type DotGame, type ShapePlayer } from "./game-shape";
 import { scrambleTeamsOf, cupSideNames, type ScrambleGroup } from "./scramble-teams";
 import { rankRoundRobin } from "./round-robin";
@@ -143,7 +143,9 @@ export type LowdownHole = {
 };
 export type LowdownTeamCard = LowdownTeam & { holes: LowdownHole[]; thru: number; net: number; gross: number; par: number; toPar: number; counting: number;
   /** 212.149: the team's shared start hole (game_players.start_hole), null when unknown or mixed */
-  start?: number | null };
+  start?: number | null;
+  /** 212.198: the tee groups the team is spread over, and the holes all of them have played through */
+  groups?: string; reach?: boolean[] };
 
 /** Every team's card, hole by hole — the ONE place a Lowdown hole is decided. */
 export function lowdownCards(game: LowdownGame, players: LowdownPlayer[]): LowdownTeamCard[] {
@@ -153,6 +155,12 @@ export function lowdownCards(game: LowdownGame, players: LowdownPlayer[]): Lowdo
   const rotate = rotationApplies(game, teams, players);
   const pool = lowdownPoolSize(game, teams, players) ?? 0;
   const byKey = new Map(players.map((p) => [pkey(p), p]));
+  const reaches = new Map<number, boolean[]>();
+  const groupReach = (g: number) => {
+    if (!reaches.has(g)) { const inG = players.filter((p) => p.tee_group === g), st = sharedStartHole(inG), at = st == null ? -1 : holes.findIndex((h) => (h as { n: number }).n === st);
+      reaches.set(g, playedThrough(inG.map((p) => (p.scores || []) as (number | null)[]), holes.length, true, at >= 0 ? at : null).through); }
+    return reaches.get(g)!;
+  };
   return teams.map((t) => {
     // the rotation runs over the players in the field (a no-show who never scored isn't in it); a player marked Out
     // mid-round stays in it (the rotation doesn't shift under everyone) but plays no hole they have no score on
@@ -193,7 +201,11 @@ export function lowdownCards(game: LowdownGame, players: LowdownPlayer[]): Lowdo
     });
     const done = cards.filter((c) => c.complete);
     const net = done.reduce((s, c) => s + c.net!, 0), gross = done.reduce((s, c) => s + c.gross!, 0), par = done.reduce((s, c) => s + c.par, 0);
-    return { ...t, holes: cards, thru: done.length, net, gross, par, toPar: net - par, counting: n, start };
+    return { ...t, holes: cards, thru: done.length, net, gross, par, toPar: net - par, counting: n, start,
+      ...(() => {
+        const gs = [...new Set(field.map((k) => byKey.get(k)?.tee_group).filter((g): g is number => g != null))].sort((a, b) => a - b);
+        return { groups: gs.join(), reach: holes.map((_, i) => gs.every((g) => groupReach(g)[i])) };
+      })() };
   });
 }
 
@@ -222,7 +234,10 @@ function matchOf(a: LowdownTeamCard, b: LowdownTeamCard, holeCount: number, name
   // the end-of-game rule only on holes the match has played through (a team row: any member's net on a hole)
   const row = (c: LowdownTeamCard) => c.holes.map((h) => (Object.values(h.nets).some((v) => v != null) ? 1 : null));
   // 212.149: two teams that started on the same hole play the match in that order
-  const hm = withPlayStart(holesMeta as { n: number; closed?: boolean }[], a.start != null && a.start === b.start ? a.start : null);
+  // 212.198: teams in different groups play the holes both got to (lib/golf resultHoles) — not the ones one group never reached
+  const across = !!a.groups && !!b.groups && a.groups !== b.groups;
+  const hm = withPlayStart(holesMeta as { n: number; closed?: boolean }[], a.start != null && a.start === b.start ? a.start : null)
+    .map((h, i) => (across && h.closed ? { ...h, closed: !!a.reach?.[i] && !!b.reach?.[i], ended: true } : h));
   const closed = closedMask(hm, [row(a)], [row(b)]);
   const progress = mapInPlayOrder(hm.length ? hm : a.holes.map(() => ({})), (_h, i) => {
     const x = a.holes[i];
@@ -236,7 +251,7 @@ function matchOf(a: LowdownTeamCard, b: LowdownTeamCard, holeCount: number, name
     lead += r;
     return lead;
   });
-  return { a: a.key, b: b.key, aName: a.name, bName: b.name, name, progress, status: matchCloseoutStatus(progress, holeCount, hm.length ? playOrder(hm) : undefined) };
+  return { a: a.key, b: b.key, aName: a.name, bName: b.name, name, progress, status: matchCloseoutStatus(progress, holeCount, hm.length ? playOrder(hm) : undefined, holesClosed(hm)) };
 }
 /** Every match: a Ryder Cup session's one per group; otherwise every pair of teams (two teams = one match). */
 export function lowdownMatches(game: LowdownGame, cards: LowdownTeamCard[]): LowdownMatch[] {
@@ -306,7 +321,7 @@ export function lowdownSidePoints(matches: LowdownMatch[], cards: LowdownTeamCar
   for (const m of matches) {
     const sa = side(m.a), sb = side(m.b);
     if (!sa || !sb) continue;
-    if (!m.status.decided) out.open++;
+    if (!m.status.decided && !m.status.noResult) out.open++;
     if (m.status.thru === 0) continue;
     const add = (s: "A" | "B", v: number) => { out[s] += v; if (m.status.decided) out[s === "A" ? "decidedA" : "decidedB"] += v; };
     if (m.status.lead > 0) add(sa, 1); else if (m.status.lead < 0) add(sb, 1); else { add(sa, 0.5); add(sb, 0.5); }
@@ -408,7 +423,7 @@ export function lowdownOutcome(game: LowdownGame, r: LowdownResults): LowdownOut
       : `${top.name} won the Lowdown at ${toParText(top.toPar)} net (${sub})`;
     return { headline, teamLine, place, teamOf, open: short, signature: `lowdown-stroke:${r.board.map((x) => `${x.key}=${x.toPar}/${x.thru}`).join(",")}` };
   }
-  const open = r.matches.filter((m) => !m.status.decided).length;
+  const open = r.matches.filter((m) => !m.status.decided && !m.status.noResult).length;
   if (r.standings.length) {
     for (const row of r.standings) {
       const tied = r.standings.some((x) => x !== row && x.rank === row.rank);
@@ -425,14 +440,14 @@ export function lowdownOutcome(game: LowdownGame, r: LowdownResults): LowdownOut
   // one match (two teams) or a Ryder Cup session: each match's result
   for (const m of r.matches) {
     const st = m.status;
-    const res = (lead: number) => st.thru === 0 ? "not started" : !st.decided ? (lead === 0 ? `all square thru ${st.thru}` : `${Math.abs(lead)} ${lead > 0 ? "up" : "down"} thru ${st.thru}`) : lead === 0 ? "halved" : `${lead > 0 ? "won" : "lost"} ${st.result}`;
+    const res = (lead: number) => st.thru === 0 ? unplayedLabel(st).toLowerCase() : !st.decided ? (lead === 0 ? `all square thru ${st.thru}` : `${Math.abs(lead)} ${lead > 0 ? "up" : "down"} thru ${st.thru}`) : lead === 0 ? "halved" : `${lead > 0 ? "won" : "lost"} ${st.result}`;
     teamLine[m.a] = `${m.aName} v ${m.bName}: ${res(st.lead)}`;
     teamLine[m.b] = `${m.bName} v ${m.aName}: ${res(-st.lead)}`;
     place[m.a] = place[m.b] = null;
   }
   const one = r.matches.length === 1 ? r.matches[0] : null;
   const headline = one
-    ? (one.status.thru === 0 ? `Lowdown — ${one.aName} v ${one.bName}, not played`
+    ? (one.status.thru === 0 ? `Lowdown — ${one.aName} v ${one.bName}, ${one.status.holesPlayed ? "no result" : "not played"}`
       : one.status.lead === 0 ? `${one.aName} and ${one.bName} halved the Lowdown${one.status.decided ? "" : ` (thru ${one.status.thru})`}`
       : `${one.status.lead > 0 ? one.aName : one.bName} ${one.status.decided ? `beat ${one.status.lead > 0 ? one.bName : one.aName} ${one.status.result}` : `led ${Math.abs(one.status.lead)} up thru ${one.status.thru}`}`)
     : `${r.matches.length} Lowdown matches`;

@@ -51,7 +51,7 @@ ok(typeof am.lead === "number", "a lead is reported");
   ok(buildRecap(g(), ps, full as never).headline === "Blues 1½ – ½ Reds", `Blues win match 1, match 2 halved: "Blues 1½ – ½ Reds" (got ${buildRecap(g(), ps, full as never).headline})`);
   const early = [...rowsFor("m1", "a", 5), ...rowsFor("m1", "b", 4), ...rowsFor("m2", "a", 4, 14), ...rowsFor("m2", "b", 4, 14)];
   const er = buildRecap(g(), ps, early as never);
-  ok(er.headline === "Blues 1 – 0 Reds" && er.notes.some((n) => n.startsWith("1 match unfinished")), `match 2 stopped after 14: counted as the standings do, noted below (got ${er.headline} / ${er.notes})`);
+  ok(er.headline === "Blues 1½ – ½ Reds" && er.notes.some((n) => n === "1 match stopped before the last hole — counted as it stood"), `match 2 stopped after 14: counted as the standings do, noted below (got ${er.headline} / ${er.notes})`);
   const plain = buildRecap(g({ teams: null }), ps.map((p) => ({ ...p, team: null })) as never, full as never).headline;
   ok(plain.startsWith("2 matches:"), `a scramble without the Cup's teams keeps its headline (got ${plain})`);
 }

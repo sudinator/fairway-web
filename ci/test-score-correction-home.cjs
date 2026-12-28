@@ -28,7 +28,7 @@ const tsrc=fs.readFileSync(path.join(repo,'components/tournaments.tsx'),'utf8'),
 const root=tp.statements.find(n=>ts.isFunctionDeclaration(n)&&n.name?.text==='Tournaments').getText(tp).replace('export default ','');
 const tjs=ts.transpileModule(root,{compilerOptions:{target:ts.ScriptTarget.ES2020,jsx:ts.JsxEmit.React}}).outputText;
 const Room=({gameId,onBack})=>React.createElement('div',{'data-room':gameId},'Scorecard '+games[gameId]?.code,React.createElement('button',{onClick:onBack},'Back'));
-const Tournament=Function('React','useState','useEffect','supabase','loadActiveGame','loadGameSnapshot','clearActiveGame','GameRoom','GameList','btn','C',tjs+'return Tournaments;')(React,useState,useEffect,supabase,()=>null,()=>null,()=>{},Room,()=>React.createElement('div',null,'Game list'),()=>({}),golf.C);
+const Tournament=Function('React','useState','useEffect','supabase','loadActiveGame','loadGameSnapshot','clearActiveGame','GameRoom','GameList','btn','C','GroupTimesFor',tjs+'return Tournaments;')(React,useState,useEffect,supabase,()=>null,()=>null,()=>{},Room,()=>React.createElement('div',null,'Game list'),()=>({}),golf.C,({children})=>children);
 const getGameKey=Function('activeGroup','scoreCorrectionVisit','return '+gameKey),getRoundKey=Function('stage','scoreCorrectionVisit','return '+roundKey);
 const Editor=({round})=>{const [initial]=useState(round);return React.createElement('div',{'data-round':initial.id},initial.course+' · '+initial.holes[0]?.strokes);};
 function Host(){

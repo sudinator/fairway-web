@@ -360,6 +360,14 @@ run any new migration manually in the Supabase SQL editor (see MIGRATIONS.md).
 - Public share routes are **bypassed by the service worker** (`shouldBypass()` in `public/sw.js`): public reports must use current server responses rather than a cached app shell. They also carry **server-side metadata** (`layout.tsx` + `generateMetadata`) so chat previews name the game, and show `APP_VERSION` in the footer.
 - `html`/`body` are locked (`overflow: hidden`, `body { position: fixed }`) for iOS bounce prevention. Any page rendered outside `.app-shell` — `/live`, `/lineup`, any future share link — must own its scroll container: `className="live-scroll"` (position fixed, inset 0, overflow-y auto). Without it the page does not scroll and taps below the fold hit nothing. `ci/check_public_routes_scroll.py` enforces it.
 
+## Unfinished matches (212.198, owner, Dec 27)
+- When a game is ended, a match with **at least 9 holes played counts as it stands** (2 up after 14 = won 2 up; level = halved). Fewer than 9: **no result** — nobody wins, nothing is halved, no record is kept, and in a Ryder Cup its points leave the total, so the score needed to win drops. Same rule in and out of a Cup, every match format. A nine-hole game needs all nine (or a lead that can't be caught).
+- A match between two tee groups (a Colosseum's, singles across groups) is the holes **both** groups played. Within one group, a score missing on a hole the group played still loses it (212.143).
+- One place decides: `matchCloseoutStatus` (lib/golf) with `closed`; `lib/game-matches` is the one list of a game's matches. Never re-derive "decided" from thru and lead. Applies to past games too (nothing is stored).
+- **A Ryder Cup ends by itself** (212.199, 0265): schedule locked and the last session's game ended. The database owns `competitions.status`; the app never sets it. Reopening a game, unlocking, or adding a session puts it back in progress. Each player is told once (type cup_final), and again only if the result changes. Words come from lib/cup-report (`cupState`, `cupScoreLine`): never write "won" from a lead.
+- **Replace a player** (0265 `replace_game_player`) works until the first score and is one step: never remove-then-add, which loses the matchup.
+- Group n plays the nth tee time, in the order entered (components/game/group-times; 0264 in notices).
+
 ## Lessons become guards (standing rule, 201.4)
 
 - An incident that could recur becomes an executable guard — in `npm run guards` or the full-chain assertions — negative-tested with a deliberate violation, in the release that fixes it. A comment or release note explains the why; it never carries the enforcement. Current set: `ci/check_recurrence_guards.py` (server time formatting, NULL-safe SQL assertions, `is_admin()` arity, OS-assigned CI ports), `ci/check_public_routes_scroll.py`, `ci/assert-no-rpc-overloads.sql`, `ci/check_shell_geometry.py` (layout-viewport rule).

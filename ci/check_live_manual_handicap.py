@@ -33,6 +33,11 @@ def latest_bodies() -> dict:
     return latest
 
 
+# A hand-set handicap belongs to a person. This function gives the row to a DIFFERENT person, so the old figure must not
+# survive; it must say so by writing the source back to 'derived' in the same update.
+NEW_PERSON = {"replace_game_player": "0265: the row's player changes; the old player's manual figure is not theirs"}
+
+
 def main() -> int:
     fails = []
     checked = 0
@@ -47,6 +52,10 @@ def main() -> int:
         if "course_handicap_source" not in code:
             fails.append(f"{name} (latest in {fname}): derives a handicap from index/slope/rating "
                          f"without preferring a manual course_handicap — a manual figure is ignored")
+            continue
+        if name in NEW_PERSON:
+            if not re.search(r"course_handicap_source\s*=\s*'derived'", code):
+                fails.append(f"{name} (latest in {fname}): gives the row to a new person but keeps the old one's handicap source")
             continue
         # The manual branch must come BEFORE the derivation, or the derivation wins.
         manual_at = code.index("course_handicap_source")

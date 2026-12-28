@@ -16,6 +16,7 @@ import { colosseumStandings, colosseumSidePoints, isCupColosseum } from "@/lib/c
 import { lowdownResults, lowdownOutcome, lowdownSidePoints } from "@/lib/lowdown";
 import { cupSideNames } from "@/lib/scramble-teams";
 import { scoreCompetitionGame } from "@/lib/competition";
+import { earlyEndMatches, earlyEndNotes, gameMatches } from "@/lib/game-matches";
 
 export type Recap = {
   highlights: Highlights;         // the shared sections (top 3, net birdies, group, course)
@@ -38,7 +39,20 @@ function teamLine(teams: { key: string; name: string }[], a: number, b: number) 
 
 /** 212.76 audit 7: a Cup session's points per match — the Cup page and the email score with it; the recap must too. */
 export type RecapOptions = { pointsPerMatch?: number };
-function buildRecapCore(game: Game, players: Player[], altShotScores: AltShotScoreRow[], opts: RecapOptions = {}): Omit<Recap, "highlights" | "sections"> & { winner: string | null } {
+function buildRecapCore(game: Game, players: Player[], altShotScores: AltShotScoreRow[], opts: RecapOptions = {}): ReturnType<typeof buildRecapFormat> {
+  const core = buildRecapFormat(game, players, altShotScores, opts);
+  // 212.198: which matches the end of the game cut short, and how they counted — the same list for every format
+  const early = game.status === "ended" ? earlyEndMatches(game, players, altShotScores) : [];
+  const lines = earlyEndNotes(early);
+  const all = early.length ? gameMatches(game, players, altShotScores) : [];
+  if (all.length && all.every((m) => m.status.noResult)) {   // nobody won and nobody tied: say so, never "tied 0–0"
+    const played = all.some((m) => m.status.holesPlayed);
+    return { ...core, headline: played ? "No result — the game ended before 9 holes" : "No matches were played", winner: null, endedEarly: true, notes: lines,
+      personal: Object.fromEntries(Object.keys(core.personal).map((k) => [k, played ? "your match had no result" : "your match wasn't played"])) };
+  }
+  return lines.length ? { ...core, endedEarly: true, notes: [...core.notes, ...lines] } : core;
+}
+function buildRecapFormat(game: Game, players: Player[], altShotScores: AltShotScoreRow[], opts: RecapOptions = {}): Omit<Recap, "highlights" | "sections"> & { winner: string | null } {
   const shape = shapeOf(game);
   const teams = (Array.isArray(game.teams) && game.teams.length === 2 ? game.teams : null) as { key: string; name: string }[] | null;
   const holes = game.holes_meta?.length ?? 18;
@@ -66,7 +80,7 @@ function buildRecapCore(game: Game, players: Player[], altShotScores: AltShotSco
         const sc = scoreCompetitionGame(game, players, altShotScores, opts.pointsPerMatch ?? 1);   // 212.76: the session's points, as the Cup page scores it
         const a = { name: cup[0], pts: sc.decidedA }, b = { name: cup[1], pts: sc.decidedB };
         const [x, y] = b.pts > a.pts ? [b, a] : [a, b];
-        const open = sc.matchCount - sc.decidedCount;
+        const open = sc.matchCount - sc.decidedCount - (sc.voidCount ?? 0);
         headline = `${x.name} ${fmtPoints(x.pts)} – ${fmtPoints(y.pts)} ${y.name}`;
         // an unfinished match in a smaller line under the score (the recap's notes) — it scores once it's completed
         if (open > 0) notes.push(`${open} match${open === 1 ? "" : "es"} unfinished — not in the score until completed, as in the Cup standings.`);
@@ -114,8 +128,8 @@ function buildRecapCore(game: Game, players: Player[], altShotScores: AltShotSco
     let unfinished = 0; const sig: string[] = [];
     (game.pairings || []).forEach((pr) => {
       const pa = playerOf(pr.a), pb = playerOf(pr.b); if (!pa || !pb) return;
-      const s = matchStatus(resultHoles(game, [pa, pb]), pa.scores || [], pb.scores || [], chBasis(pa, game.course_par, holes), chBasis(pb, game.course_par, holes), game.allowance_pct ?? 100);
-      if (!s.result) { unfinished++; personal[pkey(pa)] = `your match with ${pb.display_name} was unfinished`; personal[pkey(pb)] = `your match with ${pa.display_name} was unfinished`; sig.push(`${pr.a}-${pr.b}:open`); return; }
+      const s = matchStatus(resultHoles(game, [pa, pb], players), pa.scores || [], pb.scores || [], chBasis(pa, game.course_par, holes), chBasis(pb, game.course_par, holes), game.allowance_pct ?? 100);
+      if (!s.decided) { if (!s.noResult) unfinished++; const w = s.noResult ? "had no result" : "was unfinished"; personal[pkey(pa)] = `your match with ${pb.display_name} ${w}`; personal[pkey(pb)] = `your match with ${pa.display_name} ${w}`; sig.push(`${pr.a}-${pr.b}:open`); return; }
       sig.push(`${pr.a}-${pr.b}:${s.lead}:${s.result}`);
       if (s.lead === 0) { personal[pkey(pa)] = `you halved with ${pb.display_name}`; personal[pkey(pb)] = `you halved with ${pa.display_name}`; return; }
       const [w, l] = s.lead > 0 ? [pa, pb] : [pb, pa];
@@ -141,7 +155,7 @@ function buildRecapCore(game: Game, players: Player[], altShotScores: AltShotSco
       return { headline: t.headline, endedEarly: sp.open > 0, notes, personal, signature: `colosseum-sides:${sp.A}:${sp.B}:${sp.open}`, winner: t.winner };
     }
     const open = st.matches.filter((m) => m.status.thru > 0 && !m.status.decided).length;
-    const never = st.matches.filter((m) => m.status.thru === 0).length;
+    const never = st.matches.filter((m) => m.status.thru === 0 && !m.status.holesPlayed).length;
     st.rows.forEach((r) => {
       const tied = st.rows.some((x) => x !== r && x.rank === r.rank);
       personal[r.key] = `you finished ${tied ? "tied " : ""}${ordinal(r.rank)} of ${st.rows.length} — ${r.won} won, ${r.lost} lost, ${r.halved} halved (${pts(r.points)} pt${r.points === 1 ? "" : "s"})`;

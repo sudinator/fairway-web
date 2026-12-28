@@ -11,7 +11,7 @@
 //
 // A scramble score belongs to the team: it is never an individual round (no handicap posting, no personal stats —
 // lib/round-rules countsForIndividualStats).
-import { allocateStrokes, holeOutcome, closedMask, mapInPlayOrder, playOrder } from "./golf";
+import { holesClosed, MIN_MATCH_HOLES, allocateStrokes, holeOutcome, closedMask, mapInPlayOrder, playOrder } from "./golf";
 import { holeScore } from "./round-rules";
 
 export type ScrambleTeamSize = 2 | 3 | 4;
@@ -81,7 +81,7 @@ export function scrambleLeaderboard(holesMeta: Hole[], teams: LeaderboardTeam[],
   return [...ranked, ...notStarted.map((r) => ({ ...r, rank: started.length + 1, pos: "—" }))];
 }
 
-export type ScrambleMatch = { lead: number; thru: number; holesLeft: number; decided: boolean; result: string | null };
+export type ScrambleMatch = { lead: number; thru: number; holesLeft: number; decided: boolean; result: string | null; noResult?: boolean; holesPlayed?: number };
 
 /**
  * Team v team, hole by hole on net scores (each team's strokes allotted by stroke index — the owner's choice,
@@ -100,8 +100,11 @@ export function scrambleMatch(holesMeta: Hole[], a: { scores: unknown[]; handica
     if (Math.abs(lead) > holesMeta.length - thru) break;
   }
   const holesLeft = holesMeta.length - thru;
-  const decided = thru > 0 && (Math.abs(lead) > holesLeft || holesLeft === 0);
-  const result = !decided ? null : lead === 0 ? "Halved" : holesLeft === 0 ? `${Math.abs(lead)} up` : `${Math.abs(lead)}&${holesLeft}`;
+  // 212.198: the game has ended — nine holes or more count as they stand, fewer have no result (lib/golf matchCloseoutStatus)
+  const ended = holesClosed(holesMeta), caught = thru > 0 && (Math.abs(lead) > holesLeft || holesLeft === 0);
+  if (ended && !caught && thru < Math.min(MIN_MATCH_HOLES, holesMeta.length)) return { lead: 0, thru: 0, holesLeft: holesMeta.length, decided: false, result: null, noResult: true, holesPlayed: thru };
+  const decided = caught || (ended && thru > 0);
+  const result = !decided ? null : lead === 0 ? "Halved" : holesLeft === 0 || !caught ? `${Math.abs(lead)} up` : `${Math.abs(lead)}&${holesLeft}`;
   return { lead, thru, holesLeft, decided, result };
 }
 

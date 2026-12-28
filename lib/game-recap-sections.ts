@@ -4,7 +4,7 @@ import { scoreDescription } from "./recorded-stats";
 // results library. Ordering rules agreed with the owner: team formats group results by winning team
 // (the day's winner first), then largest margin; formats without teams by largest margin; halves and
 // splits last; equal margins keep tee order.
-import { matchStatus, fourballStatus, altShotStatus, computeTrifecta, computeSkins, computeHeadToHeadSkins, computeTeamBestBallSkins, type SkinPlayer, resultHoles, playOrder, withPlayStart, sharedStartHole } from "@/lib/golf";
+import { unplayedLabel, matchStatus, fourballStatus, altShotStatus, computeTrifecta, computeSkins, computeHeadToHeadSkins, computeTeamBestBallSkins, type SkinPlayer, resultHoles, playOrder, withPlayStart, sharedStartHole } from "@/lib/golf";
 import { fmtSkins } from "@/lib/skins-format";
 import { pkey, chBasis, shapeOf, skinsTieOf } from "@/lib/game-shape";
 import * as PS from "@/lib/player-scoring";
@@ -121,7 +121,7 @@ export function buildRecapSections(game: Game, players: Player[], altShotScores:
     const rows: MatchRow[] = [];
     (game.pairings || []).forEach((pr) => {
       const pa = playerOf(pr.a), pb = playerOf(pr.b); if (!pa || !pb) return;
-      const rh = resultHoles(game, [pa, pb]), rk = rankOf(rh);   // 212.149: play order
+      const rh = resultHoles(game, [pa, pb], players), rk = rankOf(rh);   // 212.149: play order
       const st = matchStatus(rh, pa.scores || [], pb.scores || [], ch(pa), ch(pb), game.allowance_pct ?? 100);
       if (!st.result) return;
       rows.push(toRow([pa.display_name], [pb.display_name], shape.usesTeams ? pa.team ?? null : null, st.lead, st.thru, st.result));
@@ -152,7 +152,7 @@ export function buildRecapSections(game: Game, players: Player[], altShotScores:
       table: r.standings.map((x) => ({ pos: x.pos, name: x.name, members: members(x.members), won: x.won, lost: x.lost, halved: x.halved, points: x.points, holes: x.holes })),
       matches: r.standings.length ? [] : r.matches.map((m) => {
         const st = m.status, lead = st.lead;
-        const line = st.thru === 0 ? "Not started" : st.decided ? (lead === 0 ? "Halved" : `${lead > 0 ? m.aName : m.bName} won ${st.result}`) : lead === 0 ? `All square thru ${st.thru}` : `${lead > 0 ? m.aName : m.bName} ${Math.abs(lead)} UP thru ${st.thru}`;
+        const line = st.thru === 0 ? unplayedLabel(st) : st.decided ? (lead === 0 ? "Halved" : `${lead > 0 ? m.aName : m.bName} won ${st.result}`) : lead === 0 ? `All square thru ${st.thru}` : `${lead > 0 ? m.aName : m.bName} ${Math.abs(lead)} UP thru ${st.thru}`;
         return { name: m.name ?? `${m.aName} v ${m.bName}`, line, a: `${m.aName}: ${members(memOf(m.a))}`, b: `${m.bName}: ${members(memOf(m.b))}` };
       }),
       // 212.142 (cold review): only where scores were chosen — when every score counts there is nothing to credit (and
@@ -203,7 +203,7 @@ export function buildRecapSections(game: Game, players: Player[], altShotScores:
         const alt = altShotInputsFor(game, players, altShotScores, f); if (!alt) return;
         const st = altShotStatus(resultHoles(game, [...f.a, ...f.b].map(playerOf)), alt.a as never, alt.b as never);
         if (!st.thru) return;
-        const res = (st as any).result || (Math.abs(st.lead) > holes - st.thru ? `${Math.abs(st.lead)} & ${holes - st.thru}` : `${Math.abs(st.lead)} UP`);
+        const res = st.result;
         rows.push(toRow(aN, bN, teamA, st.lead, st.thru, res));
         const g = (x: (number | null)[]) => isFullCard(x, x.length) ? (x as number[]).reduce((s, v) => s + v, 0) : null;
         const ag = g(alt.a.gross as never), bg = g(alt.b.gross as never);
@@ -213,9 +213,8 @@ export function buildRecapSections(game: Game, players: Player[], altShotScores:
         const mode = game.team_score_mode === "aggregate" ? "aggregate" : "best_ball";
         const rh = resultHoles(game, [...f.a, ...f.b].map(playerOf)), rk = rankOf(rh);   // 212.149
         const st = fourballStatus(rh, membersOf(game, players, f), f.a, f.b, game.allowance_pct ?? 100, mode);
-        const decided = st.thru === holes || Math.abs(st.lead) > holes - st.thru;
-        if (!decided) return;
-        const res = st.thru < holes ? `${Math.abs(st.lead)} & ${holes - st.thru}` : st.lead === 0 ? "AS" : `${Math.abs(st.lead)} UP`;
+        if (!st.decided) return;
+        const res = st.lead === 0 ? "AS" : st.result;   // 212.198: "2 UP" when the game ended after 14, never "2 & 4"
         rows.push(toRow(aN, bN, teamA, st.lead, st.thru, res));
         consider(comeback(game, (k) => fourballStatus(rh, membersOf(game, truncate(players, k, rk), f), f.a, f.b, game.allowance_pct ?? 100, mode).lead, st.lead, aN, bN));
       }

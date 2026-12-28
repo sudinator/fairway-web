@@ -13,6 +13,7 @@ export type SetupAction =
   | { type: "change_course" }
   | { type: "add_player"; guest?: boolean }
   | { type: "remove_player"; player: Player }
+  | { type: "replace_player"; player: Player }   // 212.199
   | { type: "toggle_no_show"; player: Player; next: boolean }
   | { type: "toggle_plays_along"; player: Player; next: boolean }   // 212.186
   | { type: "set_handicap"; player: Player }
@@ -116,6 +117,11 @@ export function decideSetupChange({ game, players, action }: SetupPolicyContext)
         );
       }
       return block("Players cannot be added after scoring starts in a match or team contest because that would change the competitive structure.");
+    }
+    case "replace_player": {
+      // 212.199 (owner, Dec 27: "ofcourse this is only as long as the round hasnt started")
+      if (anyScores) return block("The round has started, so a player can't be replaced. Use No-show or Plays along instead.");
+      return allow();
     }
     case "remove_player": {
       if (altSideScoresStarted) return block(`Players are frozen once ${sideScoring} begins. Reset scores before changing the ${sides}.`);

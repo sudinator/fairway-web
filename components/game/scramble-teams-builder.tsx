@@ -17,6 +17,7 @@ import { defaultScrambleSize } from "@/lib/one-step-create";
 import { SCRAMBLE_METHOD_LABEL, scrambleMethodText } from "@/lib/scramble-method";
 import type { Game, Player } from "@/lib/game-types";
 import { lowdownCountOf, lowdownSetupProblem, lowdownSubtitle, sittersFor, lowdownModeOf } from "@/lib/lowdown";
+import { GroupTime, MissingGroupTimes } from "@/components/game/group-times";
 
 type Slot = { groupId: string; side: "a" | "b"; name: string; nick: boolean; members: string[]; hcp: number | null; matchName: string | null };
 
@@ -326,11 +327,12 @@ export function ScrambleTeamsBuilder({ game, players, readOnly, onSave, teamSize
         <div data-scramble-groups>
           <div style={{ color: C.gold, fontSize: 11, fontWeight: 800, letterSpacing: 1, marginTop: 16 }}>GROUPS ON THE COURSE</div>
           <div style={{ color: C.sage, fontSize: 11.5, marginTop: 4 }}>Teams in the same group share one scorecard — one person can keep score for all of them. Up to {SCRAMBLE_GROUP_MAX} {captains ? "teams" : "players"} a group.</div>
+          <MissingGroupTimes groups={Math.max(0, ...current.values())} />
           {groupNos.map((n) => {
             const inGroup = teams.filter((g) => current.get(g.id) === n);
             return (
               <div key={n} data-scramble-group={`Group ${n}`} style={{ background: C.greenLight, borderRadius: 12, padding: "8px 12px", marginTop: 8 }}>
-                <div data-scramble-group-head style={{ color: C.cream, fontWeight: 800, fontSize: 14 }}>Group {n}: {inGroup.map((g) => nameOfGroup(g)).join(" + ")}<span style={{ color: C.sage, fontWeight: 500, fontSize: 12 }}> · {loadOf(n)} {captains ? "team" : "player"}{loadOf(n) === 1 ? "" : "s"}</span></div>
+                <div data-scramble-group-head style={{ color: C.cream, fontWeight: 800, fontSize: 14 }}>Group {n}<GroupTime n={n} />: {inGroup.map((g) => nameOfGroup(g)).join(" + ")}<span style={{ color: C.sage, fontWeight: 500, fontSize: 12 }}> · {loadOf(n)} {captains ? "team" : "player"}{loadOf(n) === 1 ? "" : "s"}</span></div>
                 {inGroup.map((g) => {
                   const names = [...g.a, ...g.b].map((k) => byKey.get(k)?.display_name).filter(Boolean).join(", ");
                   const fits = groupNos.filter((m) => m === n || loadOf(m) + teamSize(g) <= SCRAMBLE_GROUP_MAX);

@@ -4,6 +4,9 @@
 // side is read-only to them; the organizer or an admin edits either. "Confirm" per side; a change clears that side's
 // confirmation. Alternate shot's extra player is marked "plays along" (not scored, not in the game). The organizer sets
 // up the game once both sides are confirmed — the plan becomes the game's groups (lib/cup-pairings planToLineup).
+import { pairingHints, pickHint, type CupMatch } from "@/lib/cup-report";
+import { shortNamer } from "@/lib/short-names";
+import { noSplit } from "@/lib/no-split";
 import React, { useMemo, useState } from "react";
 import { C } from "@/lib/golf";
 import { btn, inputStyle } from "@/components/ui";
@@ -20,6 +23,8 @@ export type PairingsPanelProps = {
   plan: PairingsPlan | null;
   /** what the viewer may do */
   canEditA: boolean; canEditB: boolean; canPlayAlong: boolean;
+  /** 212.199: the Cup's earlier matches — who has been partners, who has met */
+  past?: CupMatch[];
   onSetSide: (side: "A" | "B", slots: { n: number; ids: string[] }[]) => Promise<void>;
   onConfirm: (side: "A" | "B", confirmed: boolean) => Promise<void>;
   onPlayAlong: (ids: string[]) => Promise<void>;
@@ -27,7 +32,7 @@ export type PairingsPanelProps = {
   onSetAbsent?: (ids: string[]) => Promise<void>;
 };
 
-export function PairingsPanel({ session, teamA, teamB, aColor, bColor, roster, inA, inB, plan: planIn, canEditA, canEditB, canPlayAlong, onSetSide, onConfirm, onPlayAlong, onSetAbsent }: PairingsPanelProps) {
+export function PairingsPanel({ session, teamA, teamB, aColor, bColor, roster, inA, inB, plan: planIn, canEditA, canEditB, canPlayAlong, past = [], onSetSide, onConfirm, onPlayAlong, onSetAbsent }: PairingsPanelProps) {
   const plan = planIn ?? emptyPlan();
   const names = useMemo(() => rosterNames(roster), [roster]);
   const size = sideSize(session.format, session.scramble_team_size);
@@ -46,6 +51,8 @@ export function PairingsPanel({ session, teamA, teamB, aColor, bColor, roster, i
   if (!size) return <div data-cup-pairings style={{ color: C.sage, fontSize: 12, marginTop: 9 }}>Colosseum: everyone on one side plays everyone on the other — nothing to pair.</div>;
 
   const matchAt = (n: number): PlanMatch => plan.matches.find((m) => m.n === n) ?? { n, a: [], b: [] };
+  const earlier = past.filter((m) => m.sessionId !== session.id && (m.winner || m.result));
+  const short = shortNamer(roster), nick = (id: string) => short(roster.find((p) => p.user_id === id), names[id] || "?");
   const used = (side: "A" | "B") => new Set(plan.matches.flatMap((m) => (side === "A" ? m.a : m.b)));
   const run = async (key: string, f: () => Promise<void>) => { setBusy(key); setErr(null); try { await f(); } catch (e) { setErr(e instanceof Error ? e.message : String(e)); } finally { setBusy(null); } };
   const setSlot = (side: "A" | "B", n: number, k: number, id: string) => run(`${side}${n}${k}`, async () => {
@@ -85,7 +92,7 @@ export function PairingsPanel({ session, teamA, teamB, aColor, bColor, roster, i
               style={{ ...inputStyle, width: "100%", marginTop: k ? 6 : 0, fontSize: 13, minHeight: 44 }}>
               <option value="">{k < size ? "— pick —" : "— remove —"}</option>
               {gone ? <option value={cur}>{names[cur] || cur} (dropped out — replace)</option> : null}
-              {field.filter((id) => id === cur || (!taken.has(id) && !along.has(id)) || mayDouble(id)).map((id) => <option key={id} value={id}>{names[id] || id}{id !== cur && taken.has(id) ? " (2nd match)" : ""}</option>)}
+              {field.filter((id) => id === cur || (!taken.has(id) && !along.has(id)) || mayDouble(id)).map((id) => <option key={id} value={id}>{names[id] || id}{id !== cur && taken.has(id) ? " (2nd match)" : ""}{id !== cur ? pickHint(earlier, id, ids.filter((x) => x !== cur), side === "A" ? m.b : m.a, nick) : ""}</option>)}
             </select>
           );
         })}
@@ -128,6 +135,8 @@ export function PairingsPanel({ session, teamA, teamB, aColor, bColor, roster, i
         <div key={i} style={{ marginTop: 8 }}>
           <div style={{ color: C.sage, fontSize: 11, fontWeight: 800 }}>MATCH {i + 1}{m.a.length && m.b.length ? ` · ${m.a.length} v ${m.b.length}` : ""}</div>
           <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)", gap: 8, marginTop: 4 }}>{sideBox("A", m)}{sideBox("B", m)}</div>
+          {/* 212.199 (owner, Dec 27): who has already played whom — for information; any pairing can be repeated */}
+          {(() => { const h = pairingHints(earlier, m.a, m.b, nick); return h.length ? <div data-pairing-history style={{ color: "#E4CF86", fontSize: 12, lineHeight: 1.45, marginTop: 4 }}>{h.slice(0, 4).map((x) => <div key={x}>{noSplit(x)}</div>)}{h.length > 4 ? <div>and {h.length - 4} more</div> : null}</div> : null; })()}
         </div>); })}
       {(canEditA || canEditB) && <button type="button" data-add-match disabled={!!busy} onClick={() => setExtra((x) => x + 1)} style={{ ...btn(false), width: "100%", marginTop: 8, fontSize: 12, minHeight: 44 }}>＋ Add a match</button>}
       {canPlayAlong && (   /* 212.187: every format — on the course on their own card, in no match */

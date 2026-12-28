@@ -32,3 +32,19 @@ export async function loadCupForGame(db: SupabaseClient, gameId: string): Promis
     }),
   };
 }
+
+/** 212.199: several Cups at once (the club's list, one Cup by id), the same queries. A Cup whose sessions couldn't be read is absent. */
+export async function loadCups(db: SupabaseClient, cupIds: string[]): Promise<Map<string, CupSession[]>> {
+  const out = new Map<string, CupSession[]>(cupIds.map((id) => [id, []]));
+  if (!cupIds.length) return out;
+  const raw = await fetchAllIn<CompetitionSession>(db, "competition_sessions", "competition_id", cupIds);
+  const ids = raw.map((s) => s.game_id).filter((x): x is string => !!x);
+  const [games, players, alt] = ids.length ? await Promise.all([
+    fetchAllIn<Game>(db, "games", "id", ids), fetchAllIn<Player>(db, "game_players", "game_id", ids), fetchAllIn<AltShotScoreRow>(db, "game_alt_shot_scores", "game_id", ids),
+  ]) : [[], [], []] as [Game[], Player[], AltShotScoreRow[]];
+  for (const s of [...raw].sort((x, y) => x.session_order - y.session_order)) {
+    const game = games.find((x) => x.id === s.game_id) || null;
+    out.get(s.competition_id)?.push({ ...s, game, players: game ? players.filter((x) => x.game_id === game.id) : [], altScores: game ? alt.filter((x) => x.game_id === game.id) : [] });
+  }
+  return out;
+}

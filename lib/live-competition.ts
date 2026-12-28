@@ -12,7 +12,7 @@
  * Both scaled by the session's points_per_match. The Cup page shows decided as the score and
  * projected as the "if it finished like this" figure, the same way the in-app Cup view does.
  */
-import { competitionSchedule, competitionPointsNeeded } from "./competition";
+import { competitionSchedule, matchesInPlay, competitionPointsNeeded } from "./competition";
 import { liveLegs, type LiveAltShotScore, type LiveLeg, type LiveScoringGame, type LiveScoringMeta, type LiveScoringPlayer } from "./live-scoring";
 
 export type LiveCupSession = {
@@ -45,6 +45,7 @@ export type LiveCupMatch = {
   settled: boolean;
   result: string;
   started: boolean;
+  noResult?: boolean; holesPlayed?: number;   // 212.198
 };
 
 export type LiveCupSessionScore = {
@@ -52,7 +53,7 @@ export type LiveCupSessionScore = {
   matches: LiveCupMatch[];
   projectedA: number; projectedB: number;
   decidedA: number; decidedB: number;
-  matchCount: number; decidedCount: number;
+  matchCount: number; decidedCount: number; voidCount: number;
   /** True when the session has no linked game, or a game with no scores anywhere. */
   notStarted: boolean;
 };
@@ -63,7 +64,7 @@ const teamOf = (id: string | undefined, byId: Record<string, LiveScoringPlayer>)
 export function liveCupSessionScore(s: LiveCupSession): LiveCupSessionScore {
   const empty: LiveCupSessionScore = {
     sessionId: s.id, matches: [], projectedA: 0, projectedB: 0, decidedA: 0, decidedB: 0,
-    matchCount: 0, decidedCount: 0, notStarted: true,
+    matchCount: 0, decidedCount: 0, voidCount: 0, notStarted: true,
   };
   const meta = s.game?.holes_meta || [];
   if (!s.game || !meta.length) return empty;
@@ -94,6 +95,7 @@ export function liveCupSessionScore(s: LiveCupSession): LiveCupSessionScore {
 
     out.matchCount++;
     if (leg.settled) out.decidedCount++;
+    if (leg.noResult) out.voidCount++;   // 212.198: out of the Cup total
     if (started) {
       out.notStarted = false;
       if (lead === 0) {
@@ -109,7 +111,7 @@ export function liveCupSessionScore(s: LiveCupSession): LiveCupSessionScore {
       key: `${s.id}:${leg.aIds.join("+")}v${leg.bIds.join("+")}`,
       leftIds: reversed ? leg.bIds : leg.aIds,
       rightIds: reversed ? leg.aIds : leg.bIds,
-      lead, thru: leg.thru, settled: leg.settled, result: leg.result, started,
+      lead, thru: leg.thru, settled: leg.settled, result: leg.result, started, noResult: leg.noResult, holesPlayed: leg.holesPlayed,
     });
   }
   return out;
@@ -137,7 +139,7 @@ export function liveCupContext(
 ) {
   const { scores, total } = liveCupStandings(sessions);
   const schedule = competitionSchedule(
-    sessions.map((s) => ({ planned_match_count: s.planned_match_count ?? 0, points_per_match: s.points_per_match })) as never,
+    sessions.map((s, i) => ({ planned_match_count: s.planned_match_count ?? 0, void_match_count: scores[i].voidCount, points_per_match: s.points_per_match })) as never,
     tieRule,
   );
   // Roster comes from the Cup's OWN player list (competition_players), which has one row per person
@@ -166,7 +168,7 @@ export function liveCupContext(
     teamA: roster.filter((r) => r.team === "A"),
     teamB: roster.filter((r) => r.team === "B"),
     /** Matches the schedule PLANS, which may exceed those that exist yet. */
-    plannedMatches: sessions.reduce((n, s) => n + (s.planned_match_count ?? 0), 0),
+    plannedMatches: sessions.reduce((n, s, i) => n + matchesInPlay({ planned_match_count: s.planned_match_count, void_match_count: scores[i].voidCount }), 0),
     neededA: competitionPointsNeeded(total.decidedA, schedule.teamATarget),
     neededB: competitionPointsNeeded(total.decidedB, schedule.teamBTarget),
     /** Points still to be decided, from the planned denominator. */

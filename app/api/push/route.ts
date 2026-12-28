@@ -17,9 +17,11 @@ const DEFAULT_DELIVERY: Record<string, "push" | "inapp" | "off"> = {
   money_owed: "push",
   money_paid: "push",
   tee_reminder: "push",
+  tee_change: "push",   // 212.198 (0264): the date, times or course changed, or it was cancelled
   tee_new: "inapp",
   bet_posted: "inapp",
   game_finished: "inapp",
+  cup_final: "push",   // 212.199 (0265): a Ryder Cup you are in is final
   group_member: "inapp",
   course_change: "inapp",
   season_wrapped: "push", // Dec 31 Season Wrapped (205.0) // club admins only; they can raise it to push in Notification settings (198.2)
@@ -46,6 +48,8 @@ function titleFor(type: string | null): string {
     case "money_owed": return "You owe money";
     case "money_paid": return "You got paid";
     case "game_added": return "New game";
+    case "cup_final": return "Ryder Cup final";
+    case "tee_change": return "Tee time changed";
     case "tee_reminder":
     case "tee_new": return "Tee time";
     case "friction": return "Data integrity flag";

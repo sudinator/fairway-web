@@ -5,7 +5,7 @@
  * strokes per hole for each side), so a Colosseum match (strokes off each player's own card) and a singles match
  * (strokes off the difference) read identically; the running state is the one closeout rule (lib/golf).
  */
-import { matchCloseoutStatus, holeOutcome, closedMask, matchLeadLabel, mapInPlayOrder, playOrder, type MatchCloseoutStatus, type MatchHoleMeta } from "./golf";
+import { holesClosed, unplayedLabel, matchCloseoutStatus, holeOutcome, closedMask, matchLeadLabel, mapInPlayOrder, playOrder, type MatchCloseoutStatus, type MatchHoleMeta } from "./golf";
 
 export type H2HSide = { name: string; gross: (number | null)[]; strokes: number[] };
 export type H2HRow = {
@@ -49,7 +49,7 @@ export function headToHead(holes: MatchHoleMeta[], a: H2HSide, b: H2HSide): H2H 
     if (r != null) { lead += r; result = r > 0 ? "a" : r < 0 ? "b" : "half"; }
     return { hole: h.n ?? i + 1, par: h.par, si: h.si ?? null, aGross: ag, aStrokes: as, aNet: an, bGross: bg, bStrokes: bs, bNet: bn, result, lead: played ? lead : null };
   });
-  const status = matchCloseoutStatus(rows.map((r) => r.lead), holes.length, order);
+  const status = matchCloseoutStatus(rows.map((r) => r.lead), holes.length, order, holesClosed(holes));
   // the ONE closeout rule (184.1): once a match is decided the holes after it are shown but carry no result or state —
   // 5 & 3 must never read 8 up further down the card
   // 212.149: cut after the hole that DECIDED it, as played — counted by played holes, so a skipped hole can't blank it
@@ -61,7 +61,7 @@ export function headToHead(holes: MatchHoleMeta[], a: H2HSide, b: H2HSide): H2H 
   // what is needed from here, from a's side (L = lead, r = holes left): a wins outright with X wins and the rest lost
   // when 2X > r − L; with Y halves and the rest lost when Y > r − L; b (L behind) needs W wins when 2W > r + L
   const r = holes.length - status.thru, L = status.lead;
-  const needed: H2HNeeded = status.decided
+  const needed: H2HNeeded = status.decided || status.noResult
     ? { remaining: r, aWins: null, aHalves: null, bWins: null, dormie: null }
     : {
         remaining: r,
@@ -71,7 +71,7 @@ export function headToHead(holes: MatchHoleMeta[], a: H2HSide, b: H2HSide): H2H 
         dormie: r > 0 && L === r ? "a" : r > 0 && -L === r ? "b" : null,
       };
   // holes not yet played by both (not "after thru": a skipped hole is still to come) where the side receives a stroke
-  const toCome = (side: H2HSide) => status.decided ? [] : rows.filter((row, i) => row.lead == null && (side.strokes[i] ?? 0) > 0).map((row) => row.hole);
+  const toCome = (side: H2HSide) => status.decided || status.noResult ? [] : rows.filter((row, i) => row.lead == null && (side.strokes[i] ?? 0) > 0).map((row) => row.hole);
   let aBest: H2H["swing"]["aBest"] = null, bBest: H2H["swing"]["bBest"] = null;
   order.map((i) => rows[i]).forEach((row) => {
     if (row.lead == null) return;
@@ -85,6 +85,7 @@ export function headToHead(holes: MatchHoleMeta[], a: H2HSide, b: H2HSide): H2H 
  *  "" before it starts (callers choose their own "not started" wording). Used by the card, the Colosseum lists and the
  *  leaderboard's "v you" column. */
 export function matchStateLabel(status: MatchCloseoutStatus, lead: number): string {
+  if (status.noResult) return "No result";   // 212.198
   if (status.thru === 0) return "";
   if (status.decided) return status.result === "Halved" ? "Halved" : lead > 0 ? `Won ${status.result}` : `Lost ${status.result}`;
   return lead === 0 ? "A/S" : `${Math.abs(lead)} ${lead > 0 ? "up" : "down"}`;
@@ -94,7 +95,7 @@ export function matchStateLabel(status: MatchCloseoutStatus, lead: number): stri
  *  state after a hole — the app's one short printer (lib/golf matchLeadLabel: "2UP", "1DN", "AS"); "·" before it starts. */
 export const runningLabel = (lead: number | null) => (lead == null ? "·" : matchLeadLabel(lead));
 export function h2hStateLabel(h: H2H): string {
-  return h.status.thru === 0 ? "Not started" : matchStateLabel(h.status, h.status.lead);
+  return h.status.thru === 0 ? unplayedLabel(h.status) : matchStateLabel(h.status, h.status.lead);
 }
 
 /** The "to win" line from a's side: "2 wins or 3 halves of the last 7" / "dormie — a half wins it" / "" when decided. */

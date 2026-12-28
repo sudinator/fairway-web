@@ -25,11 +25,11 @@ export function cupStandingAfter(competition: Competition, sessions: CupSession[
   const total = combineCompetitionScores(scores);
   const a = total.decidedA, b = total.decidedB;
   const tie = competition.tie_rule || "shared";
-  const schedule = competitionSchedule(ordered, tie);
+  const schedule = competitionSchedule(ordered.map((s, i) => ({ ...s, void_match_count: scores[i]?.voidCount ?? 0 })), tie);
   const out = competitionOutcome(a, b, schedule, tie);
   const A = competition.team_a_name, B = competition.team_b_name, name = competition.name;
   const cur = scores[scores.length - 1];
-  const final = idx === ordered.length - 1 && cur.matchCount > 0 && cur.decidedCount === cur.matchCount;
+  const final = idx === ordered.length - 1 && cur.matchCount > 0 && cur.decidedCount + (cur.voidCount ?? 0) === cur.matchCount;
   const spare = ordered.length - (idx + 1);
   // An UNLOCKED Cup (schedule still a draft): the points total can change, so — like the Cup standings page —
   // no winner, clinch, shared Cup or "need" is declared; the secured score still shows. (209.6)

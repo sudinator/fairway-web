@@ -1,12 +1,16 @@
 "use client";
 import { noSplit } from "@/lib/no-split";
+import { loadCups } from "@/lib/cup-load";
+import type { CupSession } from "@/lib/cup-standing";
+import { cupReport, cupScoreLine, cupState } from "@/lib/cup-report";
+import { CupFinalBanner, CupReport, CupTag } from "@/components/cup-report";
 import { askConfirm, askText } from "@/components/confirm";
 import { fetchAllIn, rpcAll } from "@/lib/fetch-all";
 import { balanceTeams, balanceSummary } from "@/lib/balance-teams";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase";
-import { C } from "@/lib/golf";
+import { unplayedLabel, C } from "@/lib/golf";
 import { PairingsPanel } from "@/components/cup-pairings";
 import { cupColosseumSides, cupColosseumSidesLabel } from "@/lib/colosseum";
 import { checkPlan, planToLineup, rosterNames, type PairingsPlan } from "@/lib/cup-pairings";
@@ -26,7 +30,7 @@ import {
   type Competition,
   type CompetitionPlayer,
   type CompetitionSession,
-  type CompetitionSessionScore,
+  type CompetitionSessionScore, matchesInPlay
 } from "@/lib/competition";
 import { teamAccent } from "@/lib/game-colors";
 
@@ -126,14 +130,16 @@ export function Competitions({
   // deals only the players who are in; the rest stay out, as the A/B toggles always allowed.
   const [playing, setPlaying] = useState<Record<string, boolean>>({});
 
+  const [standings, setStandings] = useState<Map<string, CupSession[]> | null>(null);   // 212.199: each Cup's sessions and games
   const loadList = useCallback(async () => {
     // bounded: one club's Cups
     const { data, error } = await supabase.from("competitions").select("*").eq("group_id", activeGroupId).order("start_date", { ascending: false }).order("created_at", { ascending: false });
     if (error) { setErr(error.message); return; }
     setCompetitions((data || []) as Competition[]);
+    try { setStandings(await loadCups(supabase, (data || []).map((c: { id: string }) => c.id))); } catch { setStandings(null); }   // the list still opens without its scores
   }, [activeGroupId]);
 
-  useEffect(() => { loadList(); }, [loadList]);
+  useEffect(() => { if (!selectedId) loadList(); }, [loadList, selectedId]);   // 212.199: and again on the way back from a Cup
   useEffect(() => {
     if (!creating) return;
     (async () => {
@@ -260,12 +266,16 @@ export function Competitions({
         {canManage ? <button onClick={() => setCreating(true)} style={{ ...btn(true), marginTop: 12 }}>＋ Start a Ryder Cup</button> : null}
       </div>
       <Eyebrow>YOUR RYDER CUPS</Eyebrow>
-      {competitions === null ? <div style={{ color: C.sage }}>Loading…</div> : competitions.length === 0 ? <div style={{ background: C.greenLight, borderRadius: 14, padding: 22, color: C.sage, textAlign: "center" }}>No Ryder Cups yet.</div> : competitions.map((c) => (
-        <button key={c.id} onClick={() => onSelected(c.id)} style={{ width: "100%", textAlign: "left", background: C.greenLight, border: "none", borderRadius: 12, padding: "13px 16px", marginTop: 10, cursor: "pointer" }}>
-          <div style={{ color: C.cream, fontSize: 15, fontWeight: 700 }}>{c.name}</div>
-          <div style={{ color: C.sage, fontSize: 12, marginTop: 3 }}>{formatDate(c.start_date)}{c.location ? ` · ${c.location}` : ""} · {c.team_a_name} vs {c.team_b_name}</div>
-        </button>
-      ))}
+      {competitions === null ? <div style={{ color: C.sage }}>Loading…</div> : competitions.length === 0 ? <div style={{ background: C.greenLight, borderRadius: 14, padding: 22, color: C.sage, textAlign: "center" }}>No Ryder Cups yet.</div> : competitions.map((c) => {
+        // 212.199 (owner, Dec 27: "in the list of Ryder Cups we don't have a notification like the cup is now final")
+        const ss = standings?.get(c.id), st = ss ? cupState(c, ss) : null, f = fmtCompetitionPoints;
+        return (
+        <button key={c.id} data-cup-row={c.name} onClick={() => onSelected(c.id)} style={{ width: "100%", textAlign: "left", background: C.greenLight, border: `1px solid ${st?.state === "final" ? C.gold : "transparent"}`, borderRadius: 12, padding: "13px 16px", marginTop: 10, cursor: "pointer" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}><div style={{ flex: 1, minWidth: 0, color: C.cream, fontSize: 15, fontWeight: 700, overflowWrap: "anywhere" }}>{c.name}</div>{st ? <CupTag state={st.state} /> : null}</div>
+          {st?.state === "final" ? <div data-cup-result style={{ color: C.cream, fontSize: 14, fontWeight: 800, marginTop: 4 }}>🏆 {noSplit(cupScoreLine(c, st))}</div>
+            : st && st.state !== "not_started" ? <div data-cup-result style={{ color: C.cream, fontSize: 13, marginTop: 4 }}>{st.state === "to_lock" ? "All sessions played" : `Session ${Math.min(st.played + 1, st.sessions)} of ${st.sessions}`} · {c.team_a_name} {f(st.a)}, {c.team_b_name} {f(st.b)}</div> : null}
+          <div style={{ color: C.sage, fontSize: 12, marginTop: 3 }}>{formatDate(c.start_date)}{c.location ? ` · ${c.location}` : ""}{st?.sessions ? ` · ${st.sessions} session${st.sessions === 1 ? "" : "s"}` : ""} · {c.team_a_name} vs {c.team_b_name}</div>
+        </button>); })}
       {err ? <div style={{ color: C.overRedDark, fontSize: 12, marginTop: 12 }}>{err}</div> : null}
     </div>
   );
@@ -371,7 +381,7 @@ function CompetitionDetail({ competitionId, user, canManage, isSystemAdmin, onBa
   }, [load]);
 
   const total = useMemo(() => combineCompetitionScores((sessions || []).map((s) => s.score)), [sessions]);
-  const schedule = useMemo(() => competitionSchedule(sessions || [], competition?.tie_rule || "shared"), [sessions, competition?.tie_rule]);
+  const schedule = useMemo(() => competitionSchedule((sessions || []).map((s) => ({ ...s, void_match_count: s.score.voidCount ?? 0 })), competition?.tie_rule || "shared"), [sessions, competition?.tie_rule]);
   if (!competition) return <div><button onClick={onBack} style={{ ...btn(false), marginBottom: 12 }}>‹ Ryder Cup</button><div style={{ color: err ? C.overRedDark : C.sage }}>{err || "Loading…"}</div></div>;
   const manage = canManage || competition.created_by === user.id;
   const aColor = teamAccent(competition.team_a_name, 0), bColor = teamAccent(competition.team_b_name, 1);
@@ -468,7 +478,10 @@ function CompetitionDetail({ competitionId, user, canManage, isSystemAdmin, onBa
     if (!(await askConfirm(`Lock ${sessions?.length || 0} sessions worth ${fmtCompetitionPoints(schedule.totalPoints)} total points? Session scoring cannot change unless the schedule is explicitly reopened.`))) return;
     setScheduleBusy(true); setErr(null);
     const { error } = await supabase.rpc("lock_competition_schedule", { p_competition: competition.id });
-    setScheduleBusy(false); if (error) { setErr(error.message); return; } await load();
+    setScheduleBusy(false); if (error) { setErr(error.message); return; }
+    // 212.199: locking a Cup that has been played out finishes it — tell its players (the server decides whether it is final)
+    if (cupState({ ...competition, schedule_status: "locked" }, (sessions || []) as CupSession[]).state === "final") try { await fetch(`/api/cups/${competition.id}/final`, { method: "POST" }); } catch { /* the notice only */ }
+    await load();
   };
 
   const reopenSchedule = async () => {
@@ -543,7 +556,10 @@ function CompetitionDetail({ competitionId, user, canManage, isSystemAdmin, onBa
   const containsCompletedGame = competition.status === "complete" || (sessions || []).some((s) => s.game?.status === "ended" || s.postedRoundCount > 0);
   const canDeleteCompetition = manage && (!containsCompletedGame || isSystemAdmin);
   const editingSession = sessions?.find((s) => s.id === editingSessionId) || null;
-  const plannedMatchCount = (sessions || []).reduce((sum, s) => sum + Number(s.planned_match_count || 0), 0);
+  const plannedMatchCount = (sessions || []).reduce((sum, s) => sum + matchesInPlay({ planned_match_count: s.planned_match_count, void_match_count: s.score.voidCount }), 0);
+  // 212.199: the Cup's ending and its report — lib/cup-report
+  const cup = cupState(competition, (sessions || []) as CupSession[]), final = cup.state === "final";
+  const report = cupReport((sessions || []) as CupSession[], roster);
   const outcome = competitionOutcome(total.decidedA, total.decidedB, schedule, competition.tie_rule);
   const clinched: "A" | "B" | null = locked && outcome.teamA.clinched ? "A" : locked && outcome.teamB.clinched ? "B" : null;
   const cupShared = locked && competition.tie_rule === "shared" && outcome.remainingPoints < 1e-9 && Math.abs(total.decidedA - total.decidedB) < 1e-9;
@@ -570,25 +586,27 @@ function CompetitionDetail({ competitionId, user, canManage, isSystemAdmin, onBa
         <button onClick={() => { void load(); }} style={{ ...btn(false), padding: "8px 12px", fontSize: 12 }}>↻ Refresh</button>
       </div>
       <div style={{ marginTop: 12, background: C.green, borderRadius: 14, padding: 16, border: `1px solid ${C.borderGreen}` }}>
-        <div style={{ color: C.sage, fontSize: 11, letterSpacing: 2, fontWeight: 800 }}>TEAM COMPETITION · LIVE SCORE</div>
+        <div style={{ color: C.sage, fontSize: 11, letterSpacing: 2, fontWeight: 800 }}>TEAM COMPETITION · {final ? "FINAL SCORE" : "LIVE SCORE"}</div>
         <div style={{ display: "flex", alignItems: "flex-start", gap: 10, marginTop: 4 }}>
           <div style={{ minWidth: 0, flex: 1, color: C.cream, fontFamily: "Georgia, serif", fontSize: 20, fontWeight: 800, overflowWrap: "anywhere" }}>{competition.name}</div>
           {manage ? <button disabled={lifecycleBusy} onClick={() => { void renameCompetition(); }} style={{ ...btn(false), flexShrink: 0, padding: "8px 12px", fontSize: 11, opacity: lifecycleBusy ? .6 : 1 }}>Edit title</button> : null}
         </div>
+        {final ? <CupFinalBanner st={cup} top={report.top} /> : null}
         <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 32px minmax(0,1fr)", alignItems: "center", marginTop: 14 }}>
-          <div style={{ textAlign: "center" }}><div style={{ color: aColor, fontSize: 15, fontWeight: 800 }}>{competition.team_a_name}</div><div style={{ color: total.projectedA >= total.projectedB ? "#FFE08A" : C.cream, fontFamily: "Georgia, serif", fontSize: 40, fontWeight: 800 }}>{fmtCompetitionPoints(total.projectedA)}</div></div>
+          <div style={{ textAlign: "center" }}><div style={{ color: aColor, fontSize: 15, fontWeight: 800 }}>{competition.team_a_name}</div><div style={{ color: total.projectedA >= total.projectedB ? "#FFE08A" : C.cream, fontFamily: "Georgia, serif", fontSize: 40, fontWeight: 800 }}>{fmtCompetitionPoints(final ? total.decidedA : total.projectedA)}</div></div>
           <div style={{ textAlign: "center", color: C.sage, fontSize: 18 }}>–</div>
-          <div style={{ textAlign: "center" }}><div style={{ color: bColor, fontSize: 15, fontWeight: 800 }}>{competition.team_b_name}</div><div style={{ color: total.projectedB >= total.projectedA ? "#FFE08A" : C.cream, fontFamily: "Georgia, serif", fontSize: 40, fontWeight: 800 }}>{fmtCompetitionPoints(total.projectedB)}</div></div>
+          <div style={{ textAlign: "center" }}><div style={{ color: bColor, fontSize: 15, fontWeight: 800 }}>{competition.team_b_name}</div><div style={{ color: total.projectedB >= total.projectedA ? "#FFE08A" : C.cream, fontFamily: "Georgia, serif", fontSize: 40, fontWeight: 800 }}>{fmtCompetitionPoints(final ? total.decidedB : total.projectedB)}</div></div>
         </div>
-        <div style={{ color: C.sage, fontSize: 11, textAlign: "center", marginTop: 7 }}>
+        {final ? null : <div style={{ color: C.sage, fontSize: 11, textAlign: "center", marginTop: 7 }}>
           Live projection · {fmtCompetitionPoints(total.decidedA)}–{fmtCompetitionPoints(total.decidedB)} secured · {total.decidedCount}/{locked ? plannedMatchCount : total.matchCount} matches final
-        </div>
-        {locked ? <div style={{ marginTop: 12, borderTop: `1px solid ${C.borderGreen}`, paddingTop: 10, textAlign: "center" }}>
+        </div>}
+        {cup.state === "to_lock" ? <div data-cup-to-lock style={{ marginTop: 12, border: `1px solid ${C.gold}`, borderRadius: 10, padding: "8px 12px", color: C.cream, fontSize: 13, lineHeight: 1.45, textAlign: "center" }}>Every session has been played. {manage ? "Lock the schedule under Sessions to make the result final." : "The organizer locks the schedule to make the result final."}</div>
+        : final ? null : locked ? <div style={{ marginTop: 12, borderTop: `1px solid ${C.borderGreen}`, paddingTop: 10, textAlign: "center" }}>
           <div style={{ color: C.cream, fontSize: 12, fontWeight: 800 }}>
             {cupShared
               ? "The Ryder Cup is shared"
               : clinched
-                ? `${clinched === "A" ? competition.team_a_name : competition.team_b_name} has clinched the Ryder Cup`
+                ? <><div data-cup-clinched style={{ fontFamily: "Georgia, serif", fontSize: 20 }}>{clinched === "A" ? competition.team_a_name : competition.team_b_name} has {Math.abs((clinched === "A" ? total.decidedA : total.decidedB) * 2 - schedule.totalPoints) < 1e-9 ? "retained" : "won"} the Cup</div><div style={{ color: C.sage, fontSize: 12, fontWeight: 500, marginTop: 4 }}>{fmtCompetitionPoints(outcome.remainingPoints)} point{outcome.remainingPoints === 1 ? "" : "s"} still to play · final after the last session</div></>
                 : <><div>{pathText(competition.team_a_name, outcome.teamA, schedule.teamATarget)}</div><div style={{ marginTop: 3 }}>{pathText(competition.team_b_name, outcome.teamB, schedule.teamBTarget)}</div></>}
           </div>
           <div style={{ color: C.sage, fontSize: 11, marginTop: 3 }}>{fmtCompetitionPoints(schedule.totalPoints)} scheduled points · {competition.tie_rule === "shared" ? "a level finish shares the Ryder Cup" : `${competition.tie_rule === "team_a_retains" ? competition.team_a_name : competition.team_b_name} retains on a tie`}</div>
@@ -596,6 +614,8 @@ function CompetitionDetail({ competitionId, user, canManage, isSystemAdmin, onBa
           Schedule is not locked. Current games can be scored, but BNN will not declare a Ryder Cup winner until the points denominator is confirmed.
         </div>}
       </div>
+
+      {report.decided ? <><Eyebrow>RYDER CUP REPORT</Eyebrow><CupReport report={report} a={{ name: competition.team_a_name, color: aColor }} b={{ name: competition.team_b_name, color: bColor }} roster={roster} meId={user.id} /></> : null}
 
       <Eyebrow>TEAMS</Eyebrow>
       {/* 212.180 (owner): the two teams stack on a phone (side by side only when there is room), names never clip, and
@@ -709,7 +729,7 @@ function CompetitionDetail({ competitionId, user, canManage, isSystemAdmin, onBa
             const f = s.tee_time_id ? fields[s.id] : null;
             const absent = new Set(s.tee_time_id ? [] : (plans[s.id]?.absent ?? []));   // 212.187
             const inA = (f ? f.inA : roster.filter((p) => p.team_key === "A")).map((p) => p.user_id).filter((id) => !absent.has(id)), inB = (f ? f.inB : roster.filter((p) => p.team_key === "B")).map((p) => p.user_id).filter((id) => !absent.has(id));
-            return <PairingsPanel session={s} teamA={competition.team_a_name} teamB={competition.team_b_name} aColor={aColor} bColor={bColor} roster={roster} inA={inA} inB={inB} plan={plans[s.id] ?? null}
+            return <PairingsPanel session={s} teamA={competition.team_a_name} teamB={competition.team_b_name} aColor={aColor} bColor={bColor} roster={roster} past={report.matches} inA={inA} inB={inB} plan={plans[s.id] ?? null}
               canEditA={manage || iAmCaptain("A")} canEditB={manage || iAmCaptain("B")} canPlayAlong={manage || iAmCaptain("A") || iAmCaptain("B")}
               onSetSide={(side, slots) => rpcOrThrow("set_session_pairings", { p_session: s.id, p_side: side, p_slots: slots })}
               onConfirm={(side, confirmed) => rpcOrThrow("confirm_session_pairings", { p_session: s.id, p_side: side, p_confirmed: confirmed })}
@@ -721,12 +741,14 @@ function CompetitionDetail({ competitionId, user, canManage, isSystemAdmin, onBa
           {!s.game_id && manage ? (() => { const f = s.tee_time_id ? fields[s.id] : null; const thin = !!f && (f.inA.length + f.inB.length) < 2; const pl = plans[s.id]; const planned = !!pl && pl.matches.some((m) => m.a.length && m.b.length); const unconfirmed = planned && !(pl.a_confirmed_at && pl.b_confirmed_at);
             return <button disabled={thin} onClick={() => createSessionGame(s)} style={{ ...btn(true), width: "100%", marginTop: 10, fontSize: 12, opacity: thin ? .6 : 1 }}>{thin ? "Set up this session’s game — waiting for sign-ups" : unconfirmed ? "Set up this session’s game (pairings not confirmed by both captains)" : planned ? "Set up this session’s game with the pairings" : "Set up this session’s game"}</button>; })() : null}
           {s.game_id && s.game?.status !== "ended" && s.score.matchCount !== Number(s.planned_match_count) ? <div style={{ color: C.gold, fontSize: 11, marginTop: 8 }}>Setup needs attention: this game currently has {s.score.matchCount} of {s.planned_match_count} planned matches.</div> : null}
+          {/* 212.198 (owner, Dec 27): under nine holes is a wash — said where the points went */}
+          {s.score.voidCount ? <div data-no-result-matches style={{ color: C.gold, fontSize: 11, lineHeight: 1.45, marginTop: 8 }}>{s.score.voidCount} match{s.score.voidCount === 1 ? "" : "es"} had no result (fewer than 9 holes played) — {fmtCompetitionPoints(s.score.voidCount * Number(s.points_per_match))} point{s.score.voidCount * Number(s.points_per_match) === 1 ? "" : "s"} out of the Cup total.</div> : null}
           {(adjustments[s.id] ?? []).slice(0, 2).map((a, i) => (
             <div key={i} data-matches-adjusted style={{ color: C.gold, fontSize: 11, marginTop: i ? 3 : 8 }}>Planned matches {a.old_count} → {a.new_count}{a.reason ? ` — ${a.reason}` : ""} · {formatDate(a.created_at.slice(0, 10))}</div>
           ))}
           {s.format === "colosseum" && s.score.matches.length ? <div style={{ color: C.sage, fontSize: 11, marginTop: 8 }}>{s.score.decidedCount} of {s.score.matchCount} matches decided — open the game for the table and every player&apos;s matches.</div> : null}
           {s.score.matches.length && s.format !== "colosseum" ? <div style={{ borderTop: `1px solid ${C.borderGreen}`, marginTop: 10, paddingTop: 6 }}>{s.score.matches.map((m) => {
-            const status = !m.started ? "Not started" : m.decided ? (m.result || (m.lead === 0 ? "Halved" : `${Math.abs(m.lead)} UP`)) : (m.lead === 0 ? `All square thru ${m.thru}` : `${m.winnerTeam === "A" ? competition.team_a_name : competition.team_b_name} ${Math.abs(m.lead)} UP thru ${m.thru}`);
+            const status = !m.started ? unplayedLabel(m) : m.decided ? (m.result || (m.lead === 0 ? "Halved" : `${Math.abs(m.lead)} UP`)) : (m.lead === 0 ? `All square thru ${m.thru}` : `${m.winnerTeam === "A" ? competition.team_a_name : competition.team_b_name} ${Math.abs(m.lead)} UP thru ${m.thru}`);
             return <div key={m.key} style={{ padding: "8px 12px", borderBottom: `1px solid rgba(178,203,189,.14)` }}><div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 18px minmax(0,1fr)", gap: 6, color: C.cream, fontSize: 11.5 }}><span style={{ overflowWrap: "anywhere" }}>{m.leftNames}</span><span style={{ color: C.sage, textAlign: "center" }}>v</span><span style={{ textAlign: "right", overflowWrap: "anywhere" }}>{m.rightNames}</span></div><div style={{ marginTop: 3, color: m.winnerTeam === "A" ? aColor : m.winnerTeam === "B" ? bColor : C.sage, fontSize: 11, fontWeight: 800, textAlign: "center" }}>{noSplit(m.decided && m.winnerTeam ? `${m.winnerTeam === "A" ? m.leftNames : m.rightNames} · ${status}` : status)}</div></div>;
           })}</div> : null}
         </div>

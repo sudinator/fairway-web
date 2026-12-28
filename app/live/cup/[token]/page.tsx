@@ -1,9 +1,10 @@
 "use client";
 
+import { cupScoreLine, type CupState } from "@/lib/cup-report";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import { createClient } from "@/lib/supabase";
-import { C, fmtDate } from "@/lib/golf";
+import { unplayedLabel, C, fmtDate } from "@/lib/golf";
 import { teamAccent } from "@/lib/game-colors";
 import { liveCupContext, type LiveCupSession, type LiveCupMatch, type LiveCupPlayer } from "@/lib/live-competition";
 
@@ -42,7 +43,7 @@ function MatchRow({ m, nameOf, aColor, bColor }: {
   m: LiveCupMatch; nameOf: (id: string) => string; aColor: string; bColor: string;
 }) {
   // Read from the LEADING side, never a "DN" the reader has to attribute to somebody (183.1).
-  const text = !m.started ? "not started"
+  const text = !m.started ? unplayedLabel(m).toLowerCase()
     : m.settled ? (m.lead === 0 ? "halved" : `won ${m.result || `${Math.abs(m.lead)} UP`}`)
     : (m.lead === 0 ? "all square" : `${Math.abs(m.lead)} up`);
   const color = !m.started ? C.faint : m.lead === 0 ? "#1E5B8A" : "#1B7A4B";
@@ -112,6 +113,8 @@ export default function CupLivePage() {
         </div>
         <div style={{ fontSize: 22, fontWeight: 800, marginTop: 4, fontFamily: "Georgia, serif" }}>{cup.name}</div>
         <div style={{ color: C.sage, fontSize: 12, marginTop: 4 }}>
+          {/* 212.199: the result, once the Cup is over (0265 marks it) */}
+          {cup.status === "complete" ? <span data-live-cup-result style={{ display: "block", color: C.cream, fontSize: 15, fontWeight: 800, marginBottom: 4 }}>🏆 {(() => { const { decidedA: a, decidedB: b } = ctx.total, level = Math.abs(a - b) < 1e-9, w = level ? (cup.tie_rule === "team_a_retains" ? "A" : cup.tie_rule === "team_b_retains" ? "B" : null) : a > b ? "A" : "B"; return cupScoreLine(cup, { a, b, winner: w } as CupState); })()}</span> : null}
           {[cup.location, cup.start_date ? fmtDate(cup.start_date) : null].filter(Boolean).join(" \u00b7 ")}
         </div>
       </div>

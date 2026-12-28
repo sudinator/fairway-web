@@ -29,7 +29,7 @@ checks = [
     ('thru centered', '>THRU</span>' in block and 'textAlign: "center"' in block and '{st.thru}' in block),
     ('all square centered only after play begins', 'const allSquare = st.thru > 0 && st.lead === 0' in block and '>AS<' in block),
     ('leader-only UP status', 'leftLeading ? `${Math.abs(st.lead)} UP`' in block and 'rightLeading ? `${Math.abs(st.lead)} UP`' in block),
-    ('final halve labels both sides', 'const finalHalved = st.thru > 0 && st.thru === game.holes_meta.length && st.lead === 0' in block and block.count('finalHalved ? "Halved"') == 2 and '>Final<' in block),
+    ('final halve labels both sides', 'const finalHalved = st.decided && st.lead === 0' in block and block.count('finalHalved ? "Halved"') == 2 and '>Final<' in block),
     ('no redundant down status', ' DN' not in block and '`DN`' not in block),
     ('details stays clickable', block.count('Details ›') == 2 and block.count('onClick={toggleProgress}') >= 3),
     ('progression remains canonical', 'HeadToHeadCard' in src and 'MATCH PROGRESSION' in card and 'Net scores drive the running match position' in card and 'matchCloseoutStatus' in (root / "lib/head-to-head.ts").read_text(encoding="utf-8")),

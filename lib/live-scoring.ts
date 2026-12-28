@@ -19,7 +19,7 @@ import { strokeSets } from "./game-shape";
 import { altShotSides } from "./game-shape";
 import { readAltShotSideScores } from "./alt-shot-scores";
 import { canonicalAltShotGross } from "./alt-shot-side-scores";
-import {
+import { holesClosed, resultHoles,
   altShotProgress,
   matchProgress,
   fourballProgress,
@@ -43,6 +43,8 @@ export type LiveScoringPlayer = {
   scores: (number | null)[];
   /** 212.149: the group's start hole (game_players.start_hole on the feed) */
   start_hole?: number | null;
+  /** 212.198: a match between two groups counts the holes both played (lib/golf resultHoles) */
+  tee_group?: number | null;
 };
 export type LiveScoringGame = {
   game_type: string;
@@ -75,6 +77,7 @@ export type LiveAltShotScore = {
 
 /** One matchup leg, in the same vocabulary computeTrifecta uses, so the two paths are comparable. */
 export type LiveLeg = {
+  noResult?: boolean; holesPlayed?: number;   // 212.198: see lib/golf MatchCloseoutStatus
   kind: "single" | "fourball" | "team";
   aIds: string[];
   bIds: string[];
@@ -105,7 +108,7 @@ export function liveLowdownGame(game: LiveScoringGame, foursomes: { id: string; 
   } as never as import("./lowdown").LowdownGame;
 }
 export function liveLowdownPlayers(byId: Record<string, LiveScoringPlayer>, holes: number) {
-  return Object.values(byId).map((p) => ({ id: p.id, user_id: p.id, display_name: (p as { display_name?: string }).display_name ?? "", course_handicap: liveCh(p.ch ?? null, holes, p.course_handicap_source), course_handicap_source: "manual" as const, scores: p.scores || [], team: p.team, no_show: p.no_show, plays_along: p.plays_along, start_hole: p.start_hole ?? null }));
+  return Object.values(byId).map((p) => ({ id: p.id, user_id: p.id, display_name: (p as { display_name?: string }).display_name ?? "", course_handicap: liveCh(p.ch ?? null, holes, p.course_handicap_source), course_handicap_source: "manual" as const, scores: p.scores || [], team: p.team, no_show: p.no_show, plays_along: p.plays_along, start_hole: p.start_hole ?? null, tee_group: p.tee_group ?? null }));
 }
 
 const asMeta = (meta: LiveScoringMeta[], closed = false): MatchHoleMeta[] =>
@@ -138,10 +141,10 @@ export function liveLegs(
     ids.filter(Boolean).map((id) => memberOf(byId[id as string], id as string, holes));
 
   // 212.149: a leg's holes in its players' play order (their shared start hole)
-  const legHoles = (ids: (string | null)[]) => withPlayStart(m, sharedStartHole(ids.filter(Boolean).map((id) => byId[id as string])));
+  const legHoles = (ids: (string | null)[]) => resultHoles({ status: game.status, holes_meta: asMeta(meta) }, ids.filter(Boolean).map((id) => byId[id as string]), Object.values(byId));
   const fromProgress = (progress: (number | null)[], aIds: string[], bIds: string[], kind: LiveLeg["kind"]): LiveLeg => {
-    const c = matchCloseoutStatus(progress, holes, playOrder(legHoles([...aIds, ...bIds])));
-    return { kind, aIds, bIds, thru: c.thru, lead: c.lead, settled: c.decided, result: c.result };
+    const c = matchCloseoutStatus(progress, holes, playOrder(legHoles([...aIds, ...bIds])), holesClosed(m));
+    return { kind, aIds, bIds, thru: c.thru, lead: c.lead, settled: c.decided, result: c.result, noResult: c.noResult, holesPlayed: c.holesPlayed };
   };
 
   if (game.game_type === "match") {
@@ -158,8 +161,8 @@ export function liveLegs(
   // the app's engine, on the live feed's players (course handicap as the feed carries it; nine-hole halving already done).
   if (game.game_type === "colosseum") {
     const shapeGame = { game_type: "colosseum", status: game.status ?? null, course_par: game.course_par ?? null, allowance_pct: game.allowance_pct, holes_meta: meta, pairings: [], teams: (game as { teams?: unknown }).teams ?? null, foursomes: null } as never;
-    const field = Object.values(byId).map((p) => ({ id: p.id, user_id: p.id, display_name: "", course_handicap: liveCh(p.ch ?? null, holes, p.course_handicap_source), course_handicap_source: "manual" as const, scores: p.scores || [], team: p.team, no_show: p.no_show, plays_along: p.plays_along, start_hole: p.start_hole ?? null }));
-    return colosseumMatches(shapeGame, field as never).map((m) => ({ kind: "single" as const, aIds: [m.a], bIds: [m.b], thru: m.status.thru, lead: m.status.lead, settled: m.status.decided, result: m.status.result }));
+    const field = Object.values(byId).map((p) => ({ id: p.id, user_id: p.id, display_name: "", course_handicap: liveCh(p.ch ?? null, holes, p.course_handicap_source), course_handicap_source: "manual" as const, scores: p.scores || [], team: p.team, no_show: p.no_show, plays_along: p.plays_along, start_hole: p.start_hole ?? null, tee_group: p.tee_group ?? null }));
+    return colosseumMatches(shapeGame, field as never).map((m) => ({ kind: "single" as const, aIds: [m.a], bIds: [m.b], thru: m.status.thru, lead: m.status.lead, settled: m.status.decided, result: m.status.result, noResult: m.status.noResult, holesPlayed: m.status.holesPlayed }));
   }
 
   // LOWDOWN (212.141): own-ball teams, best N nets per hole off each player's own card — lib/lowdown, the app's engine,
@@ -171,7 +174,7 @@ export function liveLegs(
     if (lg.lowdown_mode !== "match" && !(Array.isArray(lg.teams) && lg.teams.length === 2)) return [];
     const cards = lowdownCards(lg, field as never);
     const membersOf = (key: string) => cards.find((c) => c.key === key)?.members ?? [];
-    return lowdownMatches(lg, cards).map((x) => ({ kind: "team" as const, aIds: membersOf(x.a), bIds: membersOf(x.b), thru: x.status.thru, lead: x.status.lead, settled: x.status.decided, result: x.status.result }));
+    return lowdownMatches(lg, cards).map((x) => ({ kind: "team" as const, aIds: membersOf(x.a), bIds: membersOf(x.b), thru: x.status.thru, lead: x.status.lead, settled: x.status.decided, result: x.status.result, noResult: x.status.noResult, holesPlayed: x.status.holesPlayed }));
   }
 
   if (game.game_type === "fourball") {
@@ -233,7 +236,7 @@ export function liveLegs(
       if (!aIds.length || !bIds.length) continue;
       const tri = computeTrifecta(legHoles([...aIds, ...bIds]), mem([...aIds, ...bIds]), aIds, bIds, allowance, mode, !!f.swap);
       for (const c of tri.contests) {
-        out.push({ kind: c.kind, aIds: c.aIds, bIds: c.bIds, thru: c.thru, lead: c.lead, settled: c.settled, result: c.result });
+        out.push({ kind: c.kind, aIds: c.aIds, bIds: c.bIds, thru: c.thru, lead: c.lead, settled: c.settled, result: c.result, noResult: c.noResult, holesPlayed: c.holesPlayed });
       }
     }
     return out;

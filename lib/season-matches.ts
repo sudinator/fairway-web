@@ -42,7 +42,7 @@ export function seasonMatches(games: SeasonGame[], me: string): { matches: Seaso
       for (const pr of g.pairings || []) {
         if (pr.a !== me && pr.b !== me) continue;
         const a = pOf(pr.a), b = pOf(pr.b); if (!a || !b) continue;
-        const st = matchStatus(resultHoles(g as never, [a, b]) as never, a.scores || [], b.scores || [], ch(a), ch(b), g.allowance_pct ?? 100);
+        const st = matchStatus(resultHoles(g as never, [a, b], players) as never, a.scores || [], b.scores || [], ch(a), ch(b), g.allowance_pct ?? 100);
         if (!st.result) continue;
         matches.push({ opponentId: identity(pr.a === me ? b : a), opponent: (pr.a === me ? b : a).display_name, result: outcome(pr.a === me ? st.lead : -st.lead), played_at: g.played_at, gameId: g.id });
       }

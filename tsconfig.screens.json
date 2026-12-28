@@ -68,6 +68,8 @@
     "lib/cup-e2e.tsx",
     "lib/cup-e2e-findings.test.tsx",
     "lib/handicap-refresh.test.tsx",
+    "lib/early-end.test.tsx",
+    "lib/cup-report.test.tsx",
     "lib/groups-start-over.test.tsx",
     "lib/names.test.ts",
     "lib/late-scores.test.ts",

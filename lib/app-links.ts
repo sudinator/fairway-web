@@ -6,10 +6,14 @@ export type AppTab = (typeof APP_TABS)[number];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** What a link asks for: a tab, a club to select (club=<id>, opens Clubs), a game (6-digit code), a tee time, a Season Wrapped year. */
-export function parseAppLink(link: string | null | undefined): { tab: AppTab | null; club: string | null; game: string | null; teeTime: string | null; wrapped: number | null; clubStory: number | null } {
+export function parseAppLink(link: string | null | undefined): { tab: AppTab | null; club: string | null; game: string | null; teeTime: string | null; wrapped: number | null; clubStory: number | null; cup: string | null; cupClub: string | null } {
   const q = new URLSearchParams(link && link.includes("?") ? link.slice(link.indexOf("?") + 1) : "");
   const t = q.get("tab"), club = q.get("club"), game = q.get("game"), wy = Number(q.get("wrapped")), cy = Number(q.get("clubstory"));
+  // 212.199: /?cup=<id>&club=<id> — a Ryder Cup's page; `club` says which club it is in (it does not open Clubs)
+  const cup = q.get("cup") && UUID.test(q.get("cup")!) ? q.get("cup") : null;
+  if (cup) return { tab: "games", club: null, game: null, teeTime: null, wrapped: null, clubStory: null, cup, cupClub: club && UUID.test(club) ? club : null };
   return {
+    cup: null, cupClub: null,
     tab: t && (APP_TABS as readonly string[]).includes(t) ? (t as AppTab) : club && UUID.test(club) ? "groups" : null,
     club: club && UUID.test(club) ? club : null,
     game: game && /^\d{6}$/.test(game) ? game : null,

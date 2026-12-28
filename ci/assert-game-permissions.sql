@@ -59,6 +59,7 @@ begin
     ('set a player''s bets',        'OS', format('select public.set_player_bets(%L::uuid, false)', prow)),
     ('create a side contest',       'OS', format('select public.create_game_contest(%L::uuid, ''ctp'', ''CTP'', ''{3}''::int[], ''ft_in'', ''low'')', g)),
     ('move a player''s group',      'O',  format('select public.set_tee_group(%L::uuid, 2::smallint)', prow)),
+    ('replace a player',            'O',  format('select public.replace_game_player(%L::uuid, %L::uuid, ''22300000-0000-0000-0000-0000000000a3'')', g, prow)),   -- 0265
     ('share the links',             'O',  format('select public.set_game_share(%L::uuid, true)', g)),
     ('change the date',             'O',  format('select public.set_game_played_date(%L::uuid, ''2026-10-20''::date)', g)),
     ('change the course',           'O',  format('select public.change_game_course_before_scoring(%L::uuid, ''Other'', 72, %L::jsonb)', g, holes)),
@@ -142,7 +143,7 @@ begin
      and pg_get_function_identity_arguments(p.oid) ~* '(p_game|p_game_id|p_player|p_contest)\M'
      and p.proname not in (
        -- organizer (or system admin) — tested above
-       'apply_game_structure', 'set_tee_groups', 'announce_game_players', 'set_player_bets', 'create_game_contest', 'set_tee_group',
+       'apply_game_structure', 'replace_game_player', 'set_tee_groups', 'announce_game_players', 'set_player_bets', 'create_game_contest', 'set_tee_group',
        'set_game_share', 'set_game_played_date', 'change_game_course_before_scoring', 'reset_game_scores', 'finish_game_and_post_rounds',
        'delete_game', 'finish_game', 'change_game_match_length_before_scoring', 'delete_game_contest', 'update_game_contest',
        'link_tee_time_game', 'delete_competition_session_game', 'create_game_complete', 'post_game_rounds',
@@ -163,6 +164,6 @@ begin
        -- the club's Money tab (club admins manage money; not game setup)
        'save_bet_expense_atomic', 'delete_bet_expense_atomic');
   if bad is not null then raise exception 'UNCLASSIFIED game functions (decide who may call them, test it, and list them here): %', bad; end if;
-  raise notice 'GAME_PERMISSIONS_PASS 13 actions x 6 people + 10 direct saves match the app (organizer; system admin for the six setup rules; a club admin not in the game can''t); every game function is classified; direct writes: games by the creator only, team scores and contests through functions only';
+  raise notice 'GAME_PERMISSIONS_PASS 14 actions x 6 people + 10 direct saves match the app (organizer; system admin for the six setup rules; a club admin not in the game can''t); every game function is classified; direct writes: games by the creator only, team scores and contests through functions only';
 end $$;
 rollback;

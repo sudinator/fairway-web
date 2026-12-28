@@ -1,5 +1,6 @@
 "use client";
 import { notifyError } from "@/components/toast";
+import { TeeTimeGroups } from "@/components/game/group-times";
 import { askConfirm } from "@/components/confirm";
 import { fetchAll, fetchAllIn, rpcAll } from "@/lib/fetch-all";
 import { shortNamer } from "@/lib/short-names";
@@ -512,6 +513,7 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
               </div>
             ))}
           </div>
+          {sel.game_id ? <TeeTimeGroups gameId={sel.game_id} times={sel.tee_off_times} /> : null}
           <div style={{ background: C.greenLight, borderRadius: 14, padding: "11px 14px", marginTop: 10, display: "flex", alignItems: "center", gap: 10 }}>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 12, color: C.sage }}>Captain</div>
@@ -1024,7 +1026,7 @@ function CreateForm({ user, groupId, editing, existingSeqs, members, kinds, invi
       {label("Play date")}
       <input type="date" value={date} min={editing ? undefined : todayStr} onChange={(e) => setDate(e.target.value)} style={dateStyle} />
       {hint("Tap to choose the round date.")}
-      {label("Tee-off time(s) — required, comma separated")}
+      {label("Tee-off time(s) — required, comma separated; the first is Group 1's")}
       <input value={times} onChange={(e) => setTimes(e.target.value)} placeholder="e.g. 8:10 AM, 8:20 AM" style={{ ...inputStyle, width: "100%" }} />
       {label("Course")}
       <select value={course} onChange={(e) => setCourse(e.target.value)} style={{ ...inputStyle, width: "100%" }}>

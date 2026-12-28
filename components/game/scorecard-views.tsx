@@ -85,6 +85,7 @@ import {
 import type { Game, Player } from "@/lib/game-types";
 import { teamAccent, teamColour, TEAM_COLOR_BY_NAME } from "@/lib/game-colors";
 import { useNowTick } from "@/lib/use-now-tick";
+import { GroupTime, MissingGroupTimes } from "@/components/game/group-times";
 
 const supabase = createClient();
 
@@ -1092,13 +1093,14 @@ export function GroupsBuilder({ game, players, onSetTeeGroup, onSetUnitGroup, on
         );
       })}
 
+      <MissingGroupTimes groups={Math.max(0, ...teeGroups)} />
       {teeGroups.length > 0 && (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 10, marginTop: 14 }}>
           {teeGroups.map((gn) => {
             const mem = players.filter((p) => p.tee_group === gn);
             return (
               <div key={gn} style={{ background: C.greenLight, borderRadius: 10, padding: 12, border: `1px solid ${C.gold}` }}>
-                <div style={{ color: C.gold, fontWeight: 800, fontSize: 13 }}>Group {gn}{gn === firstGroup ? " · off first" : ""}</div>
+                <div style={{ color: C.gold, fontWeight: 800, fontSize: 13 }}>Group {gn}<GroupTime n={gn} />{gn === firstGroup ? " · off first" : ""}</div>
                 <div style={{ color: C.sage, fontSize: 11, marginTop: 2 }}>{mem.length} player{mem.length === 1 ? "" : "s"}</div>
                 <div style={{ marginTop: 8, color: C.cream, fontSize: 13, lineHeight: 1.7 }}>
                   {mem.map((p) => {
@@ -1238,13 +1240,14 @@ export function TeamGroupsBuilder({ game, players, onSetTeeGroup, onSetTeamGroup
       </div> : null}
       <div style={{ display: "flex", justifyContent: "space-between", gap: 10, color: C.sage, fontSize: 11, marginTop: 12 }}><b style={{ color: C.cream }}>{readyCount} of {groupCount} groups ready</b><span>{players.filter((p) => !p.no_show).length} players · {groupCount} matches</span></div>
 
+      <MissingGroupTimes groups={groupCount} />
       {Array.from({ length: groupCount }, (_, i) => i + 1).map((group) => {
         const sides = teams.map((t) => players.filter((p) => p.team === t.key && p.tee_group === group && !p.no_show && !p.plays_along));
         const ready = groupReady(group);   // 212.45: two a side, or the one allowed 2 v 1
         const extras = sides.flatMap((side) => side.slice(perSide));
         const f = foursomes.find((x) => [...x.a, ...x.b].some((key) => players.some((p) => p.tee_group === group && pkey(p) === key)));
         return <div key={group} style={{ background: C.greenMid, borderRadius: 12, padding: 12, marginTop: 10, border: `1px solid ${ready ? C.gold : C.borderGreen}` }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}><div style={{ color: C.cream, fontSize: 15, fontWeight: 800 }}>Group {group}</div><div style={{ marginLeft: "auto", color: ready ? "#FFE08A" : C.sage, fontSize: 11, fontWeight: 800 }}>{ready ? `✓ READY · ${sides[0].length} v ${sides[1].length}` : `NEEDS ${Math.max(0, 2 * perSide - sides.reduce((n, s) => n + Math.min(perSide, s.length), 0))} MORE`}</div></div>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}><div style={{ color: C.cream, fontSize: 15, fontWeight: 800 }}>Group {group}<GroupTime n={group} /></div><div style={{ marginLeft: "auto", color: ready ? "#FFE08A" : C.sage, fontSize: 11, fontWeight: 800 }}>{ready ? `✓ READY · ${sides[0].length} v ${sides[1].length}` : `NEEDS ${Math.max(0, 2 * perSide - sides.reduce((n, s) => n + Math.min(perSide, s.length), 0))} MORE`}</div></div>
           {teams.map((t, ti) => <div key={t.key} style={{ marginTop: 10, paddingTop: 9, borderTop: "1px solid rgba(178,203,189,.22)" }}>
             <div style={{ display: "flex", color: teamColour(t, ti), fontSize: 12, fontWeight: 800, marginBottom: 7 }}><span>{t.name}</span><span style={{ marginLeft: "auto", color: C.sage, fontSize: 11 }}>{sides[ti].length}/{perSide} selected</span></div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(145px,1fr))", gap: 7 }}>{Array.from({ length: perSide }, (_, slot) => <React.Fragment key={slot}>{selectFor(t.key, group, slot)}</React.Fragment>)}</div>

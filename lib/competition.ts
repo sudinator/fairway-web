@@ -2,7 +2,7 @@ import type { Game, Player } from "./game-types";
 import { scrambleMatchProgress } from "./scramble";
 import { colosseumMatches } from "./colosseum";
 import { lowdownCards, lowdownMatches } from "./lowdown";
-import { altShotProgress, computeTrifecta, fourballProgress, matchCloseoutStatus, matchProgress, type FourballMember, resultHoles, playOrder, mapInPlayOrder } from "./golf";
+import { holesClosed, type MatchCloseoutStatus, altShotProgress, computeTrifecta, fourballProgress, matchCloseoutStatus, matchProgress, type FourballMember, resultHoles, playOrder, mapInPlayOrder } from "./golf";
 import { pkey, chBasis, altShotSides, scrambleTeamHandicapFor } from "./game-shape";
 import { readAltShotSideScores } from "./alt-shot-scores";
 import { canonicalAltShotGross, type AltShotScoreRow } from "./alt-shot-side-scores";
@@ -91,6 +91,8 @@ export type CompetitionMatchState = {
   started: boolean;
   decided: boolean;
   winnerTeam: "A" | "B" | null;
+  /** 212.198: the game ended before this match had 9 holes — its points leave the Cup total */
+  noResult?: boolean; holesPlayed?: number;
 };
 
 export type CompetitionSessionScore = {
@@ -100,6 +102,8 @@ export type CompetitionSessionScore = {
   decidedB: number;
   matchCount: number;
   decidedCount: number;
+  /** 212.198: matches the end of the game left without a result (under 9 holes) — competitionSchedule takes them out */
+  voidCount?: number;
   matches: CompetitionMatchState[];
 };
 
@@ -120,9 +124,15 @@ export function competitionFormatLabel(format: CompetitionSession["format"]): st
   return format === "fourball" ? "Four-Ball" : format === "alt_shot" ? "Alternate Shot" : format === "trifecta" ? "Trifecta" : format === "scramble" ? "Scramble" : format === "colosseum" ? "Colosseum" : format === "lowdown" ? "Lowdown" : "Singles";
 }
 
-export function competitionSchedule(sessions: CompetitionSession[], tieRule: Competition["tie_rule"] = "shared"): CompetitionSchedule {
-  const scheduled = sessions.filter((s) => Number(s.planned_match_count) > 0 && Number(s.points_per_match) > 0);
-  const totalPoints = scheduled.reduce((sum, s) => sum + Number(s.planned_match_count) * Number(s.points_per_match), 0);
+/** The matches a session is played for: those planned, less any the end of its game left without a result (212.198, owner:
+ *  "it would be a wash unless 9 holes were played, we take it out of the Cup total"). Nothing is stored — reopening the
+ *  game and finishing the match puts its points back. */
+export const matchesInPlay = (s: { planned_match_count?: number | null; void_match_count?: number | null }): number =>
+  Math.max(0, Number(s.planned_match_count ?? 0) - Number(s.void_match_count ?? 0));
+
+export function competitionSchedule(sessions: (CompetitionSession & { void_match_count?: number | null })[], tieRule: Competition["tie_rule"] = "shared"): CompetitionSchedule {
+  const scheduled = sessions.filter((s) => matchesInPlay(s) > 0 && Number(s.points_per_match) > 0);
+  const totalPoints = scheduled.reduce((sum, s) => sum + matchesInPlay(s) * Number(s.points_per_match), 0);
   const units = scheduled.map((s) => Number(s.points_per_match) / 2).filter((n) => n > 0);
   const scoringUnit = units.length ? Math.min(...units) : 0.5;
   const half = totalPoints / 2;
@@ -177,7 +187,7 @@ function award(out: CompetitionSessionScore, lead: number, decided: boolean, aTe
   }
 }
 
-export function scoreCompetitionGame(game: Game, players: Player[], altShotScores: AltShotScoreRow[] = [], pointsPerMatch = 1): CompetitionSessionScore {
+function scoreCompetitionGameCore(game: Game, players: Player[], altShotScores: AltShotScoreRow[] = [], pointsPerMatch = 1): CompetitionSessionScore {
   const out = emptyScore();
   const playerOf = (key: string) => players.find((p) => pkey(p) === key) || null;
   const teamOf = (key: string): "A" | "B" | null => {
@@ -193,8 +203,8 @@ export function scoreCompetitionGame(game: Game, players: Player[], altShotScore
       const pa = playerOf(pr.a), pb = playerOf(pr.b);
       const ta = teamOf(pr.a), tb = teamOf(pr.b);
       if (!pa || !pb || !ta || !tb || ta === tb) continue;
-      const rh = resultHoles(game, [pa, pb]);   // 212.149: the pair's start hole sets play order
-      const st = matchCloseoutStatus(matchProgress(rh, pa.scores || [], pb.scores || [], chBasis(pa, game.course_par, holesCount), chBasis(pb, game.course_par, holesCount), game.allowance_pct ?? 100), holesCount, playOrder(rh));
+      const rh = resultHoles(game, [pa, pb], players);   // 212.149: the pair's start hole sets play order
+      const st = matchCloseoutStatus(matchProgress(rh, pa.scores || [], pb.scores || [], chBasis(pa, game.course_par, holesCount), chBasis(pb, game.course_par, holesCount), game.allowance_pct ?? 100), holesCount, playOrder(rh), holesClosed(rh));
       const started = st.thru > 0;
       const decided = st.decided;
       const reversed = ta === "B" && tb === "A";
@@ -204,7 +214,7 @@ export function scoreCompetitionGame(game: Game, players: Player[], altShotScore
       out.matchCount++;
       if (decided) out.decidedCount++;
       if (started) award(out, st.lead, decided, ta, tb, pointsPerMatch);
-      out.matches.push({ key: `pair-${i}`, leftNames: nameOf(leftKey), rightNames: nameOf(rightKey), thru: st.thru, lead: displayLead, result: st.result === "AS" ? "Halved" : st.result, started, decided, winnerTeam: displayLead === 0 ? null : (displayLead > 0 ? "A" : "B") });
+      out.matches.push({ key: `pair-${i}`, leftNames: nameOf(leftKey), rightNames: nameOf(rightKey), thru: st.thru, noResult: st.noResult, holesPlayed: st.holesPlayed, lead: displayLead, result: st.result === "AS" ? "Halved" : st.result, started, decided, winnerTeam: displayLead === 0 ? null : (displayLead > 0 ? "A" : "B") });
     }
     return out;
   }
@@ -221,7 +231,7 @@ export function scoreCompetitionGame(game: Game, players: Player[], altShotScore
       out.matchCount++;
       if (decided) out.decidedCount++;
       if (started) award(out, st.lead, decided, ta, tb, pointsPerMatch);
-      out.matches.push({ key: `${m.a}-${m.b}`, leftNames: nameOf(reversed ? m.b : m.a), rightNames: nameOf(reversed ? m.a : m.b), thru: st.thru, lead: displayLead, result: decided ? (st.result === "AS" ? "Halved" : st.result) : "", started, decided, winnerTeam: displayLead === 0 ? null : (displayLead > 0 ? "A" : "B") });
+      out.matches.push({ key: `${m.a}-${m.b}`, leftNames: nameOf(reversed ? m.b : m.a), rightNames: nameOf(reversed ? m.a : m.b), thru: st.thru, noResult: st.noResult, holesPlayed: st.holesPlayed, lead: displayLead, result: decided ? (st.result === "AS" ? "Halved" : st.result) : "", started, decided, winnerTeam: displayLead === 0 ? null : (displayLead > 0 ? "A" : "B") });
     }
     return out;
   }
@@ -240,7 +250,7 @@ export function scoreCompetitionGame(game: Game, players: Player[], altShotScore
       out.matchCount++;
       if (decided) out.decidedCount++;
       if (started) award(out, st.lead, decided, ta, tb, pointsPerMatch);
-      out.matches.push({ key: m.a, leftNames: names(reversed ? cb.members : ca.members), rightNames: names(reversed ? ca.members : cb.members), thru: st.thru, lead: displayLead, result: decided ? (st.result === "AS" ? "Halved" : st.result) : "", started, decided, winnerTeam: displayLead === 0 ? null : (displayLead > 0 ? "A" : "B") });
+      out.matches.push({ key: m.a, leftNames: names(reversed ? cb.members : ca.members), rightNames: names(reversed ? ca.members : cb.members), thru: st.thru, noResult: st.noResult, holesPlayed: st.holesPlayed, lead: displayLead, result: decided ? (st.result === "AS" ? "Halved" : st.result) : "", started, decided, winnerTeam: displayLead === 0 ? null : (displayLead > 0 ? "A" : "B") });
     }
     return out;
   }
@@ -249,7 +259,7 @@ export function scoreCompetitionGame(game: Game, players: Player[], altShotScore
     if (!f.a.length || !f.b.length) continue;
     const ta = teamOf(f.a[0]), tb = teamOf(f.b[0]);
     if (!ta || !tb || ta === tb) continue;
-    let st: { thru: number; lead: number; result: string; decided: boolean } | null = null;
+    let st: MatchCloseoutStatus | null = null;
     // 212.149: the foursome's shared start hole (every player row in it) sets play order
     const rh = resultHoles(game, [...f.a, ...f.b].map(playerOf).filter(Boolean));
     const ord = playOrder(rh);
@@ -260,7 +270,7 @@ export function scoreCompetitionGame(game: Game, players: Player[], altShotScore
       const bH = scrambleTeamHandicapFor(game as never, players as never, f.b[0]) ?? 0;
       st = matchCloseoutStatus(scrambleMatchProgress(rh as never,   // 212.143: closed once ended
         { scores: canonicalAltShotGross(altShotScores, f.id, "a", holesCount, null), handicap: aH },
-        { scores: canonicalAltShotGross(altShotScores, f.id, "b", holesCount, null), handicap: bH }), holesCount, ord);
+        { scores: canonicalAltShotGross(altShotScores, f.id, "b", holesCount, null), handicap: bH }), holesCount, ord, holesClosed(rh));
     } else if (game.game_type === "alt_shot") {
       if (f.a.length !== 2 || f.b.length !== 2) continue;
       const aRows = f.a.map(playerOf), bRows = f.b.map(playerOf);
@@ -270,7 +280,7 @@ export function scoreCompetitionGame(game: Game, players: Player[], altShotScore
       const bLegacy = readAltShotSideScores(bRows[0]!.scores, bRows[1]!.scores, holesCount);
       const aGross = canonicalAltShotGross(altShotScores, f.id, "a", holesCount, aLegacy.gross);
       const bGross = canonicalAltShotGross(altShotScores, f.id, "b", holesCount, bLegacy.gross);
-      st = matchCloseoutStatus(altShotProgress(rh, { ids: f.a, chs: [sides.aCh, 0], gross: aGross } as never, { ids: f.b, chs: [sides.bCh, 0], gross: bGross } as never), holesCount, ord);
+      st = matchCloseoutStatus(altShotProgress(rh, { ids: f.a, chs: [sides.aCh, 0], gross: aGross } as never, { ids: f.b, chs: [sides.bCh, 0], gross: bGross } as never), holesCount, ord, holesClosed(rh));
     } else {
       const members: FourballMember[] = [...f.a, ...f.b].map((id) => {
         const p = playerOf(id);
@@ -291,7 +301,7 @@ export function scoreCompetitionGame(game: Game, players: Player[], altShotScore
             else if (hole.r < 0) runningLead--;
             return runningLead;
           });
-          const contestStatus = matchCloseoutStatus(progress, holesCount, ord);
+          const contestStatus = matchCloseoutStatus(progress, holesCount, ord, holesClosed(rh));
           const started = contestStatus.thru > 0;
           const decided = contestStatus.decided;
           const reversed = ta === "B" && tb === "A";
@@ -304,14 +314,14 @@ export function scoreCompetitionGame(game: Game, players: Player[], altShotScore
           out.matches.push({
             key: `${f.id}-${contest.kind}-${contestIndex}`,
             leftNames: leftIds.map(nameOf).join(" / "), rightNames: rightIds.map(nameOf).join(" / "),
-            thru: contestStatus.thru, lead: displayLead,
+            thru: contestStatus.thru, noResult: contestStatus.noResult, holesPlayed: contestStatus.holesPlayed, lead: displayLead,
             result: decided ? contestStatus.result : "", started, decided,
             winnerTeam: displayLead === 0 ? null : (displayLead > 0 ? "A" : "B"),
           });
         }
         continue;
       }
-      st = matchCloseoutStatus(fourballProgress(rh, members, f.a, f.b, game.allowance_pct ?? 100, game.team_score_mode === "aggregate" ? "aggregate" : "best_ball"), holesCount, ord);
+      st = matchCloseoutStatus(fourballProgress(rh, members, f.a, f.b, game.allowance_pct ?? 100, game.team_score_mode === "aggregate" ? "aggregate" : "best_ball"), holesCount, ord, holesClosed(rh));
     }
     const started = st.thru > 0;
     const decided = st.decided;
@@ -322,9 +332,15 @@ export function scoreCompetitionGame(game: Game, players: Player[], altShotScore
     out.matchCount++;
     if (decided) out.decidedCount++;
     if (started) award(out, st.lead, decided, ta, tb, pointsPerMatch);
-    out.matches.push({ key: f.id, leftNames: leftIds.map(nameOf).join(" / "), rightNames: rightIds.map(nameOf).join(" / "), thru: st.thru, lead: displayLead, result: decided ? (st.result === "AS" ? "Halved" : (st.result || "")) : "", started, decided, winnerTeam: displayLead === 0 ? null : (displayLead > 0 ? "A" : "B") });
+    out.matches.push({ key: f.id, leftNames: leftIds.map(nameOf).join(" / "), rightNames: rightIds.map(nameOf).join(" / "), thru: st.thru, noResult: st.noResult, holesPlayed: st.holesPlayed, lead: displayLead, result: decided ? (st.result === "AS" ? "Halved" : (st.result || "")) : "", started, decided, winnerTeam: displayLead === 0 ? null : (displayLead > 0 ? "A" : "B") });
   }
   return out;
+}
+
+/** Every match of a Cup session's game, and the points each side has from them. */
+export function scoreCompetitionGame(game: Game, players: Player[], altShotScores: AltShotScoreRow[] = [], pointsPerMatch = 1): CompetitionSessionScore {
+  const out = scoreCompetitionGameCore(game, players, altShotScores, pointsPerMatch);
+  return { ...out, voidCount: out.matches.filter((m) => m.noResult).length };
 }
 
 export function combineCompetitionScores(scores: CompetitionSessionScore[]) {
