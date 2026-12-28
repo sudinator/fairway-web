@@ -8,6 +8,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase";
 import { C } from "@/lib/golf";
 import { PairingsPanel } from "@/components/cup-pairings";
+import { cupColosseumSides, cupColosseumSidesLabel } from "@/lib/colosseum";
 import { checkPlan, planToLineup, rosterNames, type PairingsPlan } from "@/lib/cup-pairings";
 import { Avatar, Eyebrow, ShortDateInput, btn, inputStyle } from "@/components/ui";
 import { ShareControl } from "@/components/game/scorecard-views";
@@ -282,6 +283,7 @@ function CompetitionDetail({ competitionId, user, canManage, isSystemAdmin, onBa
   const [lowdownCount, setLowdownCount] = useState<1 | 2 | 3 | 4>(1);   // 212.141: scores that count in a Lowdown session
   const [playDate, setPlayDate] = useState(today());
   const [plannedMatches, setPlannedMatches] = useState("3");
+  const [plannedMatchesB, setPlannedMatchesB] = useState("3");   // 212.195: a Colosseum's second side — the sides need not be equal
   // 212.177: a session made FROM a tee time — its sign-ups are the field
   const [teeTimeId, setTeeTimeId] = useState<string>("");
   const [teeTimes, setTeeTimes] = useState<TeeTimeLite[]>([]);
@@ -377,9 +379,10 @@ function CompetitionDetail({ competitionId, user, canManage, isSystemAdmin, onBa
   const savePlannedSession = async () => {
     const order = (sessions?.reduce((m, s) => Math.max(m, s.session_order), 0) || 0) + 1;
     const enteredCount = Number(plannedMatches), points = Number(pointsPerMatch);
-    // 212.136: a Colosseum session plans PLAYERS A SIDE; its matches are that squared (6 a side = 36)
-    const count = format === "trifecta" ? enteredCount * 3 : format === "colosseum" ? enteredCount * enteredCount : enteredCount;
-    if (!Number.isInteger(enteredCount) || enteredCount < 1 || count > 100) { setErr(format === "colosseum" ? "Enter players a side between 1 and 10 (10 a side is 100 matches)." : `Enter a ${format === "trifecta" ? "foursome" : "match"} count between 1 and ${format === "trifecta" ? 33 : 100}.`); return; }
+    // 212.136 / 212.195: a Colosseum session plans the PLAYERS on each side; its matches are A × B (6 v 6 = 36, 5 v 4 = 20)
+    const enteredB = Number(plannedMatchesB);
+    const count = format === "trifecta" ? enteredCount * 3 : format === "colosseum" ? enteredCount * enteredB : enteredCount;
+    if (!Number.isInteger(enteredCount) || enteredCount < 1 || count > 100 || (format === "colosseum" && (!Number.isInteger(enteredB) || enteredB < 1))) { setErr(format === "colosseum" ? "Enter how many play on each side — up to 100 matches in all (10 v 10)." : `Enter a ${format === "trifecta" ? "foursome" : "match"} count between 1 and ${format === "trifecta" ? 33 : 100}.`); return; }
     if (!Number.isFinite(points) || points <= 0 || points > 10) { setErr("Points per match must be greater than 0 and no more than 10."); return; }
     setScheduleBusy(true); setErr(null);
     const values = {
@@ -397,10 +400,12 @@ function CompetitionDetail({ competitionId, user, canManage, isSystemAdmin, onBa
     setAdding(false); setEditingSessionId(null); setTeeTimeId(""); await load();
   };
 
+  // 212.195: the two sides of a Colosseum session, read back from its match count with its field (or the roster) as the guide
+  const colosseumSidesOf = (s: { id: string; planned_match_count: number }) => { const f = fields[s.id]; return cupColosseumSides(Number(s.planned_match_count), f ? f.inA.length : roster.filter((p) => p.team_key === "A").length, f ? f.inB.length : roster.filter((p) => p.team_key === "B").length); };
   const editPlannedSession = (session: CompetitionSession) => {
     setTeeTimeId(session.tee_time_id || "");
     setSessionName(session.name); setFormat(session.format); setPlayDate(session.play_date); setScrambleSize(((session.scramble_team_size ?? 2) as 2 | 3 | 4)); setLowdownCount(((session.lowdown_count ?? 1) as 1 | 2 | 3 | 4));
-    setPlannedMatches(String(session.format === "trifecta" ? session.planned_match_count / 3 : session.format === "colosseum" ? Math.round(Math.sqrt(session.planned_match_count)) : session.planned_match_count)); setPointsPerMatch(String(session.points_per_match));
+    setPlannedMatches(String(session.format === "trifecta" ? session.planned_match_count / 3 : session.format === "colosseum" ? colosseumSidesOf(session)[0] : session.planned_match_count)); if (session.format === "colosseum") setPlannedMatchesB(String(colosseumSidesOf(session)[1])); setPointsPerMatch(String(session.points_per_match));
     setEditingSessionId(session.id); setAdding(true); setErr(null);
   };
 
@@ -454,7 +459,7 @@ function CompetitionDetail({ competitionId, user, canManage, isSystemAdmin, onBa
       gameType: session.format,
       teamNames: { A: comp.team_a_name, B: comp.team_b_name },
       participantTeams,
-      competitionSession: { sessionId: session.id, competitionId: comp.id, name: session.name, sessionOrder: session.session_order, format: session.format, scrambleTeamSize: session.format === "scramble" || session.format === "lowdown" ? (session.scramble_team_size ?? 2) : undefined, lowdownCount: session.format === "lowdown" ? (session.lowdown_count ?? 1) : undefined, playDate: session.play_date, pointsPerMatch: Number(session.points_per_match), plannedMatchCount: Number(session.planned_match_count || 0) },
+      competitionSession: { sessionId: session.id, competitionId: comp.id, name: session.name, sessionOrder: session.session_order, format: session.format, scrambleTeamSize: session.format === "scramble" || session.format === "lowdown" ? (session.scramble_team_size ?? 2) : undefined, lowdownCount: session.format === "lowdown" ? (session.lowdown_count ?? 1) : undefined, playDate: session.play_date, pointsPerMatch: Number(session.points_per_match), plannedMatchCount: Number(session.planned_match_count || 0), scheduleLocked: comp.schedule_status === "locked" },
     }); }
     go();
   };
@@ -659,7 +664,7 @@ function CompetitionDetail({ competitionId, user, canManage, isSystemAdmin, onBa
         <label style={{ color: C.sage, fontSize: 11, fontWeight: 800 }}>SESSION NAME</label><input value={sessionName} onChange={(e) => setSessionName(e.target.value)} style={{ ...inputStyle, marginTop: 6 }} />
         <label style={{ display: "block", color: C.sage, fontSize: 11, fontWeight: 800, marginTop: 12 }}>FORMAT</label>
         <select disabled={!!editingSession?.game_id} value={format} onChange={(e) => { const f = e.target.value as CompetitionSession["format"]; setFormat(f); if (f === "colosseum" && !editingSessionId) setPointsPerMatch("0.25"); else if (format === "colosseum" && !editingSessionId) setPointsPerMatch("1"); }} style={{ ...inputStyle, marginTop: 6, opacity: editingSession?.game_id ? .65 : 1 }}><option value="fourball">Four-Ball</option><option value="alt_shot">Alternate Shot</option><option value="match">Singles</option><option value="trifecta">Trifecta</option><option value="scramble">Scramble</option><option value="colosseum">Colosseum</option><option value="lowdown">Lowdown</option></select>
-        {format === "colosseum" ? <div style={{ color: C.sage, fontSize: 11, marginTop: 6 }}>Everyone on one side plays everyone on the other, off the cards they already keep — 6 a side is 36 matches. Net v net on each player&apos;s own strokes. Points each is per match: at ¼ a match a 6-a-side session is worth 9 points.</div> : null}
+        {format === "colosseum" ? <div style={{ color: C.sage, fontSize: 11, marginTop: 6 }}>Everyone on one side plays everyone on the other, off the cards they already keep — 6 v 6 is 36 matches, and uneven sides are fine (5 v 4 is 20). Net v net on each player&apos;s own strokes. Points each is per match: at ¼ a match a 6-a-side session is worth 9 points.</div> : null}
         {format === "scramble" ? (
           <div style={{ marginTop: 12 }}>
             <label style={{ color: C.sage, fontSize: 11, fontWeight: 800 }}>PLAYERS PER TEAM</label>
@@ -684,20 +689,20 @@ function CompetitionDetail({ competitionId, user, canManage, isSystemAdmin, onBa
           </div>
         ) : null}
         <div style={{ marginTop: 12 }}><label style={{ color: C.sage, fontSize: 11, fontWeight: 800 }}>DATE</label><ShortDateInput value={playDate} onChange={setPlayDate} /></div>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 12 }}><label style={{ color: C.sage, fontSize: 11, fontWeight: 800 }}>{format === "trifecta" ? "FOURSOMES" : format === "colosseum" ? "PLAYERS A SIDE" : "MATCHES"}<input inputMode="numeric" value={plannedMatches} onChange={(e) => setPlannedMatches(e.target.value)} style={{ ...inputStyle, marginTop: 6 }} /></label><label style={{ color: C.sage, fontSize: 11, fontWeight: 800 }}>POINTS EACH<input inputMode="decimal" value={pointsPerMatch} onChange={(e) => setPointsPerMatch(e.target.value)} style={{ ...inputStyle, marginTop: 6 }} /></label></div>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 12 }}><label style={{ color: C.sage, fontSize: 11, fontWeight: 800 }}>{format === "trifecta" ? "FOURSOMES" : format === "colosseum" ? `${competition.team_a_name.toUpperCase()} PLAYERS` : "MATCHES"}<input inputMode="numeric" value={plannedMatches} onChange={(e) => setPlannedMatches(e.target.value)} style={{ ...inputStyle, marginTop: 6 }} /></label>{format === "colosseum" ? <label style={{ color: C.sage, fontSize: 11, fontWeight: 800 }}>{competition.team_b_name.toUpperCase()} PLAYERS<input data-colosseum-b inputMode="numeric" value={plannedMatchesB} onChange={(e) => setPlannedMatchesB(e.target.value)} style={{ ...inputStyle, marginTop: 6 }} /></label> : null}<label style={{ color: C.sage, fontSize: 11, fontWeight: 800 }}>POINTS EACH<input inputMode="decimal" value={pointsPerMatch} onChange={(e) => setPointsPerMatch(e.target.value)} style={{ ...inputStyle, marginTop: 6 }} /></label></div>
         <div style={{ color: C.sage, fontSize: 11, lineHeight: 1.45, marginTop: 10 }}>A halved match splits its value equally. Save every planned session, review the total, then lock the schedule before play.</div>
         <button disabled={scheduleBusy} onClick={savePlannedSession} style={{ ...btn(true), width: "100%", marginTop: 12 }}>{scheduleBusy ? "Saving…" : editingSessionId ? "Save schedule changes" : "Add to Ryder Cup schedule"}</button>
       </div> : null}
 
       {sessions === null ? <div style={{ color: C.sage }}>Loading sessions…</div> : sessions.length === 0 ? <div style={{ background: C.greenLight, borderRadius: 12, padding: 18, color: C.sage, textAlign: "center" }}>No sessions yet. Add Four-Ball, Alternate Shot, Singles or Trifecta.</div> : sessions.map((s) => (
         <div key={s.id} style={{ width: "100%", boxSizing: "border-box", background: C.greenLight, borderRadius: 12, padding: "13px 16px", marginBottom: 9 }}>
-          <button disabled={!s.game_id} onClick={() => s.game_id && onOpenGame(s.game_id)} style={{ width: "100%", background: "none", border: "none", padding: 0, textAlign: "left", cursor: s.game_id ? "pointer" : "default" }}><div style={{ display: "flex", alignItems: "center", gap: 10 }}><div style={{ flex: 1, minWidth: 0 }}><div style={{ color: C.cream, fontSize: 14, fontWeight: 800 }}>{s.name}</div><div style={{ color: C.sage, fontSize: 11, marginTop: 2 }}>{competitionFormatLabel(s.format)} · {formatDate(s.play_date)} · {s.format === "trifecta" ? `${s.planned_match_count / 3} foursomes · ` : s.format === "colosseum" ? `${Math.round(Math.sqrt(s.planned_match_count))} a side · ` : ""}{s.planned_match_count} × {fmtCompetitionPoints(Number(s.points_per_match))} pt · {s.game?.status === "ended" ? <b style={{ color: C.gold }}>FINAL</b> : <>{s.score.decidedCount}/{s.planned_match_count} final</>}</div></div>{s.game_id ? <><div style={{ color: C.cream, fontFamily: "Georgia, serif", fontSize: 18, fontWeight: 800 }}><span style={{ color: aColor }}>{fmtCompetitionPoints(s.score.projectedA)}</span><span style={{ color: C.sage, margin: "0 6px" }}>–</span><span style={{ color: bColor }}>{fmtCompetitionPoints(s.score.projectedB)}</span></div><span style={{ color: C.gold, fontSize: 18 }}>›</span></> : null}</div></button>
+          <button disabled={!s.game_id} onClick={() => s.game_id && onOpenGame(s.game_id)} style={{ width: "100%", background: "none", border: "none", padding: 0, textAlign: "left", cursor: s.game_id ? "pointer" : "default" }}><div style={{ display: "flex", alignItems: "center", gap: 10 }}><div style={{ flex: 1, minWidth: 0 }}><div style={{ color: C.cream, fontSize: 14, fontWeight: 800 }}>{s.name}</div><div style={{ color: C.sage, fontSize: 11, marginTop: 2 }}>{competitionFormatLabel(s.format)} · {formatDate(s.play_date)} · {s.format === "trifecta" ? `${s.planned_match_count / 3} foursomes · ` : s.format === "colosseum" ? `${cupColosseumSidesLabel(colosseumSidesOf(s))} · ` : ""}{s.planned_match_count} × {fmtCompetitionPoints(Number(s.points_per_match))} pt · {s.game?.status === "ended" ? <b style={{ color: C.gold }}>FINAL</b> : <>{s.score.decidedCount}/{s.planned_match_count} final</>}</div></div>{s.game_id ? <><div style={{ color: C.cream, fontFamily: "Georgia, serif", fontSize: 18, fontWeight: 800 }}><span style={{ color: aColor }}>{fmtCompetitionPoints(s.score.projectedA)}</span><span style={{ color: C.sage, margin: "0 6px" }}>–</span><span style={{ color: bColor }}>{fmtCompetitionPoints(s.score.projectedB)}</span></div><span style={{ color: C.gold, fontSize: 18 }}>›</span></> : null}</div></button>
           {s.tee_time_id ? (() => { const f = fields[s.id]; const tt = teeTimes.find((t) => t.id === s.tee_time_id); return <div data-session-field style={{ background: C.green, borderRadius: 10, padding: "8px 12px", marginTop: 9 }}>
             <div style={{ color: C.sage, fontSize: 11 }}>From tee time{tt ? ` #${tt.seq ?? "—"}${tt.course ? ` · ${tt.course}` : ""}` : ""}</div>
             {f ? <>
               <div style={{ color: C.cream, fontSize: 12, marginTop: 3 }}><b style={{ color: C.gold }}>Field: {f.inA.length + f.inB.length} of {roster.length} in</b> · {competition.team_a_name} {f.inA.length} · {competition.team_b_name} {f.inB.length}{f.maybe.length ? ` · ${f.maybe.length} maybe` : ""}</div>
               {f.out.length ? <div style={{ color: C.sage, fontSize: 11, marginTop: 2 }}>Sitting out: {f.out.map((p) => p.display_name).join(", ")}</div> : null}
-              {!s.game_id && f.inA.length !== f.inB.length ? <div style={{ color: C.gold, fontSize: 11, marginTop: 2 }}>Uneven sides — the captains decide the odd match.</div> : null}
+              {!s.game_id && s.format !== "colosseum" && f.inA.length !== f.inB.length ? <div style={{ color: C.gold, fontSize: 11, marginTop: 2 }}>Uneven sides — the captains decide the odd match.</div> : null}
             </> : <div style={{ color: C.sage, fontSize: 11, marginTop: 3 }}>Sign-ups not loaded.</div>}
           </div>; })() : null}
           {!s.game_id && s.format !== "colosseum" && (manage || iAmCaptain("A") || iAmCaptain("B") || plans[s.id]) ? (() => {

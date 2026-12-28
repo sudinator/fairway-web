@@ -5,10 +5,10 @@
 // when their last player moves. "Make balanced teams of 2 / 3 / 4" is a shortcut. Captains only: each player is their
 // own team. (A Ryder Cup scramble builds its matches in Setup → Groups — 212.5.) Saving also sets tee groups.
 import { noSplit } from "@/lib/no-split";
+import { playerTeams, TeamTag } from "@/components/game/team-tag";
 import React, { useState } from "react";
 import { sortByName } from "@/lib/names";
 import { C } from "@/lib/golf";
-import { teamColour } from "@/lib/game-colors";
 import { btn, inputStyle } from "@/components/ui";
 import { chBasis, pkey, scrambleMethodOf } from "@/lib/game-shape";
 import { scrambleTeamHandicap, customAllowanceFor } from "@/lib/scramble";
@@ -63,6 +63,8 @@ export function ScrambleTeamsBuilder({ game, players, readOnly, onSave, teamSize
   const ch = (p: Player) => Number(chBasis(p, game.course_par, nh >= 18 ? undefined : nh) ?? 0);
   const groups = (Array.isArray(game.foursomes) ? game.foursomes : []) as unknown as ScrambleGroup[];
   const cup = Array.isArray(game.teams) && game.teams.length === 2 ? cupSideNames(game) : null;
+  // 212.184 / 212.195: the Cup side after the name. A club game's own teams are what this screen picks — each row's selector says it
+  const sideOf = cup ? playerTeams(game, players) : () => null;
   const nameOfKey = (k: string) => byKey.get(k)?.display_name;
   const slots = slotsOf(groups, mode, mode === "match" ? cup : null, nameOfKey);
   const slotOf = (key: string) => slots.findIndex((t) => t.members.includes(key));
@@ -226,11 +228,7 @@ export function ScrambleTeamsBuilder({ game, players, readOnly, onSave, teamSize
           return (
             <div key={p.id} data-scramble-player={p.display_name} style={{ display: "flex", alignItems: "center", gap: 10, marginTop: i ? 8 : 0, paddingTop: i ? 8 : 0, borderTop: i ? `1px solid ${C.borderGreen}` : "none" }}>
               <span style={{ flex: 1, minWidth: 0, color: C.cream, fontSize: 13.5, fontWeight: 700 }}>
-                {p.display_name}{(() => {   // 212.184: the Cup side after the name, so teams are easy to build
-                  const ts = Array.isArray(game.teams) && game.teams.length === 2 ? (game.teams as { key: string; name: string; color?: string | null }[]) : null;
-                  const i = ts && p.team ? ts.findIndex((t) => t.key === p.team) : -1;
-                  return ts && i >= 0 ? <span data-team-tag={ts[i].key} style={{ color: teamColour(ts[i], i), fontSize: 11, fontWeight: 800, letterSpacing: .6, marginLeft: 6 }}>{ts[i].name.toUpperCase()}</span> : null;
-                })()}<span style={{ display: "block", color: C.sage, fontSize: 11, fontWeight: 500 }}>course hcp {ch(p).toFixed(1)}</span>
+                {p.display_name}<TeamTag team={sideOf(p)} /><span style={{ display: "block", color: C.sage, fontSize: 11, fontWeight: 500 }}>course hcp {ch(p).toFixed(1)}</span>
               </span>
               {!readOnly && onSetPlaysAlong ? (
                 <button data-plays-along={p.display_name} aria-pressed={false} title="Plays along: on the course on their own card, on no team" disabled={busy}
@@ -255,7 +253,7 @@ export function ScrambleTeamsBuilder({ game, players, readOnly, onSave, teamSize
           return (
             <div key={p.id} data-scramble-noshow={p.display_name} style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 8, paddingTop: 8, borderTop: `1px solid ${C.borderGreen}` }}>
               <span style={{ flex: 1, minWidth: 0, color: C.sage, fontSize: 13.5, fontWeight: 700 }}>
-                {p.display_name}<span style={{ display: "block", color: C.gold, fontSize: 11, fontWeight: 700 }}>{p.no_show ? "No-show" : "Plays along — own card, counts for nothing here"}{at >= 0 ? ` · still on ${slots[at].name}` : ""}</span>
+                {p.display_name}<TeamTag team={sideOf(p)} /><span style={{ display: "block", color: C.gold, fontSize: 11, fontWeight: 700 }}>{p.no_show ? "No-show" : "Plays along — own card, counts for nothing here"}{at >= 0 ? ` · still on ${slots[at].name}` : ""}</span>
               </span>
               {!readOnly && !p.no_show && p.plays_along && onSetPlaysAlong ? (
                 <button data-plays-along={p.display_name} aria-pressed title="Playing along — tap to count them again" disabled={busy} onClick={() => void onSetPlaysAlong(p, false)}

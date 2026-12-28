@@ -64,6 +64,7 @@
     "lib/lowdown-ledger.test.tsx",
     "lib/uneven-cup-workflow.test.tsx",
     "lib/screen-workflow-uneven.test.tsx",
+    "lib/team-tags-colosseum.test.tsx",
     "lib/groups-start-over.test.tsx",
     "lib/names.test.ts",
     "lib/late-scores.test.ts",

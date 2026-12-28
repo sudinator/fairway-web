@@ -290,6 +290,7 @@ psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$ROOT/ci/assert-plays-along.sql"   # 02
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$ROOT/ci/assert-session-final.sql"   # 0262: closed tee time, final session, who is in a round
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$ROOT/ci/assert-uneven-cup-workflow.sql"   # 212.190: the uneven Cup, end to end
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$ROOT/ci/assert-singles-double-up.sql"   # 0263: singles double-up
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$ROOT/ci/assert-uneven-colosseum.sql"   # 212.195: a 5 v 4 Colosseum
 BNN_DISPOSABLE_DATABASE=1 bash "$ROOT/ci/test_daily_stale_concurrency.sh" "$DB_URL"
 
 # 211.2: THE SECURITY CONTRACT — every table, rule, permission and privileged function, against the snapshot

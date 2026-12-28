@@ -5,7 +5,7 @@
  */
 import type { GameTypeOpt } from "./game-create";
 import { scrambleTeamSizes } from "./scramble-teams";
-import { groupShapesOk, allowsOneShortGroup, fieldFitsTeamGroups, teamGroupFieldSizes } from "./grouping";
+import { teamSizesFitGroups, groupShapesOk, allowsOneShortGroup, fieldFitsTeamGroups, teamGroupFieldSizes } from "./grouping";
 import type { CreateGameSection } from "@/components/game/setup/create-game-workspace";
 
 /** Formats whose Create flow is one step. Moved family by family, each after the owner approves it on staging. */
@@ -230,23 +230,32 @@ export function groupsFromMatches(pairings: { a: string; b: string }[]): Map<str
 export function cupSessionHint(format: "fourball" | "alt_shot" | "match" | "trifecta" | "scramble" | "colosseum" | "lowdown", scrambleTeamSize: number | undefined, sides: (string | null)[], nameA: string, nameB: string): { text: string; ok: boolean } {
   const a = sides.filter((x) => x === "A").length, b = sides.filter((x) => x === "B").length;
   const who = `${nameA} ${a} · ${nameB} ${b}`;
-  if (format === "match") return a === b && a > 0 ? { text: `${who} — ${a} singles ${a === 1 ? "match" : "matches"}.`, ok: true } : { text: `${who} — singles need the same number a side; untick the player sitting out.`, ok: false };
+  if (!a || !b) return { text: `${who} — both sides need players.`, ok: false };
+  // 212.195 (owner, Dec 27): uneven sides are allowed, so the hint says how they play — it used to ask for even teams.
+  // `sides` leaves out anyone already playing along.
+  if (format === "match") return a === b ? { text: `${who} — ${a} singles ${a === 1 ? "match" : "matches"}.`, ok: true }
+    : { text: `${who} — uneven sides: one ${a < b ? nameA : nameB} player can play two matches, or mark the odd player as playing along on the Teams step.`, ok: Math.abs(a - b) === 1 };
   // 212.136: a Cup Colosseum — everyone on one side plays everyone on the other; the sides need not be equal
-  if (format === "colosseum") return a === b && a > 0 ? { text: `${who} — ${a * b} matches (everyone on each side plays everyone on the other).`, ok: true } : { text: `${who} — a Ryder Cup Colosseum needs the same number a side, as the session was planned; untick the player sitting out.`, ok: false };
+  if (format === "colosseum") return { text: `${who} — ${a * b} ${a * b === 1 ? "match" : "matches"} (everyone on each side plays everyone on the other).${a === b ? "" : " Uneven sides are fine."}`, ok: true };
+  if ((format === "fourball" || format === "trifecta") && a !== b && teamSizesFitGroups(format, a, b)) return { text: `${who} — ${Math.ceil(Math.max(a, b) / 2)} ${Math.max(a, b) <= 2 ? "group" : "groups"}, one of them 2 v 1.`, ok: true };
   const teamed = format === "scramble" || format === "lowdown";   // 212.141: a Lowdown session's teams are the session's size, as a scramble's
   const unit = teamed ? (scrambleTeamSize ?? 2) : 2;
   const label = teamed ? `teams of ${unit}` : "pairs";
   if (a === b && a > 0 && a % unit === 0) return { text: `${who} — ${a / unit} ${a / unit === 1 ? "match" : "matches"} of ${label}.`, ok: true };
   const fix = (n: number) => n % unit === 0 ? "" : `untick ${n % unit} (${n - (n % unit)} play)`;
-  return { text: `${who} — a ${format === "scramble" ? `scramble of ${label}` : format === "lowdown" ? `Lowdown of ${label}` : "2 v 2 session"} needs the same number a side in ${label}: ${[a % unit ? `${nameA}: ${fix(a)}` : "", b % unit ? `${nameB}: ${fix(b)}` : ""].filter(Boolean).join("; ") || "untick the player sitting out on each side"}.`, ok: false };
+  return { text: `${who} — a ${format === "scramble" ? `scramble of ${label}` : format === "lowdown" ? `Lowdown of ${label}` : "2 v 2 session"} needs the same number a side in ${label}: ${[a % unit ? `${nameA}: ${fix(a)}` : "", b % unit ? `${nameB}: ${fix(b)}` : ""].filter(Boolean).join("; ") || "untick the player sitting out on each side"} — or mark them as playing along on the Teams step.`, ok: false };
 }
 
 /** 212.68 — Review's planned-match line: the session planned N matches; the line-up makes M (a trifecta foursome = 3). */
-export function plannedMatchesLine(planned: number | undefined, made: number, along?: string[]): { ok: boolean; warn?: boolean; value: string } {
+export function plannedMatchesLine(planned: number | undefined, made: number, along?: string[], grow?: "open" | "locked"): { ok: boolean; warn?: boolean; value: string } {
   if (!planned) return { ok: true, value: `${made} ${made === 1 ? "match" : "matches"}` };
   if (made === planned) return { ok: true, value: `${made} of ${planned} planned ✓` };
   // 212.186 (owner, Dec 27): FEWER matches than planned is a notice, not a block — someone plays along or a side is short,
   // and creating the game sets the session to what was made (logged). MORE than planned still blocks: wrong format or roster.
   if (made > 0 && made < planned) return { ok: true, warn: true, value: `${made} ${made === 1 ? "match" : "matches"} — the session planned ${planned}; creating the game sets it to ${made}${along?.length ? ` (${along.join(", ")} ${along.length === 1 ? "plays" : "play"} along)` : ""}` };
+  // 212.195: a Colosseum's matches ARE its field (A × B), so a bigger field than planned isn't a mistake (`grow`): the session
+  // follows it while the Cup schedule is open; a locked schedule can't gain points (0262), so say how to go on
+  if (made > planned && grow === "open") return { ok: true, warn: true, value: `${made} matches — the session planned ${planned}; creating the game sets it to ${made}, so the Cup has more points to play for` };
+  if (made > planned && grow === "locked") return { ok: false, value: `${made} matches — the session planned ${planned} and the Cup schedule is locked. Reopen the schedule to add matches, or mark a player as playing along` };
   return { ok: false, value: `${made} ${made === 1 ? "match" : "matches"} — the session planned ${planned}` };
 }

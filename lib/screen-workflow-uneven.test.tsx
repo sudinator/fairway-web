@@ -128,7 +128,7 @@ async function fillSide(el: HTMLElement, side: "A" | "B", perSide: number, nRows
   }
 }
 
-type Case = { label: string; format: CompetitionSession["format"]; nA: number; nB: number; along?: number[]; second?: number; teamSize?: number; rowsExpected: number; matches: number; planned?: number; createSteps: string[]; review: string };
+type Case = { label: string; format: CompetitionSession["format"]; nA: number; nB: number; along?: number[]; second?: number; teamSize?: number; rowsExpected: number; matches: number; planned?: number; createSteps: string[]; review: string; noPanel?: boolean; locked?: boolean; setsTo?: number; blocked?: boolean };
 const CASES: Case[] = [
   { label: "singles 3 v 2, Blue's odd player doubles up", format: "match", nA: 3, nB: 2, second: 4, rowsExpected: 3, matches: 3, createSteps: ["Course", "Game", "Players", "Teams", "Review"], review: "3 of 3 planned ✓" },
   { label: "singles 3 v 2, Red's odd player plays along", format: "match", nA: 3, nB: 2, along: [3], rowsExpected: 2, matches: 2, createSteps: ["Course", "Game", "Players", "Teams", "Review"], review: "2 of 2 planned ✓" },
@@ -138,6 +138,11 @@ const CASES: Case[] = [
   { label: "four-ball 5 v 4, one plays along", format: "fourball", nA: 5, nB: 4, along: [5], rowsExpected: 2, matches: 2, createSteps: ["Course", "Game", "Players", "Teams", "Review"], review: "2 of 2 planned ✓" },
   { label: "scramble (pairs) 5 v 4, one plays along", format: "scramble", nA: 5, nB: 4, along: [5], teamSize: 2, rowsExpected: 2, matches: 2, createSteps: ["Course", "Game", "Players", "Teams", "Review"], review: "2 of 2 planned ✓" },
   { label: "Lowdown (pairs) 5 v 4, one plays along", format: "lowdown", nA: 5, nB: 4, along: [5], teamSize: 2, rowsExpected: 2, matches: 2, createSteps: ["Course", "Game", "Players", "Teams", "Review"], review: "2 of 2 planned ✓" },
+  // 212.195 (owner, Dec 27: "the Colosseum doesn't work when it is uneven teams"): no pairings to plan, matches = A × B
+  ...([["3 v 3 as planned", 3, 3, 9, "9 of 9 planned ✓"], ["3 v 2 as planned", 3, 2, 6, "6 of 6 planned ✓"], ["2 v 3 as planned", 2, 3, 6, "6 of 6 planned ✓"], ["5 v 4 planned as 5 a side", 5, 4, 25, "creating the game sets it to 20", 20], ["5 v 4 planned as 4 a side", 5, 4, 16, "creating the game sets it to 20", 20]] as [string, number, number, number, string, number?][])
+    .map(([l, nA, nB, matches, review, setsTo]): Case => ({ label: `Colosseum ${l}`, format: "colosseum", nA, nB, rowsExpected: 0, matches, createSteps: ["Course", "Game", "Players", "Teams", "Review"], review, noPanel: true, setsTo })),
+  { label: "Colosseum 5 v 4 planned as 4 a side, schedule locked", format: "colosseum", nA: 5, nB: 4, rowsExpected: 0, matches: 16, createSteps: ["Course", "Game", "Players", "Teams", "Review"], review: "the Cup schedule is locked", noPanel: true, locked: true, blocked: true },
+  { label: "Colosseum 3 v 2, one plays along", format: "colosseum", nA: 3, nB: 2, along: [3], rowsExpected: 0, matches: 4, createSteps: ["Course", "Game", "Players", "Teams", "Review"], review: "4 of 4 planned ✓", noPanel: true },
   { label: "alternate shot 5 v 4, one plays along", format: "alt_shot", nA: 5, nB: 4, along: [5], rowsExpected: 2, matches: 2, createSteps: ["Course", "Game", "Players", "Teams", "Review"], review: "2 of 2 planned ✓" },
 ];
 
@@ -173,6 +178,9 @@ const saved: Record<string, SaveBody> = {};
     const perSide = c.format === "match" ? 1 : 2;
     try {
       // who plays along is set first (a chip per player, rendered)
+      if (c.noPanel) { ok((el.textContent || "").includes("nothing to pair"), `${c.label}: the panel says there is nothing to pair`); throw new Error("no-panel"); }
+      // 212.195: the plays-along chips mix both sides — each says its team
+      ok([...A, ...B].every((id) => (el.querySelector(`[data-play-along="${id}"] [data-team-tag]`)?.textContent || "") === (A.includes(id) ? "RED" : "BLUE")), `${c.label}: every plays-along chip carries its team`);
       for (const i of c.along ?? []) await click(el, names[uid(i)]);
       ok(rows(el) === c.rowsExpected, `${c.label}: the panel shows ${c.rowsExpected} match rows (got ${rows(el)})`);
       await fillSide(el, "A", perSide, c.rowsExpected);
@@ -182,19 +190,20 @@ const saved: Record<string, SaveBody> = {};
       await click(el, "Confirm Red"); await click(el, "Confirm Blue");
       ok(!!server.plan.a_confirmed_at && !!server.plan.b_confirmed_at && (el.textContent || "").includes("RED CONFIRMED · BLUE CONFIRMED"), `${c.label}: both captains confirmed on screen`);
       if (c.second) ok(server.plan.matches.filter((m) => m.b.includes(uid(c.second!))).length === 2, `${c.label}: ${names[uid(c.second)]} is in two matches on the server`);
-    } catch (e) { ok(false, `${c.label}: panel — ${(e as Error).message}`); t.unmount?.(); continue; }
+    } catch (e) { if ((e as Error).message !== "no-panel") { ok(false, `${c.label}: panel — ${(e as Error).message}`); t.unmount?.(); continue; } }
     const panelRows = rows(el);
     t.unmount?.();
 
     // ── stage 2: Create Game from the session, with the seed the Cup page builds (components/competitions createSessionGame)
-    const lineup = planToLineup(server.plan, c.format, A, B);
+    const lineup = c.noPanel ? undefined : planToLineup(server.plan, c.format, A, B);
     const seed = { teeTimeId: "tt-1", lineup, playDate: "2027-01-15", course: null, memberIds: [...A, ...B], rosterIds: [...A, ...B], guests: [], name: "Trip Cup · Day 1", gameType: c.format,
       teamNames: { A: "Red", B: "Blue" }, participantTeams: Object.fromEntries([...A.map((id) => [id, "A"]), ...B.map((id) => [id, "B"])]),
-      competitionSession: { sessionId: "sess-1", competitionId: "cup-1", name: "Day 1", sessionOrder: 1, format: c.format, scrambleTeamSize: c.teamSize, playDate: "2027-01-15", pointsPerMatch: 1, plannedMatchCount: c.planned ?? c.matches } };
-    const bodies: unknown[] = []; const calls: string[] = [];
+      competitionSession: { sessionId: "sess-1", competitionId: "cup-1", name: "Day 1", sessionOrder: 1, format: c.format, scrambleTeamSize: c.teamSize, playDate: "2027-01-15", pointsPerMatch: 1, plannedMatchCount: c.planned ?? c.matches, scheduleLocked: !!c.locked } };
+    const bodies: unknown[] = []; const calls: string[] = []; const adjusts: { p_count: number }[] = [];
     (globalThis as { fetch: unknown }).fetch = async (input: string | URL, init?: { body?: string }) => {
       const url = String(input); calls.push(url); const body = init?.body ? JSON.parse(init.body) : null;
       const json = (d: unknown) => new Response(JSON.stringify(d), { status: 200, headers: { "content-type": "application/json", "content-range": "0-99/*" } });
+      if (url.includes("/rpc/set_session_actual_matches")) adjusts.push(body);
       if (url.includes("/rpc/create_game_complete")) { bodies.push(body); return json("11111111-1111-1111-1111-111111111111"); }
       if (url.includes("/rest/v1/competition_sessions")) return new Response(JSON.stringify({ id: "sess-1" }), { status: 200, headers: { "content-type": "application/json" } });
       if (url.includes("/rest/v1/group_courses")) return json([{ course_id: "c1" }]);
@@ -213,8 +222,34 @@ const saved: Record<string, SaveBody> = {};
       await click(e, "Oak Hollow"); await cont();
       ok(JSON.stringify(stepBar()) === JSON.stringify(c.createSteps), `${c.label}: Create's steps ${c.createSteps.join(" › ")} (got ${stepBar().join(" › ")})`);
       await cont();   // Players: the field is ticked by the seed
+      const hint = e.querySelector("[data-player-count-hint]")?.textContent || "";
+      if (c.format === "colosseum") ok(hint.startsWith("✓") && !/same number|untick/.test(hint) && hint.includes(`${c.nA * c.nB} matches`), `${c.label}: the Players step accepts the field as it is (got "${hint}")`);
+      ok([...A, ...B].every((id) => [...e.querySelectorAll("label")].some((l) => (l.textContent || "").includes(names[id]) && (l.querySelector("[data-team-tag]")?.textContent || "") === (A.includes(id) ? "RED" : "BLUE"))), `${c.label}: Players step — every name carries its team`);
       const alongOnScreen = [...e.querySelectorAll("[data-plays-along]")].filter((b) => (b.textContent || "").includes("✓")).length;
       await cont();   // Teams
+      if (c.noPanel) for (const i of c.along ?? []) { await act(async () => { (e.querySelector(`[data-plays-along="${names[uid(i)]}"]`) as HTMLButtonElement).click(); }); await flush(); }
+      // 212.195 (owner, Dec 27): wherever players are put into groups or teams, the team follows the name — every format
+      {
+        const teamName = (id: string) => (A.includes(id) ? "Red" : "Blue"); const inGame = [...A, ...B].filter((id) => !(c.along ?? []).map(uid).includes(id));
+        if (c.format === "scramble" || c.format === "lowdown") {
+          const teamsBefore = e.querySelectorAll("[data-scramble-team]").length;
+          await click(e, "Rebalance");
+          ok(teamsBefore === 2 * c.matches && e.querySelectorAll("[data-scramble-team]").length === teamsBefore, `${c.label}: Rebalance keeps all ${2 * c.matches} teams (before ${teamsBefore}, after ${e.querySelectorAll("[data-scramble-team]").length})`);
+          await click(e, "Pick my own");
+          const bad = [...A, ...B].filter((id) => (e.querySelector(`[data-scramble-player="${names[id]}"] [data-team-tag], [data-scramble-noshow="${names[id]}"] [data-team-tag]`)?.textContent || "") !== teamName(id).toUpperCase());
+          ok(!bad.length, `${c.label}: Teams step — every name carries its Cup team (missing: ${bad.map((id) => names[id]).join(", ") || "none"})`);
+        }
+        if (["match", "colosseum", "lowdown"].includes(c.format)) {
+          const card = [...e.querySelectorAll("div")].filter((d) => (d.textContent || "").startsWith("GROUPS · WHO TEES OFF TOGETHER")).pop()?.parentElement as HTMLElement | undefined;
+          const text = (card?.textContent || ""); const bad = [...A, ...B].filter((id) => !text.includes(names[id] + teamName(id).toUpperCase()));
+          ok(!!card && !bad.length, `${c.label}: Groups — every name is followed by its team (missing: ${bad.map((id) => names[id]).join(", ") || "none"})`);
+        } else if (c.format !== "scramble") {
+          const opts = [...e.querySelectorAll<HTMLSelectElement>('select[aria-label^="Group "]')].flatMap((x) => options(x).map((o) => o.label));
+          const bad = inGame.filter((id) => !opts.some((o) => o.startsWith(`${names[id]} · ${teamName(id)} · PH`)));
+          ok(!bad.length, `${c.label}: Groups — every choice in the pickers names the team (missing: ${bad.map((id) => names[id]).join(", ") || "none"})`);
+          for (const i of c.along ?? []) ok((e.querySelector("[data-plays-along-riders] [data-team-tag]")?.textContent || "") === teamName(uid(i)).toUpperCase(), `${c.label}: the rider carries their team`);
+        }
+      }
       const alongTeams = [...e.querySelectorAll("[data-plays-along]")].filter((b) => (b.textContent || "").includes("✓")).length;
       ok((c.along ?? []).length === 0 || alongTeams === (c.along ?? []).length, `${c.label}: who plays along arrives ticked "Along" on the Teams step (${alongTeams} ticked, ${alongOnScreen} on Players)`);
       // alternate shot: each group's "tees off first" is chosen here (a select per side, rendered once the groups exist)
@@ -222,16 +257,23 @@ const saved: Record<string, SaveBody> = {};
       await cont();   // Review
       const rv = e.querySelector("[data-one-step-review]")?.textContent || "";
       ok(rv.includes(c.review), `${c.label}: Review reads "${c.review}" (got "${rv.slice(0, 200)}")`);
+      if (c.blocked) {
+        const go = [...e.querySelectorAll("button")].find((x) => (x.textContent || "").trim() === "Create game") as HTMLButtonElement;
+        ok(go.disabled && rv.includes("Reopen the schedule"), `${c.label}: Create is off and Review says how to go on`);
+        r.unmount(); continue;
+      }
       await click(e, "Create game");
+      ok(c.setsTo == null ? adjusts.length === 0 : adjusts.length === 1 && adjusts[0].p_count === c.setsTo, `${c.label}: ${c.setsTo == null ? "the session's count is left alone" : `the session is set to ${c.setsTo}`} (got ${JSON.stringify(adjusts)})`);
       const b = bodies[0] as { p_players?: { id: string; user_id: string; plays_along?: boolean }[]; p_game?: { pairings?: { a: string; b: string }[]; teams?: { key: string; name: string }[]; game_type?: string; course_par?: number; holes_meta?: unknown }; p_teams?: unknown[]; p_foursomes?: unknown[] } | undefined;
       ok(!!b, `${c.label}: Create made its one save`);
       if (!b) throw new Error("no save");
       saved[c.label] = b as unknown as SaveBody;
       const ps = b.p_players ?? [];
       const grouped = new Set(((b as { p_groups?: { player: string; group: number }[] }).p_groups ?? []).map((g) => g.player));
-      ok(ps.length === A.length + B.length && ps.every((p) => grouped.has(p.id)), `${c.label}: every one of the ${A.length + B.length} players is saved WITH a group/card (${ps.filter((p) => !grouped.has(p.id)).length} without)`);
+      ok(ps.length === A.length + B.length && (c.format === "colosseum" ? true : ps.every((p) => grouped.has(p.id))), `${c.label}: every one of the ${A.length + B.length} players is saved WITH a group/card (${ps.filter((p) => !grouped.has(p.id)).length} without)`);
       ok(ps.filter((p) => p.plays_along).map((p) => p.user_id).sort().join() === (c.along ?? []).map(uid).sort().join(), `${c.label}: plays-along saved for exactly ${(c.along ?? []).map((i) => names[uid(i)]).join(", ") || "nobody"}`);
-      const made = c.format === "match" ? (b.p_game?.pairings ?? []).length : (b.p_foursomes ?? []).length;
+      if (c.format === "colosseum") ok(((b.p_teams ?? []) as { team: string }[]).filter((x) => x.team === "A").length === c.nA && ((b.p_teams ?? []) as { team: string }[]).filter((x) => x.team === "B").length === c.nB, `${c.label}: saved with ${c.nA} on Red and ${c.nB} on Blue`);
+      const made = c.format === "colosseum" ? c.matches : c.format === "match" ? (b.p_game?.pairings ?? []).length : (b.p_foursomes ?? []).length;
       ok(made === c.matches, `${c.label}: ${c.matches} matches saved (got ${made})`);
       // ── stage 3: the GAME ROOM, booted offline from the save (the snapshot the app keeps), as Amit on his primary device.
       // Amit enters his own 18 holes THROUGH THE SCREEN (tap a hole, tap the strokes, Save & next); the other cards are
@@ -342,5 +384,5 @@ const saved: Record<string, SaveBody> = {};
     cup.unmount();
   }
   for (const line of results) console.log("  · " + line);
-  report("uneven Cup workflow — through the screens (212.193–194)");
+  report("uneven Cup workflow — through the screens (212.193–195)");
 })();

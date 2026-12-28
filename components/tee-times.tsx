@@ -389,7 +389,7 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
       setBusy(true); setActionErr(null);
       try {
         const [{ data: comp }, { data: full }, { data: rosterRows }, { data: planRow }] = await Promise.all([
-          supabase.from("competitions").select("id, name, team_a_name, team_b_name").eq("id", session.competition_id).maybeSingle(),
+          supabase.from("competitions").select("id, name, team_a_name, team_b_name, schedule_status").eq("id", session.competition_id).maybeSingle(),
           supabase.from("competition_sessions").select("*").eq("id", session.id).maybeSingle(),
           supabase.from("competition_players").select("user_id, team_key, display_name").eq("competition_id", session.competition_id),   // bounded: one Cup's roster
           supabase.from("competition_session_pairings").select("matches, play_along, a_confirmed_at, b_confirmed_at").eq("session_id", session.id).maybeSingle(),
@@ -422,7 +422,7 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
           teamNames: { A: comp.team_a_name, B: comp.team_b_name }, participantTeams,
           competitionSession: { sessionId: full.id, competitionId: comp.id, name: full.name, sessionOrder: full.session_order, format: full.format,
             scrambleTeamSize: full.format === "scramble" || full.format === "lowdown" ? (full.scramble_team_size ?? 2) : undefined, lowdownCount: full.format === "lowdown" ? (full.lowdown_count ?? 1) : undefined,
-            playDate: full.play_date, pointsPerMatch: Number(full.points_per_match), plannedMatchCount: Number(full.planned_match_count || 0) },
+            playDate: full.play_date, pointsPerMatch: Number(full.points_per_match), plannedMatchCount: Number(full.planned_match_count || 0), scheduleLocked: comp.schedule_status === "locked" },
         });
       } catch (e) { setActionErr(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
     };

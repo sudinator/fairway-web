@@ -59,6 +59,16 @@ export function colosseumMatchCountFor(game: { game_type: string; teams?: unknow
   const field = players.filter(inField);
   return isCupColosseum(game) ? cupColosseumMatchCount(field) : colosseumMatchCount(field.length);
 }
+/** 212.195: a Cup Colosseum session stores its MATCHES (A × B); this reads the two sides back — the field's own sizes when
+ *  they make that many, otherwise the closest pair of numbers that does (20 → 5 v 4), the bigger number on the bigger side. */
+export function cupColosseumSides(matches: number, fieldA = 0, fieldB = 0): [number, number] {
+  if (fieldA > 0 && fieldB > 0 && fieldA * fieldB === matches) return [fieldA, fieldB];
+  let small = Math.max(1, Math.floor(Math.sqrt(matches)));
+  while (small > 1 && matches % small !== 0) small--;
+  const big = matches / small;
+  return fieldB > fieldA ? [small, big] : [big, small];
+}
+export const cupColosseumSidesLabel = ([a, b]: [number, number]) => (a === b ? `${a} a side` : `${a} v ${b}`);
 /** "5½", "½", "3" — the one printer for Colosseum points (view, live page, recap, game list). */
 export const fmtHalf = (n: number) => (n % 1 === 0 ? String(n) : `${Math.floor(n) || ""}½`);
 

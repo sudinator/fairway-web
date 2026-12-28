@@ -1,5 +1,6 @@
 "use client";
 import { noSplit } from "@/lib/no-split";
+import { playerTeams, TeamTag } from "@/components/game/team-tag";
 import { scoringDeviceHolder, holderPhrase, subscribeScoringDevice } from "@/lib/scoring-device";
 import { askConfirm } from "@/components/confirm";
 import { scrambleResults } from "@/lib/scramble-game";
@@ -982,13 +983,12 @@ export function GroupsBuilder({ game, players, onSetTeeGroup, onSetUnitGroup, on
 
   // 212.184 (owner, Dec 27: "put the team name after each player so it is easier to create groups" — every team format,
   // Cup or not): the team's name in its colour after the name, wherever a player is listed here
-  const teamsOf = Array.isArray(game.teams) && game.teams.length === 2 ? (game.teams as { key: string; name: string; color?: string | null }[]) : null;
-  const teamTag = (p: { team?: string | null; plays_along?: boolean | null }) => {
+  // 212.195: the shared tag — also a club Lowdown's own teams, which no player row carries
+  const teamOf = playerTeams(game, players);
+  const teamTag = (p: Player) => {
     // 212.186: a player who plays along is tagged so nobody looks for their match
     const along = p.plays_along ? <span data-plays-along-tag style={{ color: C.gold, fontSize: 11, fontWeight: 800, letterSpacing: .6, marginLeft: 6, whiteSpace: "nowrap" }}>PLAYS ALONG</span> : null;
-    if (!teamsOf || !p.team) return along;
-    const i = teamsOf.findIndex((t) => t.key === p.team); if (i < 0) return along;
-    return <><span data-team-tag={teamsOf[i].key} style={{ color: teamColour(teamsOf[i], i), fontSize: 11, fontWeight: 800, letterSpacing: .6, marginLeft: 6, whiteSpace: "nowrap" }}>{teamsOf[i].name.toUpperCase()}</span>{along}</>;
+    return <><TeamTag team={teamOf(p)} />{along}</>;
   };
   const unitGroup = (u: Unit): number | null => {
     const gs = Array.from(new Set(u.members.map((m) => m.tee_group ?? null)));
@@ -1139,6 +1139,8 @@ export function TeamGroupsBuilder({ game, players, onSetTeeGroup, onSetTeamGroup
   randomizing: boolean;
 }) {
   const teams = game.teams!;
+  const teamOf = playerTeams(game, players);   // 212.195
+  const teamNameOfPlayer = (p: Player | null) => { const t = p ? teamOf(p) : null; return t ? ` · ${t.name}` : ""; };
   // 212.5: players per side in each group — 2 for four-ball / alternate shot / trifecta; a Ryder Cup scramble
   // session's own size (2, 3 or 4)
   const perSide = game.game_type === "scramble" ? Number(game.scramble_team_size) || 2 : 2;
@@ -1174,7 +1176,7 @@ export function TeamGroupsBuilder({ game, players, onSetTeeGroup, onSetTeamGroup
         style={{ ...inputStyle, width: "100%", minWidth: 0, padding: "8px 12px", fontSize: 12 }}
       >
         <option value="">{current ? "Move to unassigned" : "Select player…"}</option>
-        {choices.sort(byName).map((p) => <option key={p.id} value={p.id}>{label(p)}{p.tee_group != null && p.id !== current?.id ? ` · Group ${p.tee_group}` : ""}</option>)}
+        {choices.sort(byName).map((p) => <option key={p.id} value={p.id}>{p.display_name}{teamNameOfPlayer(p)} · PH {ph(p)}{p.tee_group != null && p.id !== current?.id ? ` · Group ${p.tee_group}` : ""}</option>)}
       </select>
     );
   };
@@ -1215,7 +1217,7 @@ export function TeamGroupsBuilder({ game, players, onSetTeeGroup, onSetTeamGroup
       {along.length ? <div data-plays-along-riders style={{ marginTop: 10, padding: "8px 12px", borderBottom: `1px solid ${C.borderGreen}` }}>
         <div style={{ color: C.gold, fontSize: 11, fontWeight: 800, letterSpacing: 1 }}>PLAYS ALONG</div>
         <div style={{ color: C.sage, fontSize: 11, marginTop: 4, lineHeight: 1.4 }}>In no match — pick the group they ride with (their scores go on that group's card), or a group of their own.</div>
-        {along.map((p) => <label key={p.id} style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 8, color: C.cream, fontSize: 13, fontWeight: 700 }}><span style={{ flex: 1, minWidth: 0 }}>{p.display_name}</span>
+        {along.map((p) => <label key={p.id} style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 8, color: C.cream, fontSize: 13, fontWeight: 700 }}><span style={{ flex: 1, minWidth: 0 }}>{p.display_name}<TeamTag team={teamOf(p)} /></span>
           <select aria-label={`Group for ${p.display_name}`} value={p.tee_group ?? ""} disabled={!onSetTeeGroup || scoringStarted} onChange={(e) => void onSetTeeGroup?.(p, e.target.value === "" ? null : Number(e.target.value))} style={{ ...inputStyle, width: 150, flexShrink: 0, padding: "8px 12px", fontSize: 12 }}>
             <option value="">Pick a group…</option>
             {Array.from({ length: groupCount }, (_, i) => i + 1).map((g) => <option key={g} value={g}>Rides with group {g}</option>)}
@@ -1235,9 +1237,9 @@ export function TeamGroupsBuilder({ game, players, onSetTeeGroup, onSetTeamGroup
             <div style={{ display: "flex", color: teamColour(t, ti), fontSize: 12, fontWeight: 800, marginBottom: 7 }}><span>{t.name}</span><span style={{ marginLeft: "auto", color: C.sage, fontSize: 11 }}>{sides[ti].length}/{perSide} selected</span></div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(145px,1fr))", gap: 7 }}>{Array.from({ length: perSide }, (_, slot) => <React.Fragment key={slot}>{selectFor(t.key, group, slot)}</React.Fragment>)}</div>
           </div>)}
-          {extras.map((p) => <button key={p.id} disabled={scoringStarted} onClick={() => void onSetTeamGroupSlot?.(p, null, group)} style={{ ...btn(false), width: "100%", marginTop: 7, color: C.overRedDark, fontSize: 11, opacity: scoringStarted ? .62 : 1 }}>Move extra player {p.display_name} to unassigned</button>)}
+          {extras.map((p) => <button key={p.id} disabled={scoringStarted} onClick={() => void onSetTeamGroupSlot?.(p, null, group)} style={{ ...btn(false), width: "100%", marginTop: 7, color: C.overRedDark, fontSize: 11, opacity: scoringStarted ? .62 : 1 }}>Move extra player {p.display_name}{teamNameOfPlayer(p)} to unassigned</button>)}
           {game.game_type === "alt_shot" && ready && f ? <div style={{ marginTop: 10, borderTop: `1px solid ${C.borderGreen}`, paddingTop: 9 }}>
-            {(["a", "b"] as const).map((side, si) => <label key={side} style={{ display: "block", color: C.sage, fontSize: 11, marginTop: si ? 8 : 0 }}>{teams[si].name} · tees off first<select value={(side === "a" ? f.a_first : f.b_first) || ""} onChange={(e) => e.target.value && onSetAltShotFirstDriver?.(f.id, side, e.target.value)} style={{ ...inputStyle, width: "100%", marginTop: 3, padding: "8px 12px", fontSize: 12 }}><option value="">Select player…</option>{f[side].map((id) => <option key={id} value={id}>{byKey(id)?.display_name || id}</option>)}</select></label>)}
+            {(["a", "b"] as const).map((side, si) => <label key={side} style={{ display: "block", color: C.sage, fontSize: 11, marginTop: si ? 8 : 0 }}>{teams[si].name} · tees off first<select value={(side === "a" ? f.a_first : f.b_first) || ""} onChange={(e) => e.target.value && onSetAltShotFirstDriver?.(f.id, side, e.target.value)} style={{ ...inputStyle, width: "100%", marginTop: 3, padding: "8px 12px", fontSize: 12 }}><option value="">Select player…</option>{f[side].map((id) => <option key={id} value={id}>{byKey(id)?.display_name || id}{teamNameOfPlayer(byKey(id))}</option>)}</select></label>)}
           </div> : null}
           {game.game_type === "trifecta" && ready && f ? <div style={{ marginTop: 10, borderTop: `1px solid ${C.borderGreen}`, paddingTop: 9 }}>
             <div style={{ color: C.gold, fontSize: 11, fontWeight: 800, letterSpacing: 1 }}>SINGLES MATCHUPS</div>
@@ -1250,7 +1252,7 @@ export function TeamGroupsBuilder({ game, players, onSetTeeGroup, onSetTeamGroup
                 const selected = !!f.swap === cross;
                 return <button key={String(cross)} type="button" disabled={scoringStarted || !onSetTrifectaPairing} onClick={() => void onSetTrifectaPairing?.(f.id, cross)} style={{ ...btn(selected), width: "100%", textAlign: "left", padding: "8px 12px", opacity: scoringStarted ? .62 : 1 }}>
                   <div style={{ fontSize: 12, fontWeight: 800 }}>{selected ? "✓ " : ""}{cross ? "Cross" : "Straight"}</div>
-                  {pairs.map(([a, b]) => <div key={`${a}-${b}`} style={{ fontSize: 11, fontWeight: 500, marginTop: 4, overflowWrap: "anywhere", lineHeight: 1.3 }}>{byKey(a)?.display_name || "—"} vs {byKey(b)?.display_name || "—"}</div>)}
+                  {pairs.map(([a, b]) => <div key={`${a}-${b}`} style={{ fontSize: 11, fontWeight: 500, marginTop: 4, overflowWrap: "anywhere", lineHeight: 1.3 }}>{[a, b].map((k, i) => { const q = byKey(k); return <React.Fragment key={i}>{i ? " vs " : ""}{q?.display_name || "—"}{q ? <TeamTag team={teamOf(q)} plain /> : null}</React.Fragment>; })}</div>)}
                 </button>;
               })}
             </div>

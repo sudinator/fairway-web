@@ -105,7 +105,8 @@ const supabase = createClient();
 // A 6-digit numeric join code (100000–999999).
 import type { Game, Player, GameSeed } from "@/lib/game-types";
 export type { GameSeed } from "@/lib/game-types";
-import { teamAccent, TEAM_COLOR_BY_NAME } from "@/lib/game-colors";
+import { teamAccent, teamColour, TEAM_COLOR_BY_NAME } from "@/lib/game-colors";
+import { TeamTag } from "@/components/game/team-tag";
 import { useNowTick } from "@/lib/use-now-tick";
 import { ScoreHistory, SkinsView, MatchView, MatchSetupBuilder, FourballView, StrokesSummary, SweepBroom, CleanSweepBanner, SweepTrophy, SweepAchievedBanner, TeamClinchLine } from "@/components/game/scoring-views";
 import { SegmentBoard, GroupSegmentSummary } from "@/components/game/segment-views";
@@ -737,6 +738,8 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
   // (groups, first drivers, matchups, scramble teams) made here, one save, the link to the session, the scorecard
   const session = seed?.competitionSession ?? null;
   const oneStep = isOneStep(gameType as GC.GameTypeOpt);
+  // 212.195: the Cup side after each name on the Players step too — the hint says "Red: untick 1", so show who is Red
+  const cupSideTag = (id: string) => { const k = seed?.participantTeams?.[id]; if (k !== "A" && k !== "B") return null; const i = k === "A" ? 0 : 1; const name = i ? team2 : team1; return { key: k, name, colour: teamColour({ name, color: teamColours[i] }, i) }; };
   // The steps in order — the step bar, Back and Continue all follow this one list.
   const createSteps = createSectionsFor(oneStep ? (gameType as GC.GameTypeOpt) : "stableford");
   // 212.41: a step is ticked only once you've been to it — Format and Players used to show ✓ before you'd seen them
@@ -794,7 +797,9 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
     // 212.189: a player playing along rides with a group (smallest with room, else their own) — they have a card too
     const rides = new Map(placeRiders(rows.map((r: any) => ({ id: r.id as string, tee_group: assignments0.find((t) => t.player === r.id)?.group ?? null, plays_along: !!draftAlong[r.id] }))).map((x) => [x.id, x.group]));
     const assignments = assignments0.map((a) => (rides.has(a.player) ? { ...a, group: rides.get(a.player)! } : a));
-    const players = rows.map((r: any) => ({ ...r, tee_group: assignments.find((t) => t.player === r.id)?.group ?? null, no_show: false, plays_along: !!draftAlong[r.id], scores: [] }));
+    // 212.195: a Cup scramble / Lowdown player carries their Cup side, as every other format's draft does — without it the
+    // builders showed no team after a name, and Rebalance found nobody on either side and cleared the teams
+    const players = rows.map((r: any) => ({ ...r, team: session && r.user_id ? (seed?.participantTeams?.[r.user_id] ?? null) : null, tee_group: assignments.find((t) => t.player === r.id)?.group ?? null, no_show: false, plays_along: !!draftAlong[r.id], scores: [] }));
     return { game, players, rows, assignments };
   })();
   const draftKeys = draft ? draft.players.map((p: any) => pkey(p)) : [];
@@ -1009,10 +1014,13 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
   // session to this when it's short). Singles: filled pairings. Colosseum: every player on one side v every player on
   // the other (A × B). Scramble / Lowdown: team-v-team groups. Four-ball family: every group with players on both
   // sides (a 2 v 1 counts); a Trifecta foursome is three matches. Players who play along are in none of these.
+  const sessionGrow = session && gameType === "colosseum" ? (session.scheduleLocked ? "locked" as const : "open" as const) : undefined;
   const sessionMatchesMade = (): number => {
     if (!draft) return 0;
-    return matchOneStep ? ((draft.game.pairings ?? []) as { a: string; b: string }[]).filter((x) => x.a && x.b).length
-      : gameType === "colosseum" ? colosseumMatchCountFor({ game_type: "colosseum", teams: draft.game.teams }, draft.players as never)
+    // 212.195: Colosseum FIRST — it is a matchOneStep format too, and asking for its pairings (it has none) read "0 matches"
+    // and stopped every Cup Colosseum from being created (212.186 merged two copies of this rule in the wrong order)
+    return gameType === "colosseum" ? colosseumMatchCountFor({ game_type: "colosseum", teams: draft.game.teams }, draft.players as never)
+      : matchOneStep ? ((draft.game.pairings ?? []) as { a: string; b: string }[]).filter((x) => x.a && x.b).length
       : gameType === "scramble" || gameType === "lowdown" ? (draftGroups ?? []).filter((g) => g.a.length && g.b.length).length
       : ((draft.game.foursomes ?? []) as { a: string[]; b: string[] }[]).filter((f) => f.a.length > 0 && f.b.length > 0).length * (gameType === "trifecta" ? 3 : 1);
   };
@@ -1032,7 +1040,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
         ...(matchHasMatchups ? [(() => { const mp = matchupsProblem(gameType as GC.GameTypeOpt, { teamMode, players: draft.players as never, pairings: (draft.game.pairings ?? []) as never, teams: (draft.game.teams ?? null) as never, keyOf: pkey as never });
           return { ok: !mp, label: "Matchups", value: mp ?? `${pairs.length} ${pairs.length === 1 ? "match" : "matches"}` }; })()] : []),
         { ok: !groupsProblem(draft.players as never), label: "Groups", value: groupsProblem(draft.players as never) ?? (grouped ? `${groupCount} ${groupCount === 1 ? "group" : "groups"}` : "None — everyone keeps their own card") },
-        ...(session ? [(() => { const pl = plannedMatchesLine(session.plannedMatchCount, sessionMatchesMade(), draft.players.filter((x: any) => x.plays_along).map((x: any) => x.display_name));
+        ...(session ? [(() => { const pl = plannedMatchesLine(session.plannedMatchCount, sessionMatchesMade(), draft.players.filter((x: any) => x.plays_along).map((x: any) => x.display_name), sessionGrow);
           return { ok: pl.ok, warn: pl.warn, label: `${session.name}`, value: pl.value }; })()] : []),
         { ok: !flightBlocked, label: "Flights", value: flightMode === "oneoff" ? `${flightCount} flights ready` : "Off" },
       ];
@@ -1050,7 +1058,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
         { ok: draft.players.every((x: any) => !!x.team), label: "Teams", value: t.map((x) => `${x.name} ${draft.players.filter((y: any) => y.team === x.key).length}`).join(" · ") },
         { ok: lineupOk, label: "Groups", value: lineupOk ? (fs.some((f) => (f.a ?? []).length !== 2 || (f.b ?? []).length !== 2)
             ? `${fs.length} groups — one plays 2 v 1` : `${fs.length} group${fs.length === 1 ? "" : "s"} of 2 v 2`) : (draftProblem as string) },
-        ...(session ? [(() => { const pl = plannedMatchesLine(session.plannedMatchCount, sessionMatchesMade(), draft.players.filter((x: any) => x.plays_along).map((x: any) => x.display_name));
+        ...(session ? [(() => { const pl = plannedMatchesLine(session.plannedMatchCount, sessionMatchesMade(), draft.players.filter((x: any) => x.plays_along).map((x: any) => x.display_name), sessionGrow);
           return { ok: pl.ok, warn: pl.warn, label: `${session.name}`, value: pl.value }; })()] : []),
         { ok: !flightBlocked, label: "Flights", value: flightMode === "oneoff" ? `${flightCount} flights ready` : "Off" },
       ];
@@ -1064,7 +1072,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
       { ok: n > 0, label: "Players", value: String(n) },
       { ok: !draftProblem, label: scrambleModeNow === "match" || (gameType === "lowdown" && session) ? "Matches" : "Teams", value: draftProblem ? draftProblem : scrambleModeNow === "match" || (gameType === "lowdown" && session) ? `${groups.length} match${groups.length === 1 ? "" : "es"}` : (new Set(sizes).size === 1 ? `${groups.length} team${groups.length === 1 ? "" : "s"} of ${sizes[0]}` : `${groups.length} teams of ${[...new Set(sizes)].sort().join(" and ")}`) },
       { ok: !draftProblem, label: "Groups", value: tees.size ? `${tees.size} group${tees.size === 1 ? "" : "s"} on the course` : "—" },
-        ...(session && draft ? [(() => { const pl = plannedMatchesLine(session.plannedMatchCount, sessionMatchesMade(), draft.players.filter((x: any) => x.plays_along).map((x: any) => x.display_name));
+        ...(session && draft ? [(() => { const pl = plannedMatchesLine(session.plannedMatchCount, sessionMatchesMade(), draft.players.filter((x: any) => x.plays_along).map((x: any) => x.display_name), sessionGrow);
           return { ok: pl.ok, warn: pl.warn, label: `${session.name}`, value: pl.value }; })()] : []),
       { ok: !flightBlocked, label: "Flights", value: flightMode === "oneoff" ? `${flightCount} flights ready` : "Off" },
     ];
@@ -1114,7 +1122,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
         // 212.186 (owner, Dec 27): fewer matches than the session planned (someone plays along, a side is short) — the
         // session's count follows what was made, logged with who and why (0261; allowed even while the schedule is locked)
         const made = sessionMatchesMade();
-        if (session.plannedMatchCount && made > 0 && made < session.plannedMatchCount) {
+        if (session.plannedMatchCount && made > 0 && (made < session.plannedMatchCount || (sessionGrow === "open" && made > session.plannedMatchCount))) {   // 212.195: a Colosseum may grow
           const along = draft.players.filter((x: any) => x.plays_along).map((x: any) => x.display_name);
           const reason = along.length ? `${along.join(", ")} ${along.length === 1 ? "plays" : "play"} along` : `${made} ${made === 1 ? "match" : "matches"} made from the field`;
           const { error: adjErr } = await supabase.rpc("set_session_actual_matches", { p_session: session.sessionId, p_count: made, p_reason: reason });
@@ -1383,7 +1391,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
         {createSection === "players" && (
           <div>
       {/* 212.41: what this many players can make in the chosen format (scramble first) */}
-      <PlayerCountHint hint={oneStep ? (session ? cupSessionHint(session.format, session.scrambleTeamSize, groupRoster.filter((p) => selectedPlayers[p.id] || p.id === user.id).map((p) => seed?.participantTeams?.[p.id] ?? null), team1, team2) : playerCountHint(lineupKind, { players: groupRoster.filter((p) => selectedPlayers[p.id] || p.id === user.id).length + guestPlayers.length, captains: scrambleTeamSize === 1, scrambleMode: versusNow ? "match" : "field", teamMode })) : null} />
+      <PlayerCountHint hint={oneStep ? (session ? cupSessionHint(session.format, session.scrambleTeamSize, groupRoster.filter((p) => (selectedPlayers[p.id] || p.id === user.id) && !(draft?.players ?? []).some((x: any) => x.user_id === p.id && x.plays_along)).map((p) => seed?.participantTeams?.[p.id] ?? null), team1, team2) : playerCountHint(lineupKind, { players: groupRoster.filter((p) => selectedPlayers[p.id] || p.id === user.id).length + guestPlayers.length, captains: scrambleTeamSize === 1, scrambleMode: versusNow ? "match" : "field", teamMode })) : null} />
       <div style={{ marginTop: 14 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <label style={{ color: C.sage, fontSize: 12, flex: 1 }}>
@@ -1440,7 +1448,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
                   />
                   <Avatar src={p.avatar_url} name={p.display_name} size={32} />
                   <span style={{ flex: 1, minWidth: 0, color: C.cream, fontWeight: 700, fontSize: 15 }}>
-                    {p.display_name}{isMe ? " (you)" : ""}
+                    {p.display_name}{isMe ? " (you)" : ""}{session ? <TeamTag team={cupSideTag(p.id)} /> : null}
                     {checked && resolved ? (
                       <span style={{ display: "block", color: C.sage, fontSize: 11, fontWeight: 500, marginTop: 2 }}>
                         {resolved.tee.name} · {teeSourceLabel(resolved.source, resolved.flight)}

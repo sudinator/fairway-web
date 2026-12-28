@@ -1,3 +1,22 @@
+## 212.195.261227 — Team after every name in group pickers; the Ryder Cup Colosseum can be created again, uneven too
+
+Stacks on 212.194. No migration. Owner, Dec 27 evening (two reports from staging).
+- **Colosseum.** Since 212.186 no Ryder Cup Colosseum could be created, even or uneven: Review counted its PAIRINGS (it has
+  none), read "0 matches" and switched Create off (sessionMatchesMade asked matchOneStep before Colosseum). Uneven sides had
+  more in the way: the Players hint asked for even teams; the session form took one "players a side" number, so 5 v 4 could
+  not be planned; and a field bigger than planned blocked. Now: matches = A x B; the hint accepts uneven sides; the form
+  takes each side's players (5 v 4 = 20) and reads them back; the session follows the field up as well as down while the Cup
+  schedule is open (Review says the points change); a locked schedule can't grow (0262) and Review says what to do.
+- **Team after each name.** One shared tag (components/game/team-tag): Create and Manage Game Groups in every team format,
+  Cup and club; a club Lowdown shows the Lowdown team; the four-ball / trifecta / alternate shot pickers, riders, Trifecta
+  singles and first-driver lists; scramble / Lowdown Pick my own incl. plays-along and no-shows; the captains' panel chips;
+  the Cup session's Players step.
+- **Rebalance wiped the teams** in a Cup scramble / Lowdown inside Create. Same cause as the missing tag: that draft never
+  carried a player's Cup side (212.184 said it was covered; it was not).
+- Players hint for uneven singles and four-ball / trifecta 4 v 3 now says how they play instead of asking for even sides.
+- Tests: lib/screen-workflow-uneven.test.tsx + 7 Colosseum cases and tag / Rebalance checks in every format (236; the same
+  test fails on 212.194 for every Colosseum case); lib/team-tags-colosseum.test.tsx (17); ci/assert-uneven-colosseum.sql.
+
 ## 212.194.261227 — Screen-driven workflow test completed: the game room, the closed tee time, the FINAL session
 
 Stacks on 212.193; no migration. Owner, Dec 27: "Complete the test."
