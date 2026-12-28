@@ -30,7 +30,7 @@ import { createClient as createServer } from "@supabase/supabase-js";
 import { announceCupFinal } from "@/lib/cup-announce";
 
 const REST = process.env.E2E_REST_URL!, SECRET = process.env.E2E_JWT_SECRET!, ONLY = process.env.E2E_ONLY || "";
-const NAMES = ["Amit Sud", "Raj Mehta", "Nihar Shah", "Karan Patel", "Sam Lee", "Vikram Rao", "Bo Li", "Lex Rivera", "Dev Kapoor", "Arjun Nair"];
+const NAMES = ["Amit Sud", "Raj Mehta", "Nihar Shah", "Karan Patel", "Sam Lee", "Vikram Rao", "Bo Li", "Lex Rivera", "Dev Kapoor", "Arjun Nair", "Mo Khan", "Arun Rao"];
 const uid = (i: number) => `e2e00000-0000-0000-0000-0000000000${String(i).padStart(2, "0")}`;
 const nameOf = (id: string) => NAMES[Number(id.slice(-2)) - 1];
 const CLUB = "e2e00000-0000-0000-0000-00000000c1b0";
@@ -374,7 +374,63 @@ async function run(c: Case, n: number) {
     done.push(`${L}: ${want.matches} matches, ${taps} scores tapped, Red ${sum} Blue`);
   } catch (e) { ok(false, `${L}: stopped at ${stage} — ${(e as Error).message}${refused.length ? ` | refused: ${refused.slice(-4).join(" | ")}` : ""}`); document.body.innerHTML = ""; }
 }
+/** 212.200 (owner, Dec 28): nobody types a match count. Trifecta 6 v 6 as he played it — add the session on the Cup page, lock the
+ *  schedule, pair everyone, take a group away, put it back, make the game while the session says 6, delete the game, and make it
+ *  again with one group fewer. */
+async function matchups() {
+  const L = "matchups decide", org = uid(1), A = [1, 2, 3, 4, 5, 6].map(uid), B = [7, 8, 9, 10, 11, 12].map(uid); let stage = "the Cup"; refused.length = 0;
+  const check = (cond: unknown, what: string) => ok(cond, `${L}: ${what}`);
+  try {
+    await pickUp(org);
+    const cup = await must("create the Cup", db.rpc("create_team_competition", { p_group: CLUB, p_name: "Matchup Cup", p_location: "Oak Hollow", p_start_date: "2027-03-20", p_team_a_name: "Red", p_team_b_name: "Blue", p_roster: [...A, ...B].map((id) => ({ user_id: id, team_key: A.includes(id) ? "A" : "B", display_name: nameOf(id) })) })) as unknown as string;
+    const seeds: GameSeed[] = [];
+    const page = () => screen(<Competitions user={{ id: current }} activeGroupId={CLUB} canManage={current === org} isSystemAdmin={false} selectedId={cup} onSelected={() => {}} onOpenGame={() => {}} onCreateGame={(x) => { seeds.push(x); }} />);
+    const read = async () => (await must("session", db.from("competition_sessions").select("id, game_id, planned_match_count, points_per_match").eq("competition_id", cup).single())) as { id: string; game_id: string | null; planned_match_count: number; points_per_match: number };
+    const typeIn = async (i: HTMLInputElement, v: string) => { await act(async () => { Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(i, v); i.dispatchEvent(new Event("input", { bubbles: true })); }); await settle(); };
+    const nb = (x: string) => x.replace(/\u00a0/g, " ");
+
+    stage = "Add session"; let s = await page(); let el = s.el; await press(el, /Add session/);
+    const worth = () => nb(txt(el.querySelector("[data-form-worth]"))), fmt = () => [...el.querySelectorAll("select")].find((x) => [...x.options].some((o) => o.value === "trifecta"))!, each = () => el.querySelector("[data-points-each]") as HTMLInputElement;
+    for (const [f, w] of [["match", "6 v 6 · 6 matches"], ["fourball", "3 matches"], ["alt_shot", "3 matches"], ["scramble", "3 matches"], ["lowdown", "3 matches"], ["colosseum", "36 matches × 0.25"], ["trifecta", "3 groups · 9 matches × 1"]]) { await choose(fmt(), f); check(worth().includes(w), `${f}: ${w} (${worth()})`); }
+    await typeIn(each(), "0.5"); check(worth().includes("4½ points"), `points for each match are the organizer's: at ½ it is worth 4½ (${worth()})`);
+    await typeIn(each(), "1"); check(worth().includes("9 points"), "and 9 at 1"); await press(el, "Add to Ryder Cup schedule");
+    let r = await read(); check(r.planned_match_count === 9 && Number(r.points_per_match) === 1, `saved as 9 matches at 1 point (${r.planned_match_count} × ${r.points_per_match})`);
+    await must("lock", db.rpc("lock_competition_schedule", { p_competition: cup })); s.unmount();
+
+    stage = "the pairings"; s = await page(); el = s.el;
+    const sels = (side: string) => [...el.querySelectorAll<HTMLSelectElement>(`[data-pairing-side="${side}"] select`)], picks = () => ["A", "B"].map((x) => sels(x).map((y) => y.value).join()).join("|"), head = () => nb(txt(el.querySelector("[data-session-worth]")));
+    for (const side of ["A", "B"]) for (let i = 0; i < 6; i++) await choose(sels(side)[i], options(sels(side)[i])[0].value);
+    check(head() === "3 groups · 9 matches · 9 points", `three groups filled (${head()})`); const full = picks();
+    const gone = [...sels("A").slice(2, 4), ...sels("B").slice(2, 4)].map((x) => nameOf(x.value));
+    stage = "Remove"; await press(el.querySelector('[data-remove-match="2"]')!.parentElement!, "Remove");
+    r = await read(); check(head() === "2 groups · 6 matches · 6 points" && r.planned_match_count === 6, `group 2 removed, with the schedule locked (${head()}; database ${r.planned_match_count})`);
+    const card = txt(el.querySelector("[data-not-in-match]")); check(gone.every((x) => card.includes(x)) && sels("A").length === 4, `its four players are listed (${card.slice(0, 90)})`);
+    await press(el, "Undo"); r = await read(); check(picks() === full && r.planned_match_count === 9, `Undo puts the group back as it was (${r.planned_match_count})`);
+
+    const create = async (say: RegExp) => {
+      seeds.length = 0; await press(el, /Set up this session.s game/); if (document.querySelector("[role=dialog]") && !seeds[0]) await press(document.body, /^(OK|Yes|Continue|Set up)/);
+      if (!seeds[0]) throw new Error(`nothing handed over — ${txt(el).slice(-400)}`);
+      const cg = await screen(<CreateGame user={{ id: org }} displayName={nameOf(org)} activeGroupId={CLUB} seed={seeds[0] as never} onCancel={() => {}} onCreated={(() => {}) as never} />);
+      if (!txt(cg.el).includes("tees")) await press(cg.el, /Oak Hollow/);
+      for (let i = 0; i < 4; i++) await press(cg.el, "Continue"); const rv = nb(txt(cg.el.querySelector("[data-one-step-review]"))); check(say.test(rv), `Review: ${(rv.match(/\d+ (matches|of).{0,160}/) || [rv.slice(-200)])[0]}`);
+      await press(cg.el, "Create game"); await settle(); cg.unmount(); const x = await read(); if (!x.game_id) throw new Error("no game was made"); return x;
+    };
+    stage = "Create, the session down for 6"; await must("stale count", db.rpc("set_session_actual_matches", { p_session: r.id, p_count: 6, p_reason: "as it was" })); s.unmount(); s = await page(); el = s.el;
+    r = await create(/9 matches — the session was down for 6.*from 6 to 9 points/); check(r.planned_match_count === 9, `the game is made and the session says 9 (${r.planned_match_count})`); s.unmount();
+    stage = "the game deleted"; await must("delete the game", db.rpc("delete_competition_session_game", { p_game: r.game_id }));
+    r = await read(); check(!r.game_id && r.planned_match_count === 6, `its game deleted, the session has the count it had before (${r.planned_match_count})`);
+
+    stage = "half a matchup"; s = await page(); el = s.el; for (const i of [5, 4]) await choose(sels("A")[i], "");
+    seeds.length = 0; await press(el, /Set up this session.s game/); check(!seeds[0] && /group 3 has only one side/.test(txt(el)), "a group with one side stops: finish it or remove it");
+    await press(el.querySelector('[data-remove-match="3"]')!.parentElement!, "Remove"); await press(el, "All 4 play along");
+    r = await read(); check(r.planned_match_count === 6 && head() === "2 groups · 6 matches · 6 points" && !el.querySelector("[data-not-in-match]"), `removed, the four play along (${head()})`);
+    r = await create(/6 of 6 planned ✓/); const cards = (await must("cards", db.from("game_players").select("plays_along").eq("game_id", r.game_id!))) as { plays_along: boolean }[];   // bounded: one test game
+    check(r.planned_match_count === 6 && cards.length === 12 && cards.filter((x) => x.plays_along).length === 4, `12 cards, 4 playing along, 6 matches (${cards.length}, ${cards.filter((x) => x.plays_along).length}, ${r.planned_match_count})`); s.unmount();
+    await must("tidy up", db.rpc("delete_competition_session_game", { p_game: r.game_id })); done.push(`${L}: trifecta 6 v 6`);
+  } catch (e) { ok(false, `${L}: stopped at ${stage} — ${(e as Error).message}${refused.length ? ` | refused: ${refused.slice(-4).join(" | ")}` : ""}`); document.body.innerHTML = ""; }
+}
 (async () => {
+  if (!ONLY || ONLY === "matchups") await matchups();
   let n = 0;
   for (const c of CASES) { n++; if (ONLY && !`${c.f} ${c.a}v${c.b}${c.along ? "+" : ""}${c.stops ? " stopped" : ""}${c.live ? ` ${c.live}` : ""}`.includes(ONLY)) continue; const t0 = Date.now(); await run(c, n); console.log(`  … ${c.f} ${c.a} v ${c.b}${c.along ? " + along" : ""}: ${Math.round((Date.now() - t0) / 1000)}s`); }
   for (const l of done) console.log("  · " + l);

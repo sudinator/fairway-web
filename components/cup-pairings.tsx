@@ -11,8 +11,8 @@ import React, { useMemo, useState } from "react";
 import { C } from "@/lib/golf";
 import { btn, inputStyle } from "@/components/ui";
 import { TeamTag } from "@/components/game/team-tag";
-import type { CompetitionPlayer, CompetitionSession } from "@/lib/competition";
-import { checkPlan, emptyPlan, suggestedMatches, planStatus, rosterNames, sideSize, unevenRule, type PairingsPlan, type PlanMatch } from "@/lib/cup-pairings";
+import { fmtCompetitionPoints, type CompetitionPlayer, type CompetitionSession } from "@/lib/competition";
+import { checkPlan, emptyPlan, matchesEach, planRows, planStatus, rosterNames, sideSize, unevenRule, type PairingsPlan, type PlanMatch } from "@/lib/cup-pairings";
 
 export type PairingsPanelProps = {
   session: CompetitionSession;
@@ -30,9 +30,17 @@ export type PairingsPanelProps = {
   onPlayAlong: (ids: string[]) => Promise<void>;
   /** 212.187: a session with NO tee time — who is in this round is ticked here (absent = unticked) */
   onSetAbsent?: (ids: string[]) => Promise<void>;
+  /** 212.200 (owner, Dec 28): take a matchup away; `rows` = how many are on screen now */
+  onRemove?: (n: number, rows: number) => Promise<void>;
+  /** 212.200: Undo — the rows back, then both sides as they were */
+  onRestore?: (rows: number, matches: PlanMatch[]) => Promise<void>;
+  /** 212.200: the organizer may take away any matchup; a captain only one the other side hasn't filled */
+  canRemoveAny?: boolean;
+  /** 212.200: players left over after a Remove who aren't playing at all (out of this round, or Out on the tee time) */
+  onNotPlaying?: (ids: string[]) => Promise<void>;
 };
 
-export function PairingsPanel({ session, teamA, teamB, aColor, bColor, roster, inA, inB, plan: planIn, canEditA, canEditB, canPlayAlong, past = [], onSetSide, onConfirm, onPlayAlong, onSetAbsent }: PairingsPanelProps) {
+export function PairingsPanel({ session, teamA, teamB, aColor, bColor, roster, inA, inB, plan: planIn, canEditA, canEditB, canPlayAlong, past = [], onSetSide, onConfirm, onPlayAlong, onSetAbsent, onRemove, onRestore, canRemoveAny, onNotPlaying }: PairingsPanelProps) {
   const plan = planIn ?? emptyPlan();
   const names = useMemo(() => rosterNames(roster), [roster]);
   const size = sideSize(session.format, session.scramble_team_size);
@@ -41,10 +49,11 @@ export function PairingsPanel({ session, teamA, teamB, aColor, bColor, roster, i
   // shows a row for every player on the BIGGER side (the smaller side's player takes the extra one as his 2nd match)
   const alongSet = new Set(plan.play_along);
   const fieldA = inA.filter((id) => !alongSet.has(id)).length, fieldB = inB.filter((id) => !alongSet.has(id)).length;
-  const suggested = suggestedMatches(session.format, fieldA, fieldB, session.scramble_team_size);
+  const rows = planRows(plan, session.format, fieldA, fieldB, session.scramble_team_size);
   // "+ Add a match" keeps an empty row on screen until someone is put in it (the server drops empty trailing matches)
   const [extra, setExtra] = useState(0);
-  const shown = Math.max(plan.matches.length, suggested, plan.matches.length ? 0 : 1) + extra;
+  const shown = rows + extra;
+  const [removed, setRemoved] = useState<{ n: number; rows: number; matches: PlanMatch[] } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const check = checkPlan(plan, session.format, inA, inB, names, session.scramble_team_size);
@@ -63,9 +72,23 @@ export function PairingsPanel({ session, teamA, teamB, aColor, bColor, roster, i
     while (mine.length < k) mine.push("");
     if (id) mine[k] = id; else mine.splice(k, 1);
     await onSetSide(side, slots.map((s) => ({ n: s.n, ids: s.ids.filter(Boolean) })));
-    if (id && n > Math.max(plan.matches.length, suggested)) setExtra((x) => Math.max(0, x - 1));
+    setRemoved(null);
+    if (id && n > rows) setExtra((x) => Math.max(0, x - 1));
   });
   const along = new Set(plan.play_along);
+  // 212.200: remove a matchup. One added on this screen and never saved just goes; anything else goes on the server
+  const word = session.format === "trifecta" ? "group" : "match";
+  const mayRemove = (m: PlanMatch) => !!onRemove && shown > 1 && (canRemoveAny || (canEditA && !m.b.length) || (canEditB && !m.a.length));
+  const remove = (n: number) => run(`rm${n}`, async () => {
+    if (n > rows) { setExtra((x) => Math.max(0, x - 1)); return; }
+    const before = { n, rows, matches: plan.matches };
+    await onRemove!(n, rows); setRemoved(before);
+  });
+  const worth = rows * matchesEach(session.format), each = Number(session.points_per_match || 1);
+  const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  // who is left over once every remaining matchup is full
+  const open = Array.from({ length: shown }, (_, i) => matchAt(i + 1)).some((m) => m.a.length < Math.min(size, 1) || m.b.length < Math.min(size, 1));
+  const over = !open && plan.matches.length ? [...check.unplacedA, ...check.unplacedB] : [];
 
   // 212.195: chips mix both sides — the team after each name (in the button's own colour: a ticked chip is gold)
   const sideTag = (id: string) => { const k = roster.find((p) => p.user_id === id)?.team_key; return k ? <TeamTag plain team={{ key: k, name: k === "A" ? teamA : teamB, colour: k === "A" ? aColor : bColor }} /> : null; };
@@ -112,6 +135,7 @@ export function PairingsPanel({ session, teamA, teamB, aColor, bColor, roster, i
     <div data-cup-pairings style={{ marginTop: 10, background: C.greenLight, border: `1px solid ${C.gold}`, borderRadius: 12, padding: 12 }}>
       <div style={{ color: C.gold, fontSize: 11, letterSpacing: 1.2, fontWeight: 800 }}>PAIRINGS · {planStatus(planIn, teamA, teamB).toUpperCase()}</div>
       <div style={{ color: C.sage, fontSize: 12, marginTop: 4 }}>
+        {plan.matches.length || plan.row_count ? <div data-session-worth style={{ background: "#16503d", borderRadius: 10, color: C.cream, fontSize: 14, fontWeight: 800, padding: "12px 14px", margin: "8px 0" }}>{noSplit(`${session.format === "trifecta" ? `${count(rows, "group", "groups")} · ` : ""}${count(worth, "match", "matches")} · ${fmtCompetitionPoints(worth * each)} ${worth * each > 0 && worth * each <= 1 ? "point" : "points"}`)}</div> : null}
         {inA.length} v {inB.length} in · {size} a side{rule === "one_v_two" ? " · an odd player takes on two (1 v 2), or plays along" : session.format === "match" && inA.length !== inB.length ? " · the odd player plays along, or one on the smaller side plays two matches" : " · an odd player plays along, not scored"}
       </div>
       {/* 212.187: no tee time → the captains say who is playing; unticked = not in this round (the roster is 12, the field may be 9) */}
@@ -120,7 +144,7 @@ export function PairingsPanel({ session, teamA, teamB, aColor, bColor, roster, i
         const row = (p: CompetitionPlayer) => <button key={p.user_id} type="button" data-in-round={p.user_id} aria-pressed={!absent.has(p.user_id)} disabled={!onSetAbsent || !!busy || used("A").has(p.user_id) || used("B").has(p.user_id)}
           title={used("A").has(p.user_id) || used("B").has(p.user_id) ? "In a match" : undefined}
           onClick={() => void run(`ab${p.user_id}`, () => onSetAbsent!(absent.has(p.user_id) ? [...absent].filter((x) => x !== p.user_id) : [...absent, p.user_id]))}
-          style={{ ...btn(!absent.has(p.user_id)), fontSize: 12, minHeight: 44, padding: "6px 12px" }}>{names[p.user_id] || p.user_id}{sideTag(p.user_id)}{absent.has(p.user_id) ? "" : " ✓"}</button>;
+          style={{ ...btn(!absent.has(p.user_id)), border: `1px solid ${absent.has(p.user_id) ? C.sage : C.gold}`, fontSize: 12, minHeight: 44, padding: "6px 12px" }}>{names[p.user_id] || p.user_id}{sideTag(p.user_id)}{absent.has(p.user_id) ? "" : " ✓"}</button>;
         return <div data-in-this-round style={{ marginTop: 10 }}>
           <div style={{ color: C.sage, fontSize: 11, fontWeight: 800 }}>IN THIS ROUND — NO TEE TIME, SO TICK WHO IS PLAYING</div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 4 }}>{roster.filter((p) => p.team_key === "A").map(row)}</div>
@@ -133,18 +157,32 @@ export function PairingsPanel({ session, teamA, teamB, aColor, bColor, roster, i
       </div>
       {Array.from({ length: shown }, (_, i) => { const m = matchAt(i + 1); return (
         <div key={i} style={{ marginTop: 8 }}>
-          <div style={{ color: C.sage, fontSize: 11, fontWeight: 800 }}>MATCH {i + 1}{m.a.length && m.b.length ? ` · ${m.a.length} v ${m.b.length}` : ""}</div>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", minHeight: 44 }}>
+            <div style={{ color: C.sage, fontSize: 11, fontWeight: 800 }}>{session.format === "trifecta" ? "GROUP" : "MATCH"} {i + 1}{m.a.length && m.b.length ? ` · ${m.a.length} v ${m.b.length}` : ""}</div>
+            {mayRemove(m) ? <button type="button" data-remove-match={i + 1} aria-label={`Remove ${word} ${i + 1}`} disabled={!!busy} onClick={() => void remove(i + 1)} style={{ minHeight: 44, padding: "8px 0", background: "none", border: "none", color: C.cream, fontSize: 13, fontWeight: 700, textDecoration: "underline", textUnderlineOffset: 3, cursor: "pointer" }}>Remove</button> : null}
+          </div>
           <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)", gap: 8, marginTop: 4 }}>{sideBox("A", m)}{sideBox("B", m)}</div>
           {/* 212.199 (owner, Dec 27): who has already played whom — for information; any pairing can be repeated */}
           {(() => { const h = pairingHints(earlier, m.a, m.b, nick); return h.length ? <div data-pairing-history style={{ color: "#E4CF86", fontSize: 12, lineHeight: 1.45, marginTop: 4 }}>{h.slice(0, 4).map((x) => <div key={x}>{noSplit(x)}</div>)}{h.length > 4 ? <div>and {h.length - 4} more</div> : null}</div> : null; })()}
         </div>); })}
-      {(canEditA || canEditB) && <button type="button" data-add-match disabled={!!busy} onClick={() => setExtra((x) => x + 1)} style={{ ...btn(false), width: "100%", marginTop: 8, fontSize: 12, minHeight: 44 }}>＋ Add a match</button>}
+      {removed && onRestore && canRemoveAny ? <div data-match-removed style={{ display: "flex", alignItems: "center", justifyContent: "space-between", border: `1px solid ${C.gold}`, borderRadius: 10, padding: "8px 12px", marginTop: 8, color: C.cream, fontSize: 13 }}>
+        <span>{word === "group" ? "Group" : "Match"} {removed.n} removed</span>
+        <button type="button" data-undo-remove disabled={!!busy} onClick={() => void run("undo", async () => { await onRestore(removed.rows, removed.matches); setRemoved(null); })} style={{ minHeight: 44, padding: "8px 0", background: "none", border: "none", color: C.gold, fontSize: 13, fontWeight: 800, textDecoration: "underline", textUnderlineOffset: 3, cursor: "pointer" }}>Undo</button>
+      </div> : null}
+      {over.length && canPlayAlong ? <div data-not-in-match style={{ border: `1px solid ${C.gold}`, borderRadius: 10, padding: "12px 14px", marginTop: 8 }}>
+        <div style={{ color: C.gold, fontSize: 11, fontWeight: 800 }}>NOT IN A MATCH</div>
+        <div style={{ color: C.cream, fontSize: 14, fontWeight: 700, lineHeight: 1.45, marginTop: 4 }}>{over.map((id) => names[id] || "a player").join(", ")}</div>
+        <div style={{ color: C.sage, fontSize: 12, lineHeight: 1.45, marginTop: 4 }}>They can still play and keep a card. Their scores won&apos;t count for the Cup.</div>
+        <button type="button" data-over-along disabled={!!busy} onClick={() => void run("oa", async () => { setRemoved(null); await onPlayAlong([...plan.play_along, ...over]); })} style={{ ...btn(false), border: `1px solid ${C.sage}`, width: "100%", minHeight: 44, marginTop: 8, fontSize: 13 }}>{over.length === 1 ? "Plays along" : over.length === 2 ? "Both play along" : `All ${over.length} play along`}</button>
+        {onNotPlaying ? <button type="button" data-over-out disabled={!!busy} onClick={() => void run("oo", async () => { setRemoved(null); await onNotPlaying(over); })} style={{ ...btn(false), border: `1px solid ${C.sage}`, width: "100%", minHeight: 44, marginTop: 8, fontSize: 13 }}>{over.length === 1 ? "Isn't playing" : "They aren't playing"}</button> : null}
+      </div> : null}
+      {(canEditA || canEditB) && <button type="button" data-add-match disabled={!!busy} onClick={() => setExtra((x) => x + 1)} style={{ ...btn(false), border: `1px solid ${C.sage}`, width: "100%", marginTop: 8, fontSize: 12, minHeight: 44 }}>＋ Add a {session.format === "trifecta" ? "group" : "match"}</button>}
       {canPlayAlong && (   /* 212.187: every format — on the course on their own card, in no match */
         <div style={{ marginTop: 10 }}>
           <div style={{ color: C.sage, fontSize: 11, fontWeight: 800 }}>PLAYS ALONG — OWN CARD, IN NO MATCH</div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 4 }}>
             {[...inA, ...inB].map((id) => <button key={id} type="button" data-play-along={id} disabled={!!busy || used("A").has(id) || used("B").has(id)} title={used("A").has(id) || used("B").has(id) ? "In a match" : undefined} onClick={() => void run(`pa${id}`, () => onPlayAlong(along.has(id) ? plan.play_along.filter((x) => x !== id) : [...plan.play_along, id]))}
-              style={{ ...btn(along.has(id)), fontSize: 12, minHeight: 44, padding: "6px 12px" }}>{names[id] || id}{sideTag(id)}{along.has(id) ? " ✓" : ""}</button>)}
+              style={{ ...btn(along.has(id)), border: `1px solid ${along.has(id) ? C.gold : C.sage}`, fontSize: 12, minHeight: 44, padding: "6px 12px" }}>{names[id] || id}{sideTag(id)}{along.has(id) ? " ✓" : ""}</button>)}
           </div>
         </div>
       )}

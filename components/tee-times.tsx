@@ -10,7 +10,7 @@ import { createClient } from "@/lib/supabase";
 import { C, courseHandicap, effectiveGroupId } from "@/lib/golf";
 import { DEFAULT_KINDS, defaultKind, kindOf as kindOfClub, kindsFor, type TeeKind } from "@/lib/tee-kinds";
 import type { GameSeed } from "@/lib/game-types";
-import { checkPlan, planToLineup, type PairingsPlan } from "@/lib/cup-pairings";
+import { checkPlan, halfFilled, planToLineup, type PairingsPlan } from "@/lib/cup-pairings";
 import { Avatar, btn, inputStyle, Eyebrow, FieldLabel, BottomSheet } from "@/components/ui";
 import { loadFormDraft, saveFormDraft, clearFormDraft, draftAgeLabel } from "@/lib/form-draft";
 
@@ -405,6 +405,8 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
         const plan: PairingsPlan | null = planRow ? { matches: Array.isArray(planRow.matches) ? planRow.matches : [], play_along: Array.isArray(planRow.play_along) ? planRow.play_along : [], a_confirmed_at: planRow.a_confirmed_at ?? null, b_confirmed_at: planRow.b_confirmed_at ?? null } : null;
         const lineup = plan && plan.matches.some((m) => m.a.length && m.b.length) ? planToLineup(plan, full.format, inA, inB) : null;
         const members = inIds;   // 212.186: whoever the plan leaves out of the matches plays along — in the game, on their own card
+        const half = halfFilled(plan);   // 212.200
+        if (half.length) { setActionErr(`The Cup's matchup ${half.join(" and ")} has only one side. Finish it or remove it in the Ryder Cup.`); return; }
         if (lineup && plan) {
           // same gate as the Cup's own button: an unfinished plan — say what, and ask
           const check = checkPlan(plan, full.format, inA, inB, nameOf, full.scramble_team_size);
@@ -423,7 +425,7 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
           teamNames: { A: comp.team_a_name, B: comp.team_b_name }, participantTeams,
           competitionSession: { sessionId: full.id, competitionId: comp.id, name: full.name, sessionOrder: full.session_order, format: full.format,
             scrambleTeamSize: full.format === "scramble" || full.format === "lowdown" ? (full.scramble_team_size ?? 2) : undefined, lowdownCount: full.format === "lowdown" ? (full.lowdown_count ?? 1) : undefined,
-            playDate: full.play_date, pointsPerMatch: Number(full.points_per_match), plannedMatchCount: Number(full.planned_match_count || 0), scheduleLocked: comp.schedule_status === "locked" },
+            playDate: full.play_date, pointsPerMatch: Number(full.points_per_match), plannedMatchCount: Number(full.planned_match_count || 0) },
         });
       } catch (e) { setActionErr(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
     };

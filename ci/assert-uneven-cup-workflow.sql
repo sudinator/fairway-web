@@ -68,11 +68,11 @@ begin
   update public.competition_sessions set game_id = gid where id = s and game_id is null;
   select game_id into plan from public.competition_sessions where id = s; if plan.game_id is distinct from gid then raise exception 'FAIL: session not linked'; end if;
   if pg_temp.allowed(format('select public.set_session_play_along(%L, %L)', s, array[rider])) then raise exception 'FAIL: the plan changed after the game exists'; end if;
-  -- 4. the planned count follows what was made: two foursomes = 6 trifecta matches, planned 9 → 6, logged
+  -- 4. the count followed the captains' confirmed matchups (0266): two foursomes = 6 trifecta matches, 9 → 6, logged once
   perform public.set_session_actual_matches(s, 6, 'U5 plays along');
   select planned_match_count into n from public.competition_sessions where id = s; if n <> 6 then raise exception 'FAIL: planned count not 6: %', n; end if;
   select * into ev from public.competition_schedule_events where session_id = s and action = 'matches_adjusted';
-  if ev.old_count <> 9 or ev.new_count <> 6 or ev.reason <> 'U5 plays along' then raise exception 'FAIL: the log line: %', ev; end if;
+  if ev.old_count <> 9 or ev.new_count <> 6 or ev.reason <> 'Matchups changed' then raise exception 'FAIL: the log line: %', ev; end if;
   -- 5. the round: everyone scores, the rider too (his card is his own); the game completes; the session is final
   perform pg_temp.as_maintenance();
   update public.game_players gp set scores = (select jsonb_agg(v) from (select case when gp.user_id = rider then 1 when gp.user_id in (pg_temp.u(1), pg_temp.u(2), pg_temp.u(3), pg_temp.u(4)) then 4 else 5 end as v from generate_series(1, 18)) x) where gp.game_id = gid;

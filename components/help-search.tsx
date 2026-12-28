@@ -164,6 +164,7 @@ const FAQ: Faq[] = [
       "Open Games and select Ryder Cup to create a team event.",
       "Create the teams and schedule sessions, choosing their formats and match points.",
       "Create the linked session games and follow their match results and the overall team standings.",
+      "You enter the points for each match; the app works out how many matches a session has from the two teams, then from the matchups. Remove takes a matchup away, and the session's matches and points follow.",
       "It becomes Final by itself when the schedule is locked and the last session's game has ended. The Cup's page then leads with the winner, the list says Final with the score, and every player is told once with their own record.",
       "The Ryder Cup report on the Cup's page has each player's record and points (tap a name for their matches) and the best pairs. While captains pick matchups, the list says who has already partnered or played whom.",
       "Someone can't make it? In the game, Manage Game, Players, Replace: pick a teammate and they take the same place - team, matchup, group and tee time - with their own handicap. It works until the first score.",

@@ -31,7 +31,7 @@ ok(h("match", 3, 2).ok && h("match", 3, 2).text.includes("one Blue player can pl
 ok(!h("match", 5, 2).ok, "singles 5 v 2 is more than one player out");
 ok(h("fourball", 4, 3).ok && h("fourball", 4, 3).text.includes("2 v 1"), `four-ball 4 v 3: one group 2 v 1 (${h("fourball", 4, 3).text})`);
 ok(!h("alt_shot", 5, 4).ok && h("alt_shot", 5, 4).text.includes("playing along"), "alternate shot 5 v 4: names playing along as the way out");
-ok(!plannedMatchesLine(16, 20).ok && plannedMatchesLine(16, 20, [], "open").ok && !plannedMatchesLine(16, 20, [], "locked").ok, "more matches than planned: blocks, except a Colosseum with the schedule open");
+ok(plannedMatchesLine(16, 20, [], { each: 0.25, cupTotal: 10 }).value.includes("The Cup goes from 10 to 11 points."), "more matches than planned: told, with the Cup's new total");
 
 // ── the Cup engine: 5 v 4 is 20 matches ──
 {
@@ -65,12 +65,13 @@ ok(!plannedMatchesLine(16, 20).ok && plannedMatchesLine(16, 20, [], "open").ok &
   try {
     ok((cup.el.textContent || "").includes("5 v 4 · 20 ×"), "the session line reads 5 v 4 · 20 matches");
     await press(cup.el, /Edit schedule/);
-    const field = (name: string) => [...cup.el.querySelectorAll("label")].find((l) => (l.textContent || "").trim() === name)?.querySelector("input") as HTMLInputElement | null;
-    ok(field("RED PLAYERS")?.value === "5" && field("BLUE PLAYERS")?.value === "4", `editing it shows Red 5, Blue 4 (got ${field("RED PLAYERS")?.value}, ${field("BLUE PLAYERS")?.value})`);
-    await type(field("RED PLAYERS")!, "4"); await type(field("BLUE PLAYERS")!, "3");
+    // 212.200: no match count to type — it comes from the teams; the points each match is worth stay the organizer's
+    const worth = () => (cup.el.querySelector("[data-form-worth]")?.textContent || "").replace(/\u00a0/g, " "), each = cup.el.querySelector("[data-points-each]") as HTMLInputElement;
+    ok(worth().includes("5 points") && worth().includes("5 v 4 · 20 matches × 0.25") && each.value === "0.25", `editing it shows what it is worth (${worth()})`);
+    await type(each, "0.5"); ok(worth().includes("10 points"), `and follows the points as they are typed (${worth()})`);
     await press(cup.el, /Save schedule changes/);
     const w = writes.find((x) => x.table === "competition_sessions" && x.method === "PATCH");
-    ok(w?.body.planned_match_count === 12, `4 v 3 saves 12 matches (got ${w?.body.planned_match_count})`);
+    ok(w?.body.planned_match_count === 20 && w?.body.points_per_match === 0.5, `it saves 20 matches at ½ a point (got ${w?.body.planned_match_count} × ${w?.body.points_per_match})`);
   } catch (e) { ok(false, `session form — ${(e as Error).message}`); }
   cup.unmount();
 
@@ -82,7 +83,7 @@ ok(!plannedMatchesLine(16, 20).ok && plannedMatchesLine(16, 20, [], "open").ok &
     try {
       await press(tt.el, /Create the Cup session.s game|Create the .*game|Create .*game/i); await flush(8);
       const s = seeds[0];
-      ok(!!s && s.gameType === "colosseum" && s.memberIds.length === 9 && s.competitionSession?.plannedMatchCount === 20 && s.competitionSession?.scheduleLocked === (status === "locked"), `tee time → Create (schedule ${status}): 9 players, Colosseum, 20 planned (got ${JSON.stringify({ g: s?.gameType, n: s?.memberIds.length, p: s?.competitionSession?.plannedMatchCount, l: s?.competitionSession?.scheduleLocked })})`);
+      ok(!!s && s.gameType === "colosseum" && s.memberIds.length === 9 && s.competitionSession?.plannedMatchCount === 20, `tee time → Create (schedule ${status}): 9 players, Colosseum, 20 planned (got ${JSON.stringify({ g: s?.gameType, n: s?.memberIds.length, p: s?.competitionSession?.plannedMatchCount })})`);
     } catch (e) { ok(false, `tee time → Create (${status}) — ${(e as Error).message}`); }
     tt.unmount();
   }

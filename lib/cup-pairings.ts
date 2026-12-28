@@ -6,7 +6,8 @@ import type { CompetitionPlayer, CompetitionSession } from "@/lib/competition";
 import { groupShapesOk, teamSizesFitGroups } from "@/lib/grouping";
 
 export type PlanMatch = { n: number; a: string[]; b: string[] };
-export type PairingsPlan = { matches: PlanMatch[]; play_along: string[]; /** 212.187: not playing this round (a session with no tee time) */ absent?: string[]; a_confirmed_at: string | null; b_confirmed_at: string | null };
+export type PairingsPlan = { matches: PlanMatch[]; play_along: string[]; /** 212.187: not playing this round (a session with no tee time) */ absent?: string[]; a_confirmed_at: string | null; b_confirmed_at: string | null;
+  /** 212.200 (0266): how many matchups the captains keep; null = as many as the field makes */ row_count?: number | null };
 export type SessionFormat = CompetitionSession["format"];
 
 export const emptyPlan = (): PairingsPlan => ({ matches: [], play_along: [], absent: [], a_confirmed_at: null, b_confirmed_at: null });
@@ -47,6 +48,26 @@ export function suggestedMatches(format: SessionFormat, inA: number, inB: number
   if (format === "match" && inA && inB && inA !== inB) return Math.max(inA, inB);
   return matchesFor(format, inA, inB, teamSize);
 }
+
+/** 212.200: matches one matchup makes — a trifecta foursome is three. */
+export const matchesEach = (format: SessionFormat): number => (format === "trifecta" ? 3 : 1);
+
+/** 212.200 (owner, Dec 28): what a session is worth before anyone is paired — nobody types it. A Colosseum is A × B. */
+export function fieldWorth(format: SessionFormat, inA: number, inB: number, teamSize?: number | null): { rows: number; matches: number } {
+  if (format === "colosseum") return { rows: 0, matches: inA * inB };
+  const rows = suggestedMatches(format, inA, inB, teamSize);
+  return { rows, matches: rows * matchesEach(format) };
+}
+
+/** 212.200: the matchups a session shows: what the captains keep (after a Remove), else what the field makes; never fewer
+ *  than are filled. The database keeps the session's count by the same rule (0266 session_matches_follow_pairings). */
+export function planRows(plan: PairingsPlan | null | undefined, format: SessionFormat, inA: number, inB: number, teamSize?: number | null): number {
+  const filled = Math.max(0, ...(plan?.matches ?? []).filter((m) => m.a.length || m.b.length).map((m) => m.n));
+  return Math.max(filled, plan?.row_count ?? suggestedMatches(format, inA, inB, teamSize), 1);
+}
+
+/** 212.200: matchups with only one side in them — finished or removed before the game is made, never dropped by accident. */
+export const halfFilled = (plan: PairingsPlan | null | undefined): number[] => (plan?.matches ?? []).filter((m) => !!m.a.length !== !!m.b.length).map((m) => m.n);
 
 export type PlanCheck = {
   /** the plan is complete for both sides */

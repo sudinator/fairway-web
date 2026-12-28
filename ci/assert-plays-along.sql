@@ -70,7 +70,7 @@ begin
   perform pg_temp.as_user(org);
   perform public.set_session_actual_matches(s, 3, 'back to three');
   perform public.lock_competition_schedule(cup);
-  if pg_temp.allowed(format('select public.set_session_actual_matches(%L, 4, %L)', s, 'more')) then raise exception 'FAIL: a locked schedule let the count go UP'; end if;
+  if not pg_temp.allowed(format('select public.set_session_actual_matches(%L, 4, %L)', s, 'more')) then raise exception 'FAIL: 0266: a locked schedule refused more matches before the first score'; end if;
   if pg_temp.allowed(format('update public.competition_sessions set planned_match_count = 1 where id = %L', s)) then raise exception 'FAIL: a direct edit got past the lock'; end if;
   perform public.set_session_actual_matches(s, 1, 'P2 plays along');
   select planned_match_count into n from public.competition_sessions where id = s; if n <> 1 then raise exception 'FAIL: locked down change not applied: %', n; end if;
@@ -78,6 +78,6 @@ begin
   if ev.session_id is distinct from s or ev.old_count <> 3 or ev.new_count <> 1 or ev.reason <> 'P2 plays along' or ev.actor_id <> org then raise exception 'FAIL: the log line is wrong: %', ev; end if;
   if current_setting('bnn.adjust_matches', true) = 'on' then raise exception 'FAIL: the adjust setting leaked'; end if;
 
-  raise notice 'PASS: plays along — organizer-only flag, live page, logged match-count changes, locked = down only';
+  raise notice 'PASS: plays along — organizer-only flag, live page, logged match-count changes, locked = through the logged function only';
 end $$;
 rollback;

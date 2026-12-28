@@ -1,3 +1,15 @@
+## 212.200.261228 — The matchups decide a Cup session's matches; remove a matchup (owner, Dec 28)
+**Migration 0266** (after 0264 and 0265; staging, then production, before the code). Contains 212.199 and 212.198. Not Dec 29–31.
+- **Cause:** the session kept a match count someone typed. A trifecta down for 6 whose matchups made 9 could not be created, in every
+  format but a Colosseum. Now nobody types it: the session form works it out from the two teams (less anyone Out on the tee time),
+  the matchups change it, and the game has the last word. Review says what changes and what the Cup total becomes; it never blocks.
+- **Points for each match** are still entered per session (a Colosseum starts at ¼), with the session's total shown as they are typed.
+- **Remove** on every matchup, with Undo. Players left over play along or aren't playing. A one-sided matchup stops Create: finish or remove.
+- A locked schedule lets the count follow the matchups, logged, until that session's first score; points for each match stay locked.
+- Removing a session's game puts back the count it had before. A game whose matchups changed later: one tap sets the session to it.
+Tests: lib/cup-e2e.tsx "matchups" (real database); ci/assert-matchups-decide.sql; lib/screen-workflow-uneven.test.tsx (more than planned,
+trifecta and four-ball); lib/team-tags-colosseum.test.tsx (the form); ci/test-cup-final-fit.cjs (the form and the panel, 320–430 px).
+
 ## 212.199.261228 — A Ryder Cup ends and says who won; the Cup report; replace a player (owner, Dec 27)
 **Migration 0265** (after 0264; staging, then production, before the code). Contains 212.198, so that zip can be skipped. Not Dec 29–31.
 - **The Cup's ending.** With the schedule locked, the Cup is Final when the last session's game ends; reopening one puts it back in

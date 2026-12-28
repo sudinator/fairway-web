@@ -111,7 +111,7 @@ const click = async (el: HTMLElement, text: string) => {
   if (b.disabled) throw new Error(`button "${text}" is disabled`);
   await act(async () => { b.click(); }); await flush();
 };
-const rows = (el: HTMLElement) => (el.textContent || "").match(/MATCH \d+/g)?.length ?? 0;
+const rows = (el: HTMLElement) => (el.textContent || "").match(/(MATCH|GROUP) \d+/g)?.length ?? 0;
 
 /** fill the panel the way a captain would: row by row, the first name still offered; "second" names who takes a 2nd match */
 async function fillSide(el: HTMLElement, side: "A" | "B", perSide: number, nRows: number, second?: string) {
@@ -141,7 +141,10 @@ const CASES: Case[] = [
   // 212.195 (owner, Dec 27: "the Colosseum doesn't work when it is uneven teams"): no pairings to plan, matches = A × B
   ...([["3 v 3 as planned", 3, 3, 9, "9 of 9 planned ✓"], ["3 v 2 as planned", 3, 2, 6, "6 of 6 planned ✓"], ["2 v 3 as planned", 2, 3, 6, "6 of 6 planned ✓"], ["5 v 4 planned as 5 a side", 5, 4, 25, "creating the game sets it to 20", 20], ["5 v 4 planned as 4 a side", 5, 4, 16, "creating the game sets it to 20", 20]] as [string, number, number, number, string, number?][])
     .map(([l, nA, nB, matches, review, setsTo]): Case => ({ label: `Colosseum ${l}`, format: "colosseum", nA, nB, rowsExpected: 0, matches, createSteps: ["Course", "Game", "Players", "Teams", "Review"], review, noPanel: true, setsTo })),
-  { label: "Colosseum 5 v 4 planned as 4 a side, schedule locked", format: "colosseum", nA: 5, nB: 4, rowsExpected: 0, matches: 16, createSteps: ["Course", "Game", "Players", "Teams", "Review"], review: "the Cup schedule is locked", noPanel: true, locked: true, blocked: true },
+  { label: "Colosseum 5 v 4 planned as 4 a side, schedule locked", format: "colosseum", nA: 5, nB: 4, rowsExpected: 0, matches: 16, createSteps: ["Course", "Game", "Players", "Teams", "Review"], review: "creating the game sets it to 20", noPanel: true, locked: true, setsTo: 20 },
+  // 212.200 (owner, Dec 28: "it says the workflow created 9 matches, but expected 6 and it wouldn't let me start the game"): more than the session says is told, never a block
+  { label: "trifecta 4 v 4, the session down for 3", format: "trifecta", nA: 4, nB: 4, rowsExpected: 2, matches: 2, planned: 3, createSteps: ["Course", "Game", "Players", "Teams", "Review"], review: "creating the game sets it to 6", setsTo: 6 },
+  { label: "four-ball 4 v 4, the session down for 1", format: "fourball", nA: 4, nB: 4, rowsExpected: 2, matches: 2, planned: 1, createSteps: ["Course", "Game", "Players", "Teams", "Review"], review: "creating the game sets it to 2", setsTo: 2 },
   { label: "Colosseum 3 v 2, one plays along", format: "colosseum", nA: 3, nB: 2, along: [3], rowsExpected: 0, matches: 4, createSteps: ["Course", "Game", "Players", "Teams", "Review"], review: "4 of 4 planned ✓", noPanel: true },
   { label: "alternate shot 5 v 4, one plays along", format: "alt_shot", nA: 5, nB: 4, along: [5], rowsExpected: 2, matches: 2, createSteps: ["Course", "Game", "Players", "Teams", "Review"], review: "2 of 2 planned ✓" },
 ];
@@ -198,7 +201,7 @@ const saved: Record<string, SaveBody> = {};
     const lineup = c.noPanel ? undefined : planToLineup(server.plan, c.format, A, B);
     const seed = { teeTimeId: "tt-1", lineup, playDate: "2027-01-15", course: null, memberIds: [...A, ...B], rosterIds: [...A, ...B], guests: [], name: "Trip Cup · Day 1", gameType: c.format,
       teamNames: { A: "Red", B: "Blue" }, participantTeams: Object.fromEntries([...A.map((id) => [id, "A"]), ...B.map((id) => [id, "B"])]),
-      competitionSession: { sessionId: "sess-1", competitionId: "cup-1", name: "Day 1", sessionOrder: 1, format: c.format, scrambleTeamSize: c.teamSize, playDate: "2027-01-15", pointsPerMatch: 1, plannedMatchCount: c.planned ?? c.matches, scheduleLocked: !!c.locked } };
+      competitionSession: { sessionId: "sess-1", competitionId: "cup-1", name: "Day 1", sessionOrder: 1, format: c.format, scrambleTeamSize: c.teamSize, playDate: "2027-01-15", pointsPerMatch: 1, plannedMatchCount: c.planned ?? c.matches } };
     const bodies: unknown[] = []; const calls: string[] = []; const adjusts: { p_count: number }[] = [];
     (globalThis as { fetch: unknown }).fetch = async (input: string | URL, init?: { body?: string }) => {
       const url = String(input); calls.push(url); const body = init?.body ? JSON.parse(init.body) : null;

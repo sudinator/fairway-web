@@ -3,6 +3,7 @@
  * one-step gets Format BEFORE Players, a Teams step inside Create, and nothing is saved until "Create game"
  * (create_game_complete, 0219). Formats not yet moved keep today's flow unchanged.
  */
+import { fmtCompetitionPoints } from "@/lib/competition";
 import type { GameTypeOpt } from "./game-create";
 import { scrambleTeamSizes } from "./scramble-teams";
 import { teamSizesFitGroups, groupShapesOk, allowsOneShortGroup, fieldFitsTeamGroups, teamGroupFieldSizes } from "./grouping";
@@ -246,16 +247,15 @@ export function cupSessionHint(format: "fourball" | "alt_shot" | "match" | "trif
   return { text: `${who} — a ${format === "scramble" ? `scramble of ${label}` : format === "lowdown" ? `Lowdown of ${label}` : "2 v 2 session"} needs the same number a side in ${label}: ${[a % unit ? `${nameA}: ${fix(a)}` : "", b % unit ? `${nameB}: ${fix(b)}` : ""].filter(Boolean).join("; ") || "untick the player sitting out on each side"} — or mark them as playing along on the Teams step.`, ok: false };
 }
 
-/** 212.68 — Review's planned-match line: the session planned N matches; the line-up makes M (a trifecta foursome = 3). */
-export function plannedMatchesLine(planned: number | undefined, made: number, along?: string[], grow?: "open" | "locked"): { ok: boolean; warn?: boolean; value: string } {
-  if (!planned) return { ok: true, value: `${made} ${made === 1 ? "match" : "matches"}` };
+/** 212.68 — Review's match line for a Cup session. 212.200 (owner, Dec 28): the matchups decide. A count that differs from the
+ *  session's is told, with what it does to the Cup's points, and never blocks; only "no matches at all" does. */
+export function plannedMatchesLine(planned: number | undefined, made: number, along?: string[], pts?: { each: number; cupTotal?: number }): { ok: boolean; warn?: boolean; value: string } {
+  const m = (n: number) => `${n} ${n === 1 ? "match" : "matches"}`;
+  if (made < 1) return { ok: false, value: "No matches yet — fill at least one matchup" };
+  if (!planned) return { ok: true, value: m(made) };
   if (made === planned) return { ok: true, value: `${made} of ${planned} planned ✓` };
-  // 212.186 (owner, Dec 27): FEWER matches than planned is a notice, not a block — someone plays along or a side is short,
-  // and creating the game sets the session to what was made (logged). MORE than planned still blocks: wrong format or roster.
-  if (made > 0 && made < planned) return { ok: true, warn: true, value: `${made} ${made === 1 ? "match" : "matches"} — the session planned ${planned}; creating the game sets it to ${made}${along?.length ? ` (${along.join(", ")} ${along.length === 1 ? "plays" : "play"} along)` : ""}` };
-  // 212.195: a Colosseum's matches ARE its field (A × B), so a bigger field than planned isn't a mistake (`grow`): the session
-  // follows it while the Cup schedule is open; a locked schedule can't gain points (0262), so say how to go on
-  if (made > planned && grow === "open") return { ok: true, warn: true, value: `${made} matches — the session planned ${planned}; creating the game sets it to ${made}, so the Cup has more points to play for` };
-  if (made > planned && grow === "locked") return { ok: false, value: `${made} matches — the session planned ${planned} and the Cup schedule is locked. Reopen the schedule to add matches, or mark a player as playing along` };
-  return { ok: false, value: `${made} ${made === 1 ? "match" : "matches"} — the session planned ${planned}` };
+  const riders = along?.length ? ` (${along.join(", ")} ${along.length === 1 ? "plays" : "play"} along)` : "";
+  const diff = pts ? (made - planned) * pts.each : 0, p = (n: number) => `${fmtCompetitionPoints(n)} ${n > 0 && n <= 1 ? "point" : "points"}`;
+  const total = !pts ? "" : pts.cupTotal != null ? ` The Cup goes from ${fmtCompetitionPoints(pts.cupTotal)} to ${p(pts.cupTotal + diff)}.` : ` The Cup total goes ${diff > 0 ? "up" : "down"} by ${p(Math.abs(diff))}.`;
+  return { ok: true, warn: true, value: `${m(made)} — the session was down for ${planned}; creating the game sets it to ${made}${riders}.${total}` };
 }

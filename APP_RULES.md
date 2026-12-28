@@ -365,6 +365,8 @@ run any new migration manually in the Supabase SQL editor (see MIGRATIONS.md).
 - A match between two tee groups (a Colosseum's, singles across groups) is the holes **both** groups played. Within one group, a score missing on a hole the group played still loses it (212.143).
 - One place decides: `matchCloseoutStatus` (lib/golf) with `closed`; `lib/game-matches` is the one list of a game's matches. Never re-derive "decided" from thru and lead. Applies to past games too (nothing is stored).
 - **A Ryder Cup ends by itself** (212.199, 0265): schedule locked and the last session's game ended. The database owns `competitions.status`; the app never sets it. Reopening a game, unlocking, or adding a session puts it back in progress. Each player is told once (type cup_final), and again only if the result changes. Words come from lib/cup-report (`cupState`, `cupScoreLine`): never write "won" from a lead.
+- **Nobody types a Cup session's match count** (212.200, 0266): it comes from the two teams when the session is added, then the matchups, then the game. Create never blocks because the number differs; it says what the Cup total becomes. With the schedule locked the count still follows, logged, until the session's first score (after that it can only go down). Points for each match stay the organizer's, per session, and stay locked.
+- **Removing a matchup**: the organizer any of them; a captain only one the other side hasn't filled. A half-filled matchup stops Create: finish it or remove it.
 - **Replace a player** (0265 `replace_game_player`) works until the first score and is one step: never remove-then-add, which loses the matchup.
 - Group n plays the nth tee time, in the order entered (components/game/group-times; 0264 in notices).
 
