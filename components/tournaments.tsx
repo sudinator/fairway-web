@@ -107,6 +107,7 @@ import type { Game, Player, GameSeed } from "@/lib/game-types";
 export type { GameSeed } from "@/lib/game-types";
 import { teamAccent, teamColour, TEAM_COLOR_BY_NAME } from "@/lib/game-colors";
 import { TeamTag } from "@/components/game/team-tag";
+import { refreshBlocked, refreshedRow, type ClubIndexes } from "@/lib/handicap-refresh";
 import { useNowTick } from "@/lib/use-now-tick";
 import { ScoreHistory, SkinsView, MatchView, MatchSetupBuilder, FourballView, StrokesSummary, SweepBroom, CleanSweepBanner, SweepTrophy, SweepAchievedBanner, TeamClinchLine } from "@/components/game/scoring-views";
 import { SegmentBoard, GroupSegmentSummary } from "@/components/game/segment-views";
@@ -124,7 +125,7 @@ import * as SO from "@/lib/structure-ops";
 import { GroupsBuilder } from "@/components/game/scorecard-views";
 import { countsForIndividualStats } from "@/lib/round-rules";
 import { manualHandicapPatch } from "@/lib/manual-handicap";
-import { isOneStep, createSectionsFor, SECTION_LABEL, teamsStepLabel, cupSessionHint, plannedMatchesLine, groupsProblem, groupsFromMatches, playerCountHint, defaultScrambleSize, isTeamGroupOneStep, teamGroupLineupProblem, isMatchOneStep, matchLineupProblem, matchupsProblem } from "@/lib/one-step-create";
+import { isDraftGame, isOneStep, createSectionsFor, SECTION_LABEL, teamsStepLabel, cupSessionHint, plannedMatchesLine, groupsProblem, groupsFromMatches, playerCountHint, defaultScrambleSize, isTeamGroupOneStep, teamGroupLineupProblem, isMatchOneStep, matchLineupProblem, matchupsProblem } from "@/lib/one-step-create";
 import { PlayerCountHint, OneStepReview } from "@/components/game/setup/one-step";
 import { ScrambleTeamsBuilder as DraftTeamsBuilder } from "@/components/game/scramble-teams-builder";
 import { balanceScrambleTeams, scrambleSetupProblem, scrambleTeamSizes } from "@/lib/scramble-teams";
@@ -3224,6 +3225,50 @@ function GameRoom({
     await load();
   };
 
+  // 212.197 (owner, Dec 27): "Refresh handicaps from the club" — the players' profile indexes, read when Manage Game opens
+  // (the status line and Review's reminder) and again on the tap; the organizer's ticks are saved here.
+  const [clubIndexes, setClubIndexes] = useState<ClubIndexes | null>(null);
+  const loadClubIndexes = async (): Promise<ClubIndexes | null> => {
+    const ids = players.filter((p) => p.user_id && !p.is_guest).map((p) => p.user_id as string);
+    if (!ids.length) { setClubIndexes({}); return {}; }
+    // bounded: one game's players
+    const { data, error } = await supabase.from("profiles").select("id, handicap_index").in("id", ids);
+    if (error || !data) return null;
+    const next = Object.fromEntries((data as { id: string; handicap_index: number | string | null }[]).map((r) => [r.id, r.handicap_index == null ? null : Number(r.handicap_index)]));
+    setClubIndexes(next); return next;
+  };
+  const refreshReady = roomTab === "setup" && !!game && game.created_by === user.id && game.status !== "ended";
+  const playerIds = players.map((p) => p.user_id ?? "").sort().join(",");
+  useEffect(() => { if (refreshReady && playerIds && !(typeof navigator !== "undefined" && navigator.onLine === false)) void loadClubIndexes(); }, [refreshReady, playerIds, setupTab]);
+  const applyHandicapRefresh = async (changes: { id: string; to: number }[]): Promise<boolean> => {
+    if (!game || !requireOnline("You're offline. Refreshing handicaps needs a connection.")) return false;
+    // someone may have started scoring on another phone since this screen loaded: ask the server, not this copy
+    // bounded: one game's players
+    const { data: fresh, error: freshErr } = await supabase.from("game_players").select("id, scores").eq("game_id", game.id);
+    const { data: g2, error: gErr } = await supabase.from("games").select("status, alt_shot_scoring_started_at").eq("id", game.id).single();
+    if (freshErr || gErr || !fresh || !g2) { notifyError(failureMessage("Couldn't check the game", freshErr ?? gErr)); return false; }
+    const stop = refreshBlocked({ ...game, ...(g2 as object) } as Game, fresh as unknown as Player[]);
+    if (stop) { notifyError(stop); await load(); return true; }
+    const failed: string[] = []; const done: Player[] = [];
+    for (const c of changes) {
+      const p = players.find((x) => x.id === c.id); if (!p) continue;
+      const row = refreshedRow(p, c.to, game);
+      const { data: hit, error } = await supabase.from("game_players").update(row).eq("id", p.id).select("id");
+      if (error || !hit?.length) { failed.push(p.display_name); continue; }
+      done.push(p);
+      if (p.user_id && p.user_id !== user.id && !isDraftGame(game)) {   // a draft is the organizer's own until it's sent
+        try {
+          await supabase.rpc("create_notification", { p_recipient: p.user_id,
+            p_message: `${players.find((x) => x.user_id === user.id)?.display_name || "The organizer"} set your handicap for "${game.name}" to ${c.to} (course handicap ${row.course_handicap ?? "—"}${p.course_handicap != null && p.course_handicap !== row.course_handicap ? `, was ${p.course_handicap}` : ""}).` });
+        } catch { /* the handicap is saved either way */ }
+      }
+    }
+    if (failed.length) notifyError(`Couldn't update ${failed.join(", ")} — please try again.${done.length ? ` ${done.length} ${done.length === 1 ? "other was" : "others were"} updated.` : ""}`);
+    else notifyInfo(`${done.length} ${done.length === 1 ? "handicap" : "handicaps"} updated.${shapeOf(game).usesTeams || (game.pairings || []).length || (game.foursomes || []).length ? " Teams and matchups stay as they are — have a look if you balanced them by handicap." : ""}`);
+    await load();
+    return true;
+  };
+
   const syncTeamPlayFoursomes = async (nextPlayers: Player[]) => {
     if (!game) return;
     const next = SO.teamPlayFoursomesAfter(game, nextPlayers);   // 212.39: moved verbatim to lib/structure-ops
@@ -4555,6 +4600,7 @@ function GameRoom({
         const panelProps = {
           game, players, user,
           onOverride: overridePlayerHandicap, courseTees, onSetTee: setPlayerTee, onSetManualHandicap: setManualHandicap,
+          handicapRefresh: { clubIndexes, onLoad: async () => { const r = await loadClubIndexes(); if (!r) notifyError("Couldn't read the club's handicaps — check your connection and try again."); return r; }, onApply: applyHandicapRefresh },
           onRemove: removePlayer, onToggleNoShow: toggleNoShow, onTogglePlaysAlong: togglePlaysAlong, onSetTeam: setPlayerTeam, onBalanceTeams: balanceTeamsByHandicap, onAutoScore: autoScoreThrough, onRenameTeams: renameTeams,
           onRename: renameGame, onDelete: deleteGame, onSetTeamColours: setTeamColours,
           canDelete: !completedGame, deleteRestriction: "Only a system admin can delete a completed game. Posted own-ball rounds remain in player history; Alternate Shot rounds are removed.",
