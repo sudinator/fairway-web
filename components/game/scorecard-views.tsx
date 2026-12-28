@@ -174,6 +174,14 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
   // then Pair B. Column underline uses the real team colour when teams exist.
   type AltSideMeta = { name: string; memberIds: string[]; memberNames: string[]; sideCh: number | null; receiving: boolean; matchStrokes: number; foursomeId: string; side: AltShotScoreSide };
   type Col = { type: "player"; p: Player; altSide?: AltSideMeta } | { type: "divider" };
+  // 212.196 (owner, Dec 27: a player playing along keeps "their own card"): in the one-ball formats the card's columns are
+  // the TEAMS, so a player playing along — on no team — had no column, and in a scramble no way to enter a score at all
+  const withRiders = (out: Col[], ps: Player[]): Col[] => {
+    const riders = ps.filter((p) => p.plays_along && !p.no_show).sort((a, b) => a.display_name.localeCompare(b.display_name));
+    if (riders.length) out.push({ type: "divider" });
+    riders.forEach((p) => out.push({ type: "player", p }));
+    return out;
+  };
   const cols: Col[] = (() => {
     const ps = players;
     const gt = game.game_type;
@@ -212,7 +220,7 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
               sideCh: scrambleTeamHandicapFor(game, strokePool, pkey(members[0])), receiving: false, matchStrokes: 0, foursomeId: f.id, side: which } });
         }
       }
-      if (out.length) return out;
+      if (out.length) return withRiders(out, ps);
     }
     // Alternate shot is one ball per side. Canonical scores now live in game_alt_shot_scores;
     // historical duplicated partner rows are read only as a backward-compatible fallback.
@@ -243,7 +251,7 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
         if (a) out.push(a);
         if (a && b) out.push({ type: "divider" });
         if (b) out.push(b);
-        if (out.length) return out;
+        if (out.length) return withRiders(out, ps);
       }
     }
     if ((gt === "fourball" || gt === "trifecta") && Array.isArray(game.foursomes)) {
@@ -282,6 +290,9 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
     // 212.111: every other format alphabetical — a stable order, never the order the rows happened to arrive in
     return [...ps].sort((a, b) => a.display_name.localeCompare(b.display_name)).map((p) => ({ type: "player" as const, p }));
   })();
+  // a scramble's teams have their own table (scrambleBody); every other column — and a scramble's riders — is a player's card
+  const scrambleTeams = game.game_type === "scramble" && cols.some((c) => c.type === "player" && !!c.altSide);
+  const ownCols = scrambleTeams ? cols.filter((c) => c.type === "player" && !c.altSide) : cols;
   const playerOrder = cols.filter((c): c is { type: "player"; p: Player } => c.type === "player").map((c) => c.p);
   // Yardage for the hole header: if every shown player is on the same tee, use that
   // tee's yardages (resolves even for older games whose holes_meta had none);
@@ -512,7 +523,7 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
   const holeCard = (i: number) => {
     const m = meta[i];
     return (
-      <div key={`hc${i}`} id={`grphole-${i}`} style={{ background: "#13352A", border: "1px solid #2E6B55", borderRadius: 10, padding: 8, marginBottom: 8 }}>
+      <div key={`hc${i}`} id={scrambleTeams ? `grphole-own-${i}` : `grphole-${i}`} style={{ background: "#13352A", border: "1px solid #2E6B55", borderRadius: 10, padding: 8, marginBottom: 8 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
           <span style={{ color: C.cream, fontSize: 18, fontWeight: 800, lineHeight: 1 }}>Hole {m.n}</span>
           <span style={{ color: "#CFE3D8", fontSize: 13 }}>Par <b style={{ color: C.cream }}>{m.par}</b>{(() => {
@@ -541,7 +552,7 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
           </div>
         ) : null}
         <div style={{ display: "flex", gap: 6 }}>
-          {cols.map((c, ci) => {
+          {ownCols.map((c, ci) => {
             if (c.type === "divider") return <div key={`hd${i}-${ci}`} style={{ width: 2, alignSelf: "stretch", background: "rgba(216,178,74,0.5)", borderRadius: 6, margin: "16px 1px 0" }} />;
             const p = c.p;
             const gross = p.scores?.[i] ?? null;
@@ -596,7 +607,7 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
     <div key={`sum${label}`} style={{ background: "#0A241C", border: "1px solid #2E6B55", borderRadius: 10, padding: 8, marginTop: 2, marginBottom: 8 }}>
       <div style={{ color: "#CFE3D8", fontSize: 11, fontWeight: 800, letterSpacing: 1.5, marginBottom: 8 }}>{label}</div>
       <div style={{ display: "flex", gap: 6 }}>
-        {cols.map((c, ci) => {
+        {ownCols.map((c, ci) => {
           if (c.type === "divider") return <div key={`sd${label}-${ci}`} style={{ width: 2, alignSelf: "stretch", background: "rgba(216,178,74,0.5)", borderRadius: 6, margin: "0 1px" }} />;
           const p = c.p;
           const s = sums(p, from, to);
@@ -677,7 +688,8 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
           <button onClick={onTakeOver} style={{ ...btn(true), fontSize: 11, padding: "5px 10px" }}>Keep score</button>
         </div>
       )}
-      {game.game_type === "scramble" ? scrambleBody() : (<>
+      {scrambleTeams ? scrambleBody() : null}
+      {!ownCols.length ? null : (<>
       <div style={{ display: "flex", gap: 12, marginBottom: 8, flexWrap: "wrap" }}>
         <span style={{ color: "#7FD0A0", fontSize: 11 }}>● under</span>
         <span style={{ color: "#6FA8DC", fontSize: 11 }}>● par</span>
@@ -742,10 +754,10 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
           );
         })()}
         <div style={{ display: "flex", gap: 6 }}>
-          {cols.map((c, ci) => {
+          {ownCols.map((c, ci) => {
             if (c.type === "divider") return <div key={`lg${ci}`} style={{ width: 2, alignSelf: "stretch", background: "rgba(216,178,74,0.5)", borderRadius: 6, margin: "0 1px" }} />;
             const p = c.p;
-            const prevP = (cols.slice(0, ci).reverse().find((x) => x.type !== "divider") as { p?: Player } | undefined)?.p ?? null;   // 212.62
+            const prevP = (ownCols.slice(0, ci).reverse().find((x) => x.type !== "divider") as { p?: Player } | undefined)?.p ?? null;   // 212.62
             return (
               <div key={p.id} data-match-col={matchOf?.(p) ?? undefined} data-card-col={p.display_name} style={{ flex: 1, minWidth: 0, textAlign: "center", padding: "4px 2px", borderBottom: `2px solid ${colorFor(p)}`,
                   ...(matchOf && prevP && matchOf(p) !== matchOf(prevP) ? { borderLeft: `1px solid ${C.borderCard}`, marginLeft: 4 } : {}) }}>
@@ -788,7 +800,7 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
           })}
         </div>
       </div>
-      {missingBanner}
+      {scrambleTeams ? null : missingBanner}
       {ldBand ? (
         <div data-team-band style={{ display: "flex", gap: 6, margin: "0 8px 6px" }}>
           {ldBand.map((sg, k) => (
@@ -835,7 +847,7 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
         const penN = p.penalties?.[edit.holeIdx] || 0;
         const sandOn = !!p.sand?.[edit.holeIdx];
         const recv = recvFor(p, m.si);
-        const order = playerOrder;
+        const order = cols.flatMap((c) => (c.type === "player" && !c.altSide ? [c.p] : []));   // 212.196: players, never a team's column
         const scoreLocked = sideCol?.altSide ? false : (!isMarker && !!p.user_id && p.user_id === user?.id); // alternate shot edits the SIDE; ordinary non-marker self-row stays stats-only
         const goNext = () => {
           if (sideCol?.altSide) {

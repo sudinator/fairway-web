@@ -920,7 +920,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
     onSetLowdownTeeGroup: async (pl: any, group: number | null) => { if (!draft) return; setDraftTeeGroups((g) => ({ ...(g ?? Object.fromEntries(draft.players.map((x: any) => [x.id, x.tee_group ?? null]))), [pl.id]: group })); },
     onLowdownEvenGroups: async () => {
       if (!draft) return;
-      const field: GPlayer[] = draft.players.filter((x: any) => !x.no_show).map((x: any) => ({ id: x.id, userId: x.user_id ?? null, isGuest: !!x.is_guest, guestOf: x.guest_of ?? null }));
+      const field: GPlayer[] = draft.players.filter((x: any) => !x.no_show && !x.plays_along).map((x: any) => ({ id: x.id, userId: x.user_id ?? null, isGuest: !!x.is_guest, guestOf: x.guest_of ?? null }));
       const r = randomTeeGroups(field, 4);
       const by = new Map(r.assignments.map((a) => [a.playerId, a.group]));
       setDraftTeeGroups(Object.fromEntries(draft.players.map((x: any) => [x.id, by.get(x.id) ?? null])));
@@ -949,11 +949,15 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
     onBalanceGroups: async () => {
       if (!draft) return;
       const t = draft.game.teams as { key: string }[] | null;
-      if (t && t.length === 2) { applyLineup(suggestGroups(draft.players)); return; }
+      // 212.196: only where the groups ARE the matches (four-ball family). A team Colosseum or team singles has teams too, and
+      // got 2 v 2 groups built for it: the players left over had no group (Create stayed off), and singles were split up
+      if (teamGroupOneStep && t && t.length === 2) { applyLineup(suggestGroups(draft.players)); return; }
       // 212.61: match play — the matches two to a group; individual formats — balanced threes and fours (guests with their sponsor)
       const pairings = ((draft.game.pairings ?? []) as { a: string; b: string }[]).filter((x) => x.a && x.b);
       if (pairings.length) { const by = groupsFromMatches(pairings); updateLineup((ps) => ps.map((x: any) => ({ ...x, tee_group: by.get(pkey(x)) ?? null }))); return; }
-      const field: GPlayer[] = draft.players.filter((x: any) => !x.no_show).map((x: any) => ({ id: x.id, userId: x.user_id ?? null, isGuest: !!x.is_guest, guestOf: x.guest_of ?? null }));
+      // 212.196: the players in the contest first; whoever plays along is placed after (updateLineup → placeRiders) — shuffled in
+      // with the rest they could leave one contestant alone in a group, which can't be created
+      const field: GPlayer[] = draft.players.filter((x: any) => !x.no_show && !x.plays_along).map((x: any) => ({ id: x.id, userId: x.user_id ?? null, isGuest: !!x.is_guest, guestOf: x.guest_of ?? null }));
       const r = randomTeeGroups(field, 4);
       const by = new Map(r.assignments.map((a) => [a.playerId, a.group]));
       updateLineup((ps) => ps.map((x: any) => ({ ...x, tee_group: by.get(x.id) ?? null })));
@@ -3498,14 +3502,14 @@ function GameRoom({
       overflowGuestIds = result.unassignedIds;
     } else {
       const field: GPlayer[] = players
-        .filter((p) => !p.no_show)
+        .filter((p) => !p.no_show && !p.plays_along)   // 212.196: riders are placed after the contestants, below
         .map((p) => ({ id: p.id, userId: p.user_id ?? null, isGuest: !!p.is_guest, guestOf: p.guest_of ?? null }));
       const result = randomTeeGroups(field, 4);
       assignments = result.assignments;
       overflowGuestIds = result.overflowGuestIds;
     }
     // 212.189: riders (plays along) get the smallest group with room, or their own
-    const ridersHere = teamFormat ? placeRiders(players.map((p) => ({ ...p, tee_group: p.plays_along ? (p.tee_group ?? null) : (assignments.find((a) => a.playerId === p.id)?.group ?? null) })) as never) : [];
+    const ridersHere = placeRiders(players.map((p) => ({ ...p, tee_group: p.plays_along ? (teamFormat ? (p.tee_group ?? null) : null) : (assignments.find((a) => a.playerId === p.id)?.group ?? null) })) as never);
     assignments = [...assignments, ...ridersHere.map((r) => ({ playerId: r.id, group: r.group }))];
     const byId = new Map(assignments.map((a) => [a.playerId, a.group]));
     setPlayers((prev) => prev.map((p) => (p.no_show || (teamFormat && p.plays_along && !byId.has(p.id)) ? p : ({ ...p, tee_group: overflowGuestIds.includes(p.id) ? null : (byId.get(p.id) ?? null) })))); // optimistic

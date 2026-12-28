@@ -1,3 +1,22 @@
+## 212.196.261227 — Every Ryder Cup format tested end to end on a real database; five bugs it found, fixed
+
+Stacks on 212.195. No migration. Owner, Dec 27: "why not do all of the work?"
+- **The test** (lib/cup-e2e.tsx, run by ci/test_cup_e2e.sh): the real screens talk through PostgREST (what Supabase runs) to
+  a real PostgreSQL with the whole migration chain — row rules, triggers, RPCs, scoring-device claims, one phone and sign-in
+  per person. 24 runs: all seven formats with even and uneven sides — sign-ups, captains' pairings, Create from the tee
+  time, each group's card kept on its own scorer's phone, the scores read back from the database, Results, End game, the
+  tee time closed, the Cup session FINAL, the points against hand-written rules. Plus the organizer taking over a group's card
+  mid-round, and Plays along from Manage Game.
+- **Trifecta 2 v 1**: the uneven group's three points never reached the Cup (lib/competition); the line-up card left out its
+  singles too (lib/lineup).
+- **Team Colosseum / team singles**: the groups button built 2 v 2 groups — players left without one, Create stayed off, and a
+  singles match could be split across groups.
+- **Randomize groups with someone playing along** could leave one contestant alone in a group; riders are now placed after.
+- **Scramble**: a player playing along had a card with nowhere to enter a score.
+- **Manage Game** said "Setup items remain" for as long as someone played along.
+- Pinned in `npm test`: lib/cup-e2e-findings.test.tsx; Randomize groups in lib/screen-workflow-uneven.test.tsx.
+- The database run needs PostgREST, so it is NOT part of the GitHub checks: run it before a release.
+
 ## 212.195.261227 — Team after every name in group pickers; the Ryder Cup Colosseum can be created again, uneven too
 
 Stacks on 212.194. No migration. Owner, Dec 27 evening (two reports from staging).

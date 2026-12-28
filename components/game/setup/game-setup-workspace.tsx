@@ -130,7 +130,10 @@ export function GameSetupWorkspace({
   ]);
   const cWithHcp = players.filter((p) => hasCourseHandicap(p, game.course_par)).length;
   const cWithTeam = players.filter((p) => p.team).length;
-  const cPlaced = players.filter((p) => placedKeys.has(pkey(p))).length;
+  // 212.196: a player who plays along is in no match or team by design, so they are never "still to place" — Manage Game said
+  // "Setup items remain" for as long as someone played along
+  const inContest = players.filter((p) => !p.plays_along);
+  const cPlaced = inContest.filter((p) => placedKeys.has(pkey(p))).length;
   const cGrouped = players.filter((p) => p.tee_group != null).length;
   const playersDone = total > 0 && cWithHcp === total;
   const teamsDone = !usesTeams || (total > 0 && cWithTeam === total);
@@ -141,11 +144,11 @@ export function GameSetupWorkspace({
   // a no-show on a team is a setup problem only before scoring — once scores are in the teams are locked, and a player
   // marked Out mid-round simply stops counting (lib/lowdown); 212.141 cold review
   const lowdownScored = players.some((p) => (p.scores || []).some((s) => s != null));
-  const scrambleProblem = isLowdown ? lowdownSetupProblem(foursomes as never, players.filter((p) => !p.no_show || (p.scores || []).some((s) => s != null && s > 0)).map(pkey), { count: lowdownCountOf(game as never), noShows: lowdownScored ? [] : players.filter((p) => p.no_show).map((p) => ({ key: pkey(p), name: p.display_name })) })
-    : isScramble ? scrambleSetupProblem(foursomes as never, players.filter((p) => !p.no_show).map(pkey), (game as { scramble_mode?: string | null }).scramble_mode === "match" ? "match" : "field",
+  const scrambleProblem = isLowdown ? lowdownSetupProblem(foursomes as never, inContest.filter((p) => !p.no_show || (p.scores || []).some((s) => s != null && s > 0)).map(pkey), { count: lowdownCountOf(game as never), noShows: lowdownScored ? [] : players.filter((p) => p.no_show).map((p) => ({ key: pkey(p), name: p.display_name })) })
+    : isScramble ? scrambleSetupProblem(foursomes as never, inContest.filter((p) => !p.no_show).map(pkey), (game as { scramble_mode?: string | null }).scramble_mode === "match" ? "match" : "field",
     { size: (game as { scramble_team_size?: number | null }).scramble_team_size === 1 ? 1 : null, method: ((game as { scramble_handicap?: string | null }).scramble_handicap ?? "usga") as "usga" | "gross" | "agreed",
       noShows: players.filter((p) => p.no_show).map((p) => ({ key: pkey(p), name: p.display_name })) }) : null;   // 212.33
-  const matchupsDone = !usesMatchups || (isScramble ? scrambleProblem == null : total > 0 && cPlaced === total);
+  const matchupsDone = !usesMatchups || (isScramble ? scrambleProblem == null : total > 0 && cPlaced === inContest.length);
   const teamGroupFormat = usesTeams && (game.game_type === "fourball" || game.game_type === "alt_shot" || game.game_type === "trifecta" || game.game_type === "scramble");   // 212.188: a Lowdown's groups are free (not 2-a-side slots)
   // 212.5: players per side in each group — 2, or a Ryder Cup scramble session's size (212.141: or a Lowdown session's)
   const perSide = game.game_type === "scramble" ? Number((game as { scramble_team_size?: number | null }).scramble_team_size) || 2
@@ -197,7 +200,7 @@ export function GameSetupWorkspace({
     : usesTeams
     ? `${cWithTeam}/${total} team assignments · ${cGrouped}/${total} grouped`
     : usesMatchups
-      ? `${cPlaced}/${total} matched · ${cGrouped}/${total} grouped`
+      ? `${cPlaced}/${inContest.length} matched · ${cGrouped}/${total} grouped`
       : `${cGrouped}/${total} grouped`;
 
   const summary = [

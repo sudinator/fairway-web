@@ -120,7 +120,7 @@ export function buildLineup(game: LineupGame, players: LineupPlayer[], courseTee
     }
 
     // Trifecta: two genuine singles first.
-    if (game.game_type === "trifecta" && f.a.length === 2 && f.b.length === 2) {
+    if (game.game_type === "trifecta" && f.a.length && f.b.length && f.a.length + f.b.length >= 3) {   // 212.196: a 2 v 1 group's singles too
       for (const [aK, bK] of trifectaSingles(f.a, f.b, !!f.swap)) {
         if (aK !== me && bK !== me) continue;
         const oppKey = aK === me ? bK : aK;

@@ -277,7 +277,9 @@ export function scoreCompetitionGame(game: Game, players: Player[], altShotScore
         return { id, gross: p?.scores || [], ch: p ? chBasis(p, game.course_par, holesCount) : null, noShow: !!p?.no_show || !!p?.plays_along };
       });
       if (game.game_type === "trifecta") {
-        if (f.a.length !== 2 || f.b.length !== 2) continue;
+        // 212.196: the one 2 v 1 group an uneven field plays (212.45) counts too — it was skipped here, so its three points
+        // never reached the Cup though the game itself scored them. The lone player plays a single against each opponent.
+        if (f.a.length > 2 || f.b.length > 2 || f.a.length + f.b.length < 3) continue;
         const tri = computeTrifecta(rh, members, f.a, f.b, game.allowance_pct ?? 100, "best_ball", !!f.swap);
         for (let contestIndex = 0; contestIndex < tri.contests.length; contestIndex++) {
           const contest = tri.contests[contestIndex];

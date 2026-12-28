@@ -250,6 +250,14 @@ const saved: Record<string, SaveBody> = {};
           for (const i of c.along ?? []) ok((e.querySelector("[data-plays-along-riders] [data-team-tag]")?.textContent || "") === teamName(uid(i)).toUpperCase(), `${c.label}: the rider carries their team`);
         }
       }
+      if (c.format === "colosseum") {   // 212.196: the button left players without a group (it built 2 v 2 matches), which turned Create off
+        for (let k = 0; k < 6; k++) {   // it shuffles: several goes
+          await click(e, "Randomize groups"); const sel = [...e.querySelectorAll<HTMLSelectElement>("select")].filter((x) => [...x.options].some((o) => o.textContent === "No group"));
+          const size = new Map<string, number>(); sel.forEach((x, i) => { const n = [...e.querySelectorAll("[data-plays-along-tag]")].some((t) => sel[i].parentElement?.contains(t)) ? 0 : 1; size.set(x.value, (size.get(x.value) ?? 0) + n); });
+          if (sel.length !== c.nA + c.nB || sel.some((x) => !x.value) || [...size.values()].some((v) => v === 1)) { ok(false, `${c.label}: Randomize groups places everyone, nobody alone (go ${k + 1}: ${sel.map((x) => x.value || "none").join(",")})`); break; }
+          if (k === 5) ok(true, `${c.label}: Randomize groups places everyone, nobody alone`);
+        }
+      }
       const alongTeams = [...e.querySelectorAll("[data-plays-along]")].filter((b) => (b.textContent || "").includes("✓")).length;
       ok((c.along ?? []).length === 0 || alongTeams === (c.along ?? []).length, `${c.label}: who plays along arrives ticked "Along" on the Teams step (${alongTeams} ticked, ${alongOnScreen} on Players)`);
       // alternate shot: each group's "tees off first" is chosen here (a select per side, rendered once the groups exist)
