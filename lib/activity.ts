@@ -1,3 +1,4 @@
+import { quiet } from "./db-must";
 import { scoringDeviceToken } from "./scoring-device";
 import { deviceIdentity } from "./device-identity";
 // Lightweight audit logging. Each call records one "major event" for the admin Activity tab.
@@ -30,14 +31,11 @@ export async function logActivity(supabase: any, entry: ActivityEntry): Promise<
     // names, not emails. Best-effort; falls back to whatever was passed, then "Someone".
     let name = entry.actor_name;
     if (entry.actor_id && (!name || name.includes("@"))) {
-      try {
-        const { data } = await supabase.from("profiles").select("display_name").eq("id", entry.actor_id).maybeSingle();
-        if (data?.display_name) name = data.display_name;
-      } catch {
-        // keep the passed value
-      }
+      const own = (await quiet<any>(supabase.from("profiles").select("display_name").eq("id", entry.actor_id).maybeSingle(), "a name in the log; the passed one stands"))?.data;
+      if (own?.display_name) name = own.display_name;
     }
-    await supabase.from("activity_log").insert({
+    // quiet: the activity log never interrupts what somebody is doing; a failure is in the phone's console
+    const { error } = await supabase.from("activity_log").insert({
       actor_id: entry.actor_id,
       actor_name: name || "Someone",
       action: entry.action,
@@ -46,6 +44,7 @@ export async function logActivity(supabase: any, entry: ActivityEntry): Promise<
       target_user_id: entry.target_user_id ?? null,
       details: { ...(entry.details || {}), ...(Object.keys(loggedDevice()).length ? { device: loggedDevice() } : {}) },
     });
+    if (error) console.warn("[activity log]", entry.action, error.message);
   } catch {
     // Never let logging break the underlying action.
   }
@@ -56,6 +55,6 @@ export async function recordFeatureUse(supabase: any, feature: 'insights_open' |
   try {
     const event = globalThis.crypto?.randomUUID?.();
     if (!event) return;
-    await supabase.rpc('record_feature_use', { p_feature: feature, p_event: event, p_game: gameId });
+    await quiet(supabase.rpc('record_feature_use', { p_feature: feature, p_event: event, p_game: gameId }), 'usage count');
   } catch { /* analytics must never block the member's action */ }
 }

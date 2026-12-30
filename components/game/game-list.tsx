@@ -1,4 +1,7 @@
 "use client";
+import { failureMessage } from "@/lib/errors";
+import { LoadNotice, useLoad } from "@/components/load-notice";
+import { must, quiet } from "@/lib/db-read";
 import { GameIcon } from "@/components/game/game-icon";
 import { noSplit } from "@/lib/no-split";
 import React, { useEffect, useState, useCallback, useMemo, useRef } from "react";
@@ -95,30 +98,30 @@ export function GameList({
   const [joinErr, setJoinErr] = useState<string | null>(null);
   const [joining, setJoining] = useState(false);
 
+  const ls = useLoad(), runLoad = ls.run;
   const load = useCallback(async () => {
+    await runLoad(activeGroupId, async () => {
     // Games I'm a player in (RLS lets me see games I've joined).
-    const { data: mine } = await supabase
+    const mine = await must(supabase
       .from("game_players")
-      .select("game_id");
+      .select("game_id"));
     const ids = (mine || []).map((m: any) => m.game_id);
-    if (!ids.length) {
-      setGames([]);
-      return;
-    }
-    const { data } = await supabase
+    if (!ids.length) return () => setGames([]);
+    const data = await must(supabase
       .from("games")
       .select("*")
       .in("id", ids)
       .eq("group_id", activeGroupId)
-      .order("created_at", { ascending: false });
+      .order("created_at", { ascending: false }));
     // 212.41 (owner, Oct 25): a saved DRAFT shows only to its organizer and club admins until it is sent to players.
     const me = (await supabase.auth.getUser()).data.user?.id ?? null;
     const anyDraft = (data || []).some((g: any) => isDraftGame(g) && g.created_by !== me);
-    const { data: adm } = anyDraft && me
-      ? await supabase.from("group_members").select("role").eq("group_id", activeGroupId).eq("user_id", me).eq("status", "active").maybeSingle()
-      : { data: null as { role?: string } | null };
-    setGames(visibleGames((data || []) as Game[], me, (adm as { role?: string } | null)?.role === "admin"));
-  }, [activeGroupId]);
+    const adm = anyDraft && me
+      ? await must(supabase.from("group_members").select("role").eq("group_id", activeGroupId).eq("user_id", me).eq("status", "active").maybeSingle())
+      : null;
+    return () => setGames(visibleGames((data || []) as Game[], me, (adm as { role?: string } | null)?.role === "admin"));
+    });
+  }, [activeGroupId, runLoad]);
   useEffect(() => {
     load();
   }, [load]);
@@ -139,7 +142,7 @@ export function GameList({
         const ended = games.filter((g) => g.status === "ended");
         let mine: Round[] = [];
         if (ended.length) {
-          const { data: rs } = await supabase.from("rounds").select("*").eq("user_id", me).in("game_id", ended.map((g) => g.id)).is("deleted_at", null);   // bounded: the viewer's own posted round, at most one per game shown
+          const rs = await must(supabase.from("rounds").select("*").eq("user_id", me).in("game_id", ended.map((g) => g.id)).is("deleted_at", null));   // bounded: the viewer's own posted round, at most one per game shown
           const rows = (rs || []) as any[];
           const hs = rows.length ? await fetchAllIn<any>(supabase, "holes", "round_id", rows.map((r) => r.id)) : [];
           mine = rows.map((r) => prepareRound({ ...r, holes: dedupeHoles(hs.filter((h) => h.round_id === r.id)) }) as Round);
@@ -150,7 +153,7 @@ export function GameList({
           out[g.id] = gameRowSummary(g, players.filter((p) => p.game_id === g.id), me, mine.find((r) => (r as { game_id?: string }).game_id === g.id) ?? null, team.find((t) => t.gameId === g.id) ?? null);
         }
         if (live) setSummary(out);
-      } catch { /* the plain row stands */ }
+      } catch { /* quiet: the plain row stands, with nothing wrong on it */ }
     })();
     return () => { live = false; };
   }, [games]);
@@ -167,42 +170,39 @@ export function GameList({
         .eq("code", c)
         .eq("group_id", activeGroupId)
         .single();
+      if (error && error.code !== "PGRST116") throw new Error(failureMessage("Couldn't look up that code", error));
       if (error || !game) throw new Error("No game found with that code.");
       // 212.41: a draft isn't open to anyone but its organizer until it is sent to the players
       if (isDraftGame(game) && game.created_by !== (await supabase.auth.getUser()).data.user?.id) throw new Error("No game found with that code.");
       const uid = (await supabase.auth.getUser()).data.user!.id;
       // Add me as a player if not already in.
-      const { data: existing } = await supabase
+      const existing = await must(supabase
         .from("game_players")
         .select("id")
         .eq("game_id", game.id)
-        .eq("user_id", uid);
+        .eq("user_id", uid));
       if (!existing || !existing.length) {
         // Borrow course rating/slope/tee from the ORGANIZER's row — they set the
         // course and tee when creating the game, so their row always has these.
         // Fall back to any player with a rating if the organizer row is missing.
-        const { data: orgRow } = await supabase
+        const orgRow = await must(supabase
           .from("game_players")
           .select("rating,slope,tee_name")
           .eq("game_id", game.id)
           .eq("user_id", game.created_by)
-          .limit(1);
+          .limit(1));
         let ref: any = orgRow && orgRow[0] ? orgRow[0] : null;
         if (!ref || ref.rating == null) {
-          const { data: others } = await supabase
+          const others = await must(supabase
             .from("game_players")
             .select("rating,slope,tee_name")
             .eq("game_id", game.id)
             .not("rating", "is", null)
-            .limit(1);
+            .limit(1));
           ref = others && others[0] ? others[0] : (ref || {});
         }
         const n = game.holes_meta.length;
-        let myAvatar: string | null = null;
-        try {
-          const { data: meAv } = await supabase.from("profiles").select("avatar_url").eq("id", uid).single();
-          myAvatar = (meAv as any)?.avatar_url || null;
-        } catch {}
+        const myAvatar: string | null = (await quiet(supabase.from("profiles").select("avatar_url").eq("id", uid).maybeSingle(), "a photo; initials show instead"))?.data?.avatar_url || null;
         const { error: e2 } = await supabase.from("game_players").insert({
           game_id: game.id,
           user_id: uid,
@@ -275,7 +275,8 @@ export function GameList({
         <Eyebrow>YOUR GAMES</Eyebrow>
       </div>
 
-      {games === null && (
+      <LoadNotice state={ls} what="your games" onRetry={load} />
+      {games === null && !ls.failed && (
         <div style={{ color: C.sage, marginTop: 12 }}>Loading…</div>
       )}
       {games?.length === 0 && (

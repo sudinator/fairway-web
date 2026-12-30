@@ -121,8 +121,8 @@ their number; the running index exists to converge with it over time.
 ## Data safety
 8. **A failed database request is always made known (owner, Dec 29, 2026).** "If a database request fails this must be
    made known to the user." It covers every read, write and server function a person's
-   screen depends on, and the app's own server calls (`fetch` does not throw on a server error: check the answer). — manual until
-   ci/check_db_errors ships
+   screen depends on, and the app's own server calls (`fetch` does not throw on a server error: check the answer). — `ci/check_db_errors.cjs` fails the
+   build on any request whose failure nobody hears; `lib/failures-shown.test.tsx` refuses each request real screens make, one at a time
    - **Writes.** Say what failed and what to do, beside the button or as a toast, through the shared helper
      (lib/db-write `write` / `writeAll`). Put back anything the screen changed ahead of the save. Never say "Saved",
      notify another person or write the activity log until the server has confirmed it. An update or delete that must hit

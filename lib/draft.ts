@@ -321,8 +321,9 @@ const BOOT_KEY = "bnn_boot_cache_v1";
 export function saveAppBootCache(data: { profile?: any; groups?: any[]; activeGroupId?: string | null }): void {
   try {
     if (typeof window === "undefined") return;
-    const existing = loadAppBootCache() || {};
-    scoringStorage().setItem(BOOT_KEY, JSON.stringify({ ...existing, ...data, at: Date.now() }));
+    let existing = loadAppBootCache() || {};
+    if (data.profile?.id && existing.profile?.id && data.profile.id !== existing.profile.id) existing = {};   // 212.207: another account on this phone: its clubs aren't theirs
+    scoringStorage().setItem(BOOT_KEY, JSON.stringify({ ...existing, ...data, at: data.profile ? Date.now() : (existing.at ?? Date.now()) }));
   } catch {}
 }
 export function loadAppBootCache(): { profile?: any; groups?: any[]; activeGroupId?: string | null; at?: number } | null {

@@ -9,7 +9,7 @@ export function savedScoreReader(): ScoreReader {
   return async (gameId, playerId) => {
     if (!games.has(gameId)) games.set(gameId, (async () => {
       const { data, error } = await db.from("games").select("status,scoring_version,name,code,group_id,groups(name)").eq("id", gameId).maybeSingle();
-      if (error || !data) return null;
+      if (error || !data) return null;   // quiet: null means "not confirmed", and the caller keeps the phone's copy
       const game = { ...data, group_name: (data.groups as any)?.name || null } as VerifiedRow["game"];
       rememberUpdateGame(gameId, game);
       return game;
@@ -17,7 +17,7 @@ export function savedScoreReader(): ScoreReader {
     const game = await games.get(gameId);
     if (!game) return null;
     const { data, error } = await db.from("game_players").select("scores,putts,fairways,penalties,sand,display_name").eq("game_id", gameId).eq("id", playerId).maybeSingle();
-    if (error || !data) return null;
+    if (error || !data) return null;   // quiet: null means "not confirmed", and the caller keeps the phone's copy
     return { row: data, game, player: data.display_name };
   };
 }

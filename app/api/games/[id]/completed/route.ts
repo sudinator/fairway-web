@@ -24,10 +24,12 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
 
   // Read as the caller (RLS), and require the organizer or an admin of the game's club.
   const { data: game, error: gErr } = await supabase.from("games").select("*").eq("id", id).maybeSingle();
-  if (gErr || !game) return NextResponse.json({ error: "Game not found." }, { status: 404 });
+  if (gErr) return NextResponse.json({ error: "Couldn't read the game. Please try again." }, { status: 502 });
+  if (!game) return NextResponse.json({ error: "Game not found." }, { status: 404 });
   let allowed = game.created_by === user.id;
   if (!allowed && game.group_id) {
-    const { data: m } = await supabase.from("group_members").select("role").eq("group_id", game.group_id).eq("user_id", user.id).eq("status", "active").maybeSingle();
+    const { data: m, error: mErr } = await supabase.from("group_members").select("role").eq("group_id", game.group_id).eq("user_id", user.id).eq("status", "active").maybeSingle();
+    if (mErr) return NextResponse.json({ error: "Couldn't check your role in this club. Please try again." }, { status: 502 });
     allowed = m?.role === "admin";
   }
   if (!allowed) return NextResponse.json({ error: "Only the organizer can announce this game." }, { status: 403 });
@@ -62,12 +64,14 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
   const rows = rowsFor("final");
   const { data: claim, error: cErr } = await admin.rpc("announce_game_recap", { p_game: id, p_signature: recap.signature, p_final: rows, p_updated: rowsFor("updated") });
   if (cErr) return NextResponse.json({ error: "Couldn't announce the game — please try again." }, { status: 502 });
-  // 212.199: the last session's game ends the Ryder Cup (0265 marks it) — its players are told once. Best effort: the game's
-  // own announcement stands either way.
+  // 212.199: the last session's game ends the Ryder Cup (0265 marks it) — its players are told once. The game's own announcement
+  // stands either way; 212.207: the answer says so when the Cup's didn't go out (it used to be a line in the server's log).
+  let cup: { id: string; failed: boolean } | null = null;
   try {
-    const { data: link } = await admin.from("competition_sessions").select("competition_id").eq("game_id", id).maybeSingle();
-    if (link?.competition_id) await announceCupFinal(admin, link.competition_id as string);
+    const { data: link, error: lErr } = await admin.from("competition_sessions").select("competition_id").eq("game_id", id).maybeSingle();
+    if (lErr) throw new Error(lErr.message);
+    if (link?.competition_id) { cup = { id: link.competition_id as string, failed: true }; await announceCupFinal(admin, cup.id); cup = { ...cup, failed: false }; }
   } catch (e) { console.error("cup final announcement failed", e); }
-  if (claim !== "final" && claim !== "updated") return NextResponse.json({ announced: claim });
-  return NextResponse.json({ announced: claim, recipients: rows.length });
+  if (claim !== "final" && claim !== "updated") return NextResponse.json({ announced: claim, cup });
+  return NextResponse.json({ announced: claim, recipients: rows.length, cup });
 }

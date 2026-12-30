@@ -1,4 +1,6 @@
 "use client";
+import { hit, must, mustAll, quiet, readOr } from "@/lib/db-read";
+import { LoadNotice, useLoad } from "@/components/load-notice";
 import { notifyError, notifyInfo } from "@/components/toast";
 import { askConfirm, askText } from "@/components/confirm";
 import { useAnalyticsRpc, AnalyticsReadStatus } from "@/components/analytics-read";
@@ -64,7 +66,7 @@ const gameStatesFromServer = async (gameIds: string[]) => {
 
 // Create an in-app notification for a user. `detail` is the optional second line (0165).
 async function notify(userId: string, message: string, detail?: string | null, groupId?: string | null) {
-  try { await supabase.rpc("create_notification", { p_recipient: userId, p_message: message, p_detail: detail ?? null, p_group_id: groupId ?? null }); } catch {}
+  await quiet(supabase.rpc("create_notification", { p_recipient: userId, p_message: message, p_detail: detail ?? null, p_group_id: groupId ?? null }), "telling somebody else; the change itself is saved");
 }
 // The signed-in person's name as a notification should say it: display name, else email prefix.
 // Cached per user id; a notification that says "an admin" when the admin's name is one query
@@ -73,8 +75,8 @@ const labelCache = new Map<string, string>();
 async function myLabel(user: { id: string; email?: string | null }): Promise<string> {
   const hit = labelCache.get(user.id); if (hit) return hit;
   let name = "";
-  try { const { data } = await supabase.from("profiles").select("display_name").eq("id", user.id).maybeSingle(); name = (data?.display_name || "").trim(); } catch { /* fall through */ }
-  if (!name) name = (user.email || "").split("@")[0] || "An admin";
+  const own = await quiet(supabase.from("profiles").select("display_name").eq("id", user.id).maybeSingle(), "a name in a message; the email stands in"); name = (own?.data?.display_name || "").trim();
+  if (!name) return (user.email || "").split("@")[0] || "An admin";
   labelCache.set(user.id, name); return name;
 }
 
@@ -144,7 +146,7 @@ function PushToggle({ user, profile }: { user: any; profile: any }) {
   const toggleClubEmails = async () => {
     const next = !clubEmails;
     setEmailBusy(true);
-    const { error } = await supabase.from("profiles").update({ club_report_emails: next }).eq("id", user.id);
+    const { error } = await hit(supabase.from("profiles").update({ club_report_emails: next }, { count: "exact" }).eq("id", user.id));
     setEmailBusy(false);
     if (error) { notifyError(`Couldn't save: ${error.message}`); return; }
     setClubEmails(next);
@@ -152,7 +154,7 @@ function PushToggle({ user, profile }: { user: any; profile: any }) {
   const toggleRoundEmails = async () => {
     const next = !roundEmails;
     setEmailBusy(true);
-    const { error } = await supabase.from("profiles").update({ round_emails: next }).eq("id", user.id);
+    const { error } = await hit(supabase.from("profiles").update({ round_emails: next }, { count: "exact" }).eq("id", user.id));
     setEmailBusy(false);
     if (error) { notifyError(`Couldn't save: ${error.message}`); return; }
     setRoundEmails(next);
@@ -168,7 +170,7 @@ function PushToggle({ user, profile }: { user: any; profile: any }) {
   const [testing, setTesting] = useState(false);
   const [myLog, setMyLog] = useState<Array<{ at: string; type: string | null; delivery: string; endpoints: number; sent: number; failed: number; result: string | null }> | null>(null);
   // bounded: function returns at most 50 (latest deliveries)
-  const loadMyLog = useCallback(async () => { try { const { data } = await supabase.rpc("my_push_delivery_log", { p_limit: 8 }); setMyLog((data || []) as any); } catch { setMyLog([]); } }, []);
+  const loadMyLog = useCallback(async () => { const data = await readOr(supabase.rpc("my_push_delivery_log", { p_limit: 8 }), "Couldn't load your recent notifications", null); if (data) setMyLog(data as any); }, []);
   useEffect(() => { void loadMyLog(); }, [loadMyLog]);
   useEffect(() => {
     const g = pushGate(); setGate(g);
@@ -208,8 +210,8 @@ function PushToggle({ user, profile }: { user: any; profile: any }) {
 
   const setPref = async (key: string, val: "push" | "inapp" | "off") => {
     const next = { ...prefs, [key]: val };
-    setPrefs(next);
-    try { await supabase.from("profiles").update({ push_prefs: next }).eq("id", user.id); } catch { /* ignore */ }
+    const before = prefs; setPrefs(next);
+    if (!(await write(hit(supabase.from("profiles").update({ push_prefs: next }, { count: "exact" }).eq("id", user.id)), "Couldn't save that notification setting"))) setPrefs(before);
   };
   const seg = (key: string, def: string) => {
     const cur = prefs[key] ?? def;
@@ -487,8 +489,8 @@ export function ProfilePanel({ profile, user, onSaved, badgeRefresh = 0, rounds 
   const removePhoto = async () => {
     setPhotoBusy(true); setMsg(null);
     try {
-      await supabase.rpc("set_my_avatar", { p_url: null });
-      await supabase.storage.from("avatars").remove([`${user.id}/avatar.jpg`]);
+      await must(supabase.rpc("set_my_avatar", { p_url: null }));
+      await quiet(supabase.storage.from("avatars").remove([`${user.id}/avatar.jpg`]), "the photo is off the profile; the stored file is only tidied");
       setAvatarUrl(null);
       setMsg("Photo removed ✓");
       onSaved();
@@ -504,7 +506,7 @@ export function ProfilePanel({ profile, user, onSaved, badgeRefresh = 0, rounds 
     if (!name.trim()) { setMsg("Please enter your name so others in your club can recognize you."); return; }
     setSaving(true); setMsg(null);
     const idx = idxStr.trim() === "" ? null : parseFloat(idxStr);
-    const { error } = await supabase.from("profiles").update({
+    const { error } = await hit(supabase.from("profiles").update({
       display_name: titleCaseName(name.trim()),
       ghin_number: ghin.trim() || null,
       phone: phone.trim() || null,
@@ -512,7 +514,7 @@ export function ProfilePanel({ profile, user, onSaved, badgeRefresh = 0, rounds 
       paypal_handle: paypal.trim().replace(/^@/, "") || null,
       zelle_handle: zelle.trim() || null,
       handicap_index: idx,
-    }).eq("id", user.id);
+    }, { count: "exact" }).eq("id", user.id));
     setSaving(false);
     if (error) { setMsg(failureMessage("Couldn't save", error)); return; }
     setMsg("Saved ✓");
@@ -772,7 +774,7 @@ export function AdminPowerUsers() {
     if (!ids.length) return;
     fetchAllIn<any>(supabase, "profiles", "id", ids).then((data: any) => {
       if (data) setAvatars(Object.fromEntries(data.map((p: any) => [p.id, p.avatar_url ?? null])));
-    }).catch(() => { /* avatars are decoration — a failed load just shows initials */ });
+    }).catch(() => { /* quiet: photos only; initials show instead */ });
   }, [rows]);
 
   const sorted = React.useMemo(() => {
@@ -1078,8 +1080,9 @@ export function OpsMetrics() {
     if (g.rounds_posted > 0 || delId) return;
     if (!(await askConfirm(`Delete "${g.name}"? This removes the game and its ${g.players} player row${g.players === 1 ? "" : "s"} app-wide. It can't be undone.`))) return;
     setDelId(g.game_id);
-    const { data } = await supabase.rpc("admin_delete_stale_game", { p_game: g.game_id });
+    const { data, error } = await supabase.rpc("admin_delete_stale_game", { p_game: g.game_id });
     setDelId(null);
+    if (error) { notifyError(failureMessage(`Couldn't delete "${g.name}"`, error)); return; }
     if (data === "deleted") setSg((prev) => (prev || []).filter((x) => x.game_id !== g.game_id));
     else if (data === "has_rounds") notifyError("Skipped — this game has posted rounds, so it wasn't deleted (avoids orphaning player rounds).");
     else if (data === "not_stale") notifyError("Skipped — this game is already completed.");
@@ -1425,7 +1428,7 @@ function AdminCourseData({ onOpenCourses }: { onOpenCourses?: () => void }) {
     if (!r.provider_id) return;
     setBusy(r.course_id); say(r.course_id, "");
     try {
-      const { data: fc } = await supabase.from("favorite_courses").select("data").eq("id", r.course_id).maybeSingle();
+      const fc = await must(supabase.from("favorite_courses").select("data").eq("id", r.course_id).maybeSingle());
       const res = await checkCourseFreshness(supabase, { courseId: r.course_id, externalId: r.provider_id, stored: (fc?.data as Course) || ({ name: r.course_name, tees: [], holes: [] } as unknown as Course), force: true });
       // 206.0 (finding 6): say what actually happened.
       if (res.checkState === "provider_error" || res.checkState === "failed") say(r.course_id, `The provider did not answer${res.error ? ` (${res.error})` : ""} — see the attempt log below.`);
@@ -1433,17 +1436,20 @@ function AdminCourseData({ onOpenCourses }: { onOpenCourses?: () => void }) {
       else if (res.checkState === "not_saved") say(r.course_id, `Compared, but the result couldn't be saved${res.error ? ` (${res.error})` : ""}.`);
       else say(r.course_id, res.hasChanges ? `Provider data differs (${res.status}) — review below.` : "Verified: stored data matches the provider.");
       await logActivity(supabase, { actor_id: (await supabase.auth.getUser()).data.user?.id || "", actor_name: "admin", action: "course_api_manual_refresh", group_id: null, summary: `Manual GolfCourseAPI refresh for "${r.course_name}"` });
+    } catch (e) { say(r.course_id, failureMessage("Couldn't check this course", e as Error));
     } finally {
       setBusy(null); await load(); await openDetails(r, true);
     }
   };
   const openDetails = async (r: AdminCourseRow, keepOpen = false) => {
     if (open[r.course_id] && !keepOpen) { setOpen((o) => { const n = { ...o }; delete n[r.course_id]; return n; }); return; }
-    const [{ data: cf }, { data: log }] = await Promise.all([
+    const got = await mustAll([
       supabase.from("course_freshness").select("diff, has_changes, status, revision").eq("course_id", r.course_id).maybeSingle(),
       // bounded: function returns at most 100 (latest checks)
-      r.provider_id ? supabase.rpc("admin_course_check_log", { p_provider_id: r.provider_id, p_limit: 20 }) : Promise.resolve({ data: [] as CheckLogRow[] }),
-    ]);
+      r.provider_id ? supabase.rpc("admin_course_check_log", { p_provider_id: r.provider_id, p_limit: 20 }) : Promise.resolve({ data: [] as CheckLogRow[], error: null }),
+    ]).catch((e: Error) => { notifyError(failureMessage(`Couldn't load the details of "${r.course_name}"`, e)); return null; });
+    if (!got) return;
+    const [cf, log] = got;
     // The revision shown here is the one an approval applies (0183): what the admin saw, nothing newer.
     setOpen((o) => ({ ...o, [r.course_id]: { diff: cf?.has_changes && (cf?.diff as any)?.hasChanges ? (cf.diff as FreshnessDiff) : null, log: (log || []) as CheckLogRow[], revision: (cf as any)?.revision ?? null } }));
   };
@@ -1562,7 +1568,7 @@ function AdminPushDeliveries() {
   const [rows, setRows] = useState<Array<{ at: string; user_name: string; type: string | null; delivery: string; endpoints: number; sent: number; failed: number; result: string | null }> | null>(null);
   const [show, setShow] = useState(false);
   // bounded: function returns at most 200 (latest deliveries)
-  useEffect(() => { if (!show) return; supabase.rpc("admin_push_delivery_log", { p_user: null, p_limit: 30 }).then(({ data }: any) => setRows((data || []) as any), () => setRows([])); }, [show]);
+  useEffect(() => { if (!show) return; void readOr(supabase.rpc("admin_push_delivery_log", { p_user: null, p_limit: 30 }), "Couldn't load the push deliveries", null).then((data) => { if (data) setRows(data as any); }); }, [show]);
   return (
     <div style={{ marginTop: 10 }}>
       <button style={{ ...btn(false), fontSize: 12 }} onClick={() => setShow((v) => !v)}>{show ? "Hide recent push deliveries" : "Recent push deliveries (last 30)"}</button>
@@ -1591,9 +1597,9 @@ function AdminPanel({ user, showAnalytics = true }: { user: any; showAnalytics?:
     let cancelled = false;
     (async () => {
       try {
-        const { data, error } = await rpcAll(supabase, "admin_member_signups", undefined, "user_id");
-        if (!cancelled) setSignups(error ? [] : ((data || []) as SignupRow[]));
-      } catch { if (!cancelled) setSignups([]); }
+        const data = await must(rpcAll<any>(supabase, "admin_member_signups", undefined, "user_id"));
+        if (!cancelled) setSignups((data || []) as SignupRow[]);
+      } catch (e) { if (!cancelled) { setSignups([]); notifyError(failureMessage("Couldn't load the sign-up dates", e as Error)); } }
     })();
     return () => { cancelled = true; };
   }, []);
@@ -1613,22 +1619,19 @@ function AdminPanel({ user, showAnalytics = true }: { user: any; showAnalytics?:
   const PAGE = 50;
 
   // Load one page of players (search-filtered), and fetch group memberships only for those players.
+  const usersLs = useLoad(), runUsers = usersLs.run;
   const loadProfiles = useCallback(async (from: number, q: string, existing: any[]) => {
+    await runUsers("users", async () => {
     let qb = supabase.from("profiles").select("*").order("last_active", { ascending: false }).range(from, from + PAGE - 1);
     if (q.trim()) qb = qb.or(`display_name.ilike.%${q.trim()}%,email.ilike.%${q.trim()}%`);
-    const { data } = await qb;
-    const page = data || [];
+    const page: any[] = (await must(qb)) || [];
     const merged = from === 0 ? page : [...existing, ...page];
-    setProfiles(merged);
-    setHasMore(page.length === PAGE);
     const ids = merged.map((p: any) => p.id);
-    if (ids.length) {
-      // 210.4: paged — a page of up to 1,000 users can hold more than 1,000 memberships.
-      let mem: any[] = [];
-      try { mem = await fetchAll<any>((f, t) => supabase.from("group_members").select("id, group_id, user_id, role, status").in("user_id", ids).neq("status", "removed").order("id").range(f, t)); } catch { mem = []; }
-      setMemberships(mem);
-    }
-  }, []);
+    // 210.4: paged — a page of up to 1,000 users can hold more than 1,000 memberships.
+    const mem = ids.length ? await fetchAll<any>((f, t) => supabase.from("group_members").select("id, group_id, user_id, role, status").in("user_id", ids).neq("status", "removed").order("id").range(f, t)) : null;
+    return () => { setProfiles(merged); setHasMore(page.length === PAGE); if (mem) setMemberships(mem); };
+    });
+  }, [runUsers]);
 
   const loadMorePlayers = async () => {
     setLoadingMore(true);
@@ -1640,11 +1643,9 @@ function AdminPanel({ user, showAnalytics = true }: { user: any; showAnalytics?:
   const load = useCallback(async () => {
     await loadProfiles(0, query, []);
     // 210.4: paged — both lists grow with the system.
-    let del: any[] = [], gs: any[] = [];
-    try { del = await fetchAll<any>((f, t) => supabase.from("favorite_courses").select("*").eq("deleted", true).order("deleted_at", { ascending: false }).order("id").range(f, t)); } catch { del = []; }
-    setDeletedCourses(del);
-    try { gs = await fetchAll<any>((f, t) => supabase.from("groups").select("id, name, status").neq("status", "declined").order("name").order("id").range(f, t)); } catch { gs = []; }
-    setAllGroups(gs);   // 210.12: every club (names for pending ones too); the add-to-club list filters to active
+    try { setDeletedCourses(await fetchAll<any>((f, t) => supabase.from("favorite_courses").select("*").eq("deleted", true).order("deleted_at", { ascending: false }).order("id").range(f, t))); } catch (e) { notifyError(failureMessage("Couldn't load the deleted courses", e as Error)); }
+    // 210.12: every club (names for pending ones too); the add-to-club list filters to active
+    try { setAllGroups(await fetchAll<any>((f, t) => supabase.from("groups").select("id, name, status").neq("status", "declined").order("name").order("id").range(f, t))); } catch (e) { notifyError(failureMessage("Couldn't load the list of clubs", e as Error)); }
   }, [query]);
   useEffect(() => { load(); }, [load]);
 
@@ -1652,9 +1653,9 @@ function AdminPanel({ user, showAnalytics = true }: { user: any; showAnalytics?:
   const addToGroup = async (p: any, groupId: string) => {
     const existing = memberships.find((m) => m.user_id === p.id && m.group_id === groupId);
     if (existing) return;
-    await supabase.from("group_members").insert({
+    if (!(await write(supabase.from("group_members").insert({
       group_id: groupId, user_id: p.id, email: (p.email || "").toLowerCase(), role: "member", status: "active",
-    });
+    }), `Couldn't add ${p.display_name || p.email} to that club`))) return;
     await notify(p.id, `${await myLabel(user)} added you to ${allGroups.find((x) => x.id === groupId)?.name || "a club"}.`, null, groupId);
     await logActivity(supabase, { actor_id: user.id, actor_name: "Admin", action: "member_added", group_id: groupId, target_user_id: p.id, summary: `Added ${p.display_name || p.email} to a group` });
     await load();
@@ -1662,7 +1663,7 @@ function AdminPanel({ user, showAnalytics = true }: { user: any; showAnalytics?:
 
   const removeFromGroup = async (p: any, m: any, groupName: string) => {
     if (!(await askConfirm(`Remove ${p.display_name || p.email} from "${groupName}"?`))) return;
-    await supabase.from("group_members").update({ status: "removed" }).eq("id", m.id);
+    if (!(await write(hit(supabase.from("group_members").update({ status: "removed" }, { count: "exact" }).eq("id", m.id)), `Couldn't remove ${p.display_name || p.email} from "${groupName}"`))) return;
     await notify(p.id, `${await myLabel(user)} removed you from ${groupName}.`, null, m.group_id);
     await logActivity(supabase, { actor_id: user.id, actor_name: "Admin", action: "member_removed", group_id: m.group_id, target_user_id: p.id, summary: `Removed ${p.display_name || p.email} from "${groupName}"` });
     await load();
@@ -1671,14 +1672,16 @@ function AdminPanel({ user, showAnalytics = true }: { user: any; showAnalytics?:
   // Deactivate: remove from all groups + block access, but keep their data.
   const deactivatePlayer = async (p: any) => {
     if (!(await askConfirm(`Deactivate ${p.display_name || p.email}?\n\nThey'll be removed from all clubs and blocked from using the app, but their rounds and history are kept. You can reactivate them later.`))) return;
-    await supabase.from("group_members").update({ status: "removed" }).eq("user_id", p.id);
-    await supabase.from("profiles").update({ deactivated: true }).eq("id", p.id);
+    // 212.207: the block first. If the second step fails they are already out of the app, and trying again finishes the clubs.
+    if (!(await write(hit(supabase.from("profiles").update({ deactivated: true }, { count: "exact" }).eq("id", p.id)), `Couldn't deactivate ${p.display_name || p.email}`))) return;
+    // zero rows: somebody in no club
+    if (!(await write(supabase.from("group_members").update({ status: "removed" }).eq("user_id", p.id), `${p.display_name || p.email} is blocked from the app, but is still listed in their clubs. Use Manage on their row to take them out`))) { await load(); return; }
     await logActivity(supabase, { actor_id: user.id, actor_name: "Admin", action: "player_deactivated", target_user_id: p.id, summary: `Deactivated ${p.display_name || p.email}` });
     await load();
   };
 
   const reactivatePlayer = async (p: any) => {
-    await supabase.from("profiles").update({ deactivated: false }).eq("id", p.id);
+    if (!(await write(hit(supabase.from("profiles").update({ deactivated: false }, { count: "exact" }).eq("id", p.id)), `Couldn't reactivate ${p.display_name || p.email}`))) return;
     await logActivity(supabase, { actor_id: user.id, actor_name: "Admin", action: "player_reactivated", target_user_id: p.id, summary: `Reactivated ${p.display_name || p.email}` });
     await load();
   };
@@ -1698,7 +1701,7 @@ function AdminPanel({ user, showAnalytics = true }: { user: any; showAnalytics?:
     // Group B: the notify below tells another member their deleted course was restored. Sending
     // that after a failed update would be telling them something untrue.
     if (!(await write(
-      supabase.from("favorite_courses").update({ deleted: false, deleted_by: null, deleted_at: null }).eq("id", c.id),
+      hit(supabase.from("favorite_courses").update({ deleted: false, deleted_by: null, deleted_at: null }, { count: "exact" }).eq("id", c.id)),
       "Couldn't restore this course"))) return;
     if (c.deleted_by && c.deleted_by !== user.id) {
       await notify(c.deleted_by, `${await myLabel(user)} restored the course "${c.name}" you deleted.`);
@@ -1717,7 +1720,7 @@ function AdminPanel({ user, showAnalytics = true }: { user: any; showAnalytics?:
     setSavingId(p.id);
     // The notifications below tell the player their handicap was set. Sending those after a
     // failed write would have them playing off a number the database does not hold.
-    if (!(await write(supabase.from("profiles").update({ handicap_index: idx }).eq("id", p.id),
+    if (!(await write(hit(supabase.from("profiles").update({ handicap_index: idx }, { count: "exact" }).eq("id", p.id)),
       "Couldn't save this player's handicap"))) { setSavingId(null); return; }
     // Notify both the player and the admin.
     const who = p.display_name || "a player";
@@ -1748,6 +1751,7 @@ function AdminPanel({ user, showAnalytics = true }: { user: any; showAnalytics?:
         </>
       )}
       <Eyebrow>★ ADMIN · ALL PLAYERS</Eyebrow>
+      <LoadNotice state={usersLs} what="users" onRetry={load} />
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 8 }}>
         <div style={{ background: C.greenLight, borderRadius: 12, padding: "10px 14px", flex: 1, minWidth: 110 }}>
           <div style={{ color: C.cream, fontWeight: 800, fontSize: 22, fontFamily: "Georgia, serif" }}>{profiles?.length ?? "—"}{hasMore ? "+" : ""}</div>
@@ -1946,22 +1950,23 @@ export function NotificationBell({ user, onSeeAll, onNavigate }: { user: any; on
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<any[]>([]);
 
+  const ls = useLoad(), runLoad = ls.run;
   const load = useCallback(async () => {
-    const { data } = await supabase.from("notifications").select("*").eq("user_id", user.id).order("created_at", { ascending: false }).limit(30);
-    setItems(data || []);
-  }, [user.id]);
+    await runLoad(user.id, async () => { const data = await must(supabase.from("notifications").select("*").eq("user_id", user.id).order("created_at", { ascending: false }).limit(30)); return () => setItems(data || []); });
+  }, [user.id, runLoad]);
   useEffect(() => { load(); }, [load]);
 
   const unread = items.filter((n) => !n.read).length;
 
   const openPanel = () => setOpen((v) => !v); // opening no longer auto-marks read — unread stays bold until acknowledged
   const markAllRead = async () => {
-    setItems((xs) => xs.map((n) => ({ ...n, read: true })));
-    await supabase.from("notifications").update({ read: true }).eq("user_id", user.id).eq("read", false);
+    const before = items; setItems((xs) => xs.map((n) => ({ ...n, read: true })));
+    // zero rows: already read on another phone
+    if (!(await write(supabase.from("notifications").update({ read: true }).eq("user_id", user.id).eq("read", false), "Couldn't mark them as read"))) setItems(before);
   };
   const markOne = async (id: string) => {
     setItems((xs) => xs.map((n) => (n.id === id ? { ...n, read: true } : n)));
-    try { await supabase.from("notifications").update({ read: true }).eq("id", id); } catch { /* no-op */ }
+    await quiet(supabase.from("notifications").update({ read: true }).eq("id", id), "the bold dot comes back and the next tap clears it");
   };
   const fmtNotifTime = (iso: string | null) => {
     if (!iso) return "";
@@ -1997,7 +2002,8 @@ export function NotificationBell({ user, onSeeAll, onNavigate }: { user: any; on
             </>
           }
         >
-          {items.length === 0 && <div style={{ color: C.sage, fontSize: 13, padding: 18, textAlign: "center" }}>Nothing yet.</div>}
+          <LoadNotice state={ls} what="notifications" onRetry={load} />
+          {items.length === 0 && !ls.failed && <div style={{ color: C.sage, fontSize: 13, padding: 18, textAlign: "center" }}>Nothing yet.</div>}
           {items.map((n) => (
             <div key={n.id} onClick={() => { if (!n.read) markOne(n.id); if (n.link && onNavigate) { setOpen(false); onNavigate(n.link); } }}
               style={{ padding: "11px 8px", borderBottom: "1px solid rgba(255,255,255,0.07)", display: "flex", gap: 9, cursor: (n.link || !n.read) ? "pointer" : "default" }}>
@@ -2052,23 +2058,26 @@ export function NotificationsScreen({ user, onNavigate }: { user: any; onNavigat
   const [loading, setLoading] = useState(true);
   const [hasMore, setHasMore] = useState(false);
 
+  const ls = useLoad(), runLoad = ls.run;
   const load = useCallback(async (lim: number) => {
     setLoading(true);
-    const { data } = await supabase.from("notifications").select("*").eq("user_id", user.id).order("created_at", { ascending: false }).limit(lim);
-    setItems(data || []);
-    setHasMore((data || []).length === lim);
+    await runLoad(user.id, async () => {
+      const data = await must(supabase.from("notifications").select("*").eq("user_id", user.id).order("created_at", { ascending: false }).limit(lim));
+      return () => { setItems(data || []); setHasMore((data || []).length === lim); };
+    });
     setLoading(false);
-  }, [user.id]);
+  }, [user.id, runLoad]);
   useEffect(() => { load(limit); }, [load, limit]);
 
   const unread = items.filter((n) => !n.read).length;
   const markAllRead = async () => {
-    setItems((xs) => xs.map((n) => ({ ...n, read: true })));
-    await supabase.from("notifications").update({ read: true }).eq("user_id", user.id).eq("read", false);
+    const before = items; setItems((xs) => xs.map((n) => ({ ...n, read: true })));
+    // zero rows: already read on another phone
+    if (!(await write(supabase.from("notifications").update({ read: true }).eq("user_id", user.id).eq("read", false), "Couldn't mark them as read"))) setItems(before);
   };
   const markOne = async (id: string) => {
     setItems((xs) => xs.map((n) => (n.id === id ? { ...n, read: true } : n)));
-    try { await supabase.from("notifications").update({ read: true }).eq("id", id); } catch { /* no-op */ }
+    await quiet(supabase.from("notifications").update({ read: true }).eq("id", id), "the bold dot comes back and the next tap clears it");
   };
 
   return (
@@ -2078,10 +2087,11 @@ export function NotificationsScreen({ user, onNavigate }: { user: any; onNavigat
         <span style={{ flex: 1 }} />
         {unread > 0 && <button onClick={markAllRead} style={{ ...btn(false), fontSize: 13, padding: "7px 12px" }}>Mark all read</button>}
       </div>
-      <div style={{ color: C.sage, fontSize: 13, marginTop: 4, marginBottom: 12 }}>{unread > 0 ? `${unread} unread` : "All caught up"}</div>
+      <div style={{ color: C.sage, fontSize: 13, marginTop: 4, marginBottom: 12 }}>{unread > 0 ? `${unread} unread` : ls.failed ? "" : "All caught up"}</div>
+      <LoadNotice state={ls} what="notifications" onRetry={() => load(limit)} />
       {loading && items.length === 0 ? (
         <div style={{ color: C.sage, fontSize: 14, padding: 20, textAlign: "center" }}>Loading…</div>
-      ) : items.length === 0 ? (
+      ) : items.length === 0 ? ls.failed ? null : (
         <div style={{ background: C.greenLight, borderRadius: 14, padding: 28, color: C.sage, textAlign: "center" }}>No notifications yet. Anything sent your way will show up here.</div>
       ) : (
         <>
@@ -2120,15 +2130,14 @@ function AdminScoreEditor({ admin, player, onBack }: { admin: any; player: any; 
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
+  const ls = useLoad(), runLoad = ls.run;
+  // 212.207: a round without its holes must never open here: saving it would write a blank card over a real one
   const load = useCallback(async () => {
+    await runLoad(player.id, async () => {
     // 210.4: every row, paged — a request stops at 1,000 rows (holes reach that at ~55 rounds).
-    let rs: any[] | null = null;
-    try { rs = await fetchAll<any>((f, t) => supabase.from("rounds").select("*").eq("user_id", player.id).is("deleted_at", null).order("played_at", { ascending: false }).order("id").range(f, t)); }
-    catch { try { rs = await fetchAll<any>((f, t) => supabase.from("rounds").select("*").eq("user_id", player.id).is("deleted_at", null).order("played_at", { ascending: false }).order("id").range(f, t)); } catch { rs = null; } }
-    if (!rs) { setRounds([]); return; }
+    const rs = await fetchAll<any>((f, t) => supabase.from("rounds").select("*").eq("user_id", player.id).is("deleted_at", null).order("played_at", { ascending: false }).order("id").range(f, t));
     const ids = rs.map((r: any) => r.id);
-    let hs: any[] = [];
-    try { hs = await fetchAllIn<any>(supabase, "holes", "round_id", ids); } catch { hs = []; }
+    const hs = await fetchAllIn<any>(supabase, "holes", "round_id", ids);
     const byRound: Record<string, Hole[]> = {};
     (hs || []).forEach((h: any) => { (byRound[h.round_id] ||= []).push(h); });
     const merged: Round[] = rs.map((r: any) => ({
@@ -2139,8 +2148,9 @@ function AdminScoreEditor({ admin, player, onBack }: { admin: any; player: any; 
         // figure. One function now serves rounds and games alike.
         .map((h, _i, all) => ({ ...h, recv: strokesReceived(h.stroke_index, roundCh(r, all.length), all) })),
     }));
-    setRounds(merged);
-  }, [player.id]);
+    return () => setRounds(merged);
+    });
+  }, [player.id, runLoad]);
   useEffect(() => { load(); }, [load]);
 
   const openRound = (r: Round) => { setEditing(r); setHoles(r.holes.map((h) => ({ ...h }))); setMsg(null); setChEdit(null); };
@@ -2151,7 +2161,7 @@ function AdminScoreEditor({ admin, player, onBack }: { admin: any; player: any; 
     const patch = value == null
       ? { course_handicap_source: "derived", course_handicap_set_by: null, course_handicap_set_at: null }
       : { course_handicap: value, course_handicap_source: "manual", course_handicap_set_by: player.id, course_handicap_set_at: new Date().toISOString() };
-    const { error } = await supabase.from("rounds").update(patch).eq("id", editing.id);
+    const { error } = await hit(supabase.from("rounds").update(patch, { count: "exact" }).eq("id", editing.id));
     if (error) { setMsg(error.message); return; }
     setChEdit(null);
     await load();
@@ -2165,9 +2175,9 @@ function AdminScoreEditor({ admin, player, onBack }: { admin: any; player: any; 
     setSaving(true); setMsg(null);
     try {
       for (const h of holes) {
-        const { error } = await supabase.from("holes")
-          .update({ strokes: h.strokes, putts: h.putts, fairway: h.fairway, penalties: h.penalties })
-          .eq("round_id", editing.id).eq("hole_number", h.hole_number);
+        const { error } = await hit(supabase.from("holes")
+          .update({ strokes: h.strokes, putts: h.putts, fairway: h.fairway, penalties: h.penalties }, { count: "exact" })
+          .eq("round_id", editing.id).eq("hole_number", h.hole_number));
         if (error) throw error;
       }
       const who = player.display_name || "the player";
@@ -2297,7 +2307,8 @@ function AdminScoreEditor({ admin, player, onBack }: { admin: any; player: any; 
         <button style={btn(false)} onClick={onBack}>‹ Players</button>
         <div style={{ color: C.cream, fontFamily: "Georgia, serif", fontSize: 20 }}>{player.display_name}'s rounds</div>
       </div>
-      {rounds === null && <div style={{ color: C.sage, marginTop: 12 }}>Loading…</div>}
+      <LoadNotice state={ls} what={`${player.display_name || "this player"}’s rounds`} onRetry={load} />
+      {rounds === null && !ls.failed && <div style={{ color: C.sage, marginTop: 12 }}>Loading…</div>}
       {rounds?.length === 0 && <div style={{ color: C.sage, marginTop: 12 }}>This player has no rounds.</div>}
       {rounds?.map((r) => (
         <div key={r.id} onClick={() => openRound(r)} style={{ background: C.card, borderRadius: 12, padding: "12px 16px", marginTop: 8, cursor: "pointer", display: "flex", alignItems: "center" }}>
@@ -2350,9 +2361,9 @@ export function PlayersTab({ user, activeGroupId, isGroupAdmin, onChanged, direc
     if (!isGroupAdmin || raw === undefined || !row.user_id) return;
     const idx = raw.trim() === "" ? null : parseFloat(raw);
     setBusyId(row.id); setMsg(null);
-    const { error } = await supabase.from("profiles").update({ handicap_index: idx }).eq("id", row.user_id);
+    const { error } = await hit(supabase.from("profiles").update({ handicap_index: idx }, { count: "exact" }).eq("id", row.user_id));
     // Raw provider text ("TypeError: Load failed" on Safari) says nothing a user can act on.
-    if (error) { setMsg(failureMessage("Couldn't save this handicap", error)); setBusyId(null); return; }
+    if (error) { setMsg((error as { code?: string }).code === "PGRST116" ? "Only that member or a system admin can change this handicap. Nothing was saved." : failureMessage("Couldn't save this handicap", error)); setBusyId(null); return; }
     if (row.user_id !== user.id) await notify(row.user_id, `Your handicap index was set to ${idx ?? "—"} by a group admin.`);
     await logActivity(supabase, { actor_id: user.id, actor_name: user.email || "Group admin", action: "handicap_changed", group_id: activeGroupId, target_user_id: row.user_id, summary: `Set ${row.profiles?.display_name || row.email}'s handicap to ${idx ?? "—"}` });
     setBusyId(null);
@@ -2364,7 +2375,7 @@ export function PlayersTab({ user, activeGroupId, isGroupAdmin, onChanged, direc
   const toggleRole = async (row: any) => {
     if (!isGroupAdmin || row.user_id === user.id) return;
     setBusyId(row.id); setMsg(null);
-    const { error } = await supabase.from("group_members").update({ role: row.role === "admin" ? "member" : "admin" }).eq("id", row.id);
+    const { error } = await hit(supabase.from("group_members").update({ role: row.role === "admin" ? "member" : "admin" }, { count: "exact" }).eq("id", row.id));
     if (error) { setMsg(failureMessage("Couldn't change this role", error)); setBusyId(null); return; }
     await logActivity(supabase, { actor_id: user.id, actor_name: user.email || "Group admin", action: "role_changed", group_id: activeGroupId, target_user_id: row.user_id, summary: `Changed ${row.profiles?.display_name || row.email} to ${row.role === "admin" ? "member" : "club admin"}` });
     setBusyId(null);
@@ -2376,7 +2387,7 @@ export function PlayersTab({ user, activeGroupId, isGroupAdmin, onChanged, direc
     if (!isGroupAdmin || row.user_id === user.id) return;
     if (!(await askConfirm(`Remove ${row.profiles?.display_name || row.email} from this club?\n\nThis only affects this club — their account and other clubs are untouched.`))) return;
     setBusyId(row.id); setMsg(null);
-    const { error } = await supabase.from("group_members").update({ status: "removed" }).eq("id", row.id);
+    const { error } = await hit(supabase.from("group_members").update({ status: "removed" }, { count: "exact" }).eq("id", row.id));
     if (error) { setMsg(failureMessage("Couldn't remove this member", error)); setBusyId(null); return; }
     if (row.user_id && row.user_id !== user.id) await notify(row.user_id, `You were removed from a group by an admin.`);
     await logActivity(supabase, { actor_id: user.id, actor_name: user.email || "Group admin", action: "member_removed", group_id: activeGroupId, target_user_id: row.user_id, summary: `Removed ${row.profiles?.display_name || row.email} from a group` });
@@ -2465,7 +2476,7 @@ function SystemTools({ user }: { user: any }) {
   const [isTest, setIsTest] = useState<boolean | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   useEffect(() => {
-    supabase.from("profiles").select("is_test").eq("id", user.id).maybeSingle().then(({ data }: any) => setIsTest(!!data?.is_test));
+    void readOr(supabase.from("profiles").select("is_test").eq("id", user.id).maybeSingle(), "Couldn't read whether this is a test account", null).then((data: any) => { if (data) setIsTest(!!data.is_test); });
   }, [user.id]);
   return (
     <div>
@@ -2479,6 +2490,7 @@ function SystemTools({ user }: { user: any }) {
           </div>
           <button
             onClick={async () => {
+              if (isTest == null) { notifyError("Couldn't read whether this is a test account. Reload and try again."); return; }   // never flip a setting nobody has read
               const next = !isTest; setIsTest(next);
               const { error } = await supabase.rpc("admin_set_test", { p_user: user.id, p_is_test: next });
               if (error) { setIsTest(!next); setMsg(failureMessage("Couldn't update test mode", error)); }
@@ -2679,15 +2691,16 @@ function FrictionItem({ it, onDone }: { it: any; onDone: () => void }) {
   const expand = async () => {
     const next = !open; setOpen(next);
     if (next && !rounds && isCluster) {
-      const { data } = await rpcAll(supabase, "get_friction_rounds", { p_id: it.id }, "round_id");
-      const rows = data || []; setRounds(rows);
+      const rows: any[] | null = await readOr(rpcAll<any>(supabase, "get_friction_rounds", { p_id: it.id }, "round_id"), "Couldn't load these rounds", null);
+      if (!rows) { setOpen(false); return; }
+      setRounds(rows);
       const rec = rows.find((r: any) => r.recommended); if (rec) setKeep(rec.round_id);
     }
   };
   const resolve = async (status: string, soft: boolean) => {
     setBusy(true);
-    await supabase.rpc("resolve_friction", { p_id: it.id, p_status: status, p_reason: note || null, p_keep: keep, p_soft_delete: soft });
-    setBusy(false); onDone();
+    const ok = await write(supabase.rpc("resolve_friction", { p_id: it.id, p_status: status, p_reason: note || null, p_keep: keep, p_soft_delete: soft }), "Couldn't save that decision");
+    setBusy(false); if (ok) onDone();
   };
   const when = it.first_seen ? new Date(it.first_seen).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "";
 
@@ -2763,16 +2776,11 @@ const btnGhost: React.CSSProperties = { background: "transparent", color: C.crea
 function AdminFrictionReview() {
   const [tab, setTab] = useState<"open" | "needs_action" | "resolved">("open");
   const [items, setItems] = useState<any[] | null>(null);
-  const [gone, setGone] = useState(false);
   const [sweeping, setSweeping] = useState(false);
-  const load = useCallback(() => {
-    rpcAll(supabase, "get_friction_items", { p_status: null }, "id").then(({ data, error }: any) => {
-      if (error) { setGone(true); return; }
-      setItems(data || []);
-    });
-  }, []);
-  useEffect(() => { load(); }, [load]);
-  if (gone) return null; // hidden until 0092 is deployed
+  const ls = useLoad(), runLoad = ls.run;
+  const load = useCallback(() => runLoad("friction", async () => { const data = await must(rpcAll<any>(supabase, "get_friction_items", { p_status: null }, "id")); return () => setItems(data || []); }), [runLoad]);
+  useEffect(() => { void load(); }, [load]);
+  if (ls.failed && !ls.at) return <LoadNotice state={ls} what="the friction review" onRetry={load} />;   // 212.207: it used to vanish
 
   const list = items || [];
   const groups = {
@@ -2780,7 +2788,7 @@ function AdminFrictionReview() {
     needs_action: list.filter((i) => i.status === "needs_action"),
     resolved: list.filter((i) => i.status === "cleared" || i.status === "auto_resolved"),
   };
-  const runNow = async () => { setSweeping(true); try { await supabase.rpc("sweep_friction", { p_force: true }); } catch { /* ignore */ } setSweeping(false); load(); };
+  const runNow = async () => { setSweeping(true); await write(supabase.rpc("sweep_friction", { p_force: true }), "Couldn't run the check"); setSweeping(false); load(); };
   const cur = groups[tab];
 
   return (
@@ -2855,13 +2863,13 @@ export function AdminHome({ user, profile, activeGroupName, activeGroupRole, onG
   const [view, setView] = useState<string | null>(null);
   // 210.8: club requests, counted for the Admin card (admin_club_requests — system admins see every request).
   const [clubReqCount, setClubReqCount] = useState(0);
-  useEffect(() => { void supabase.rpc("admin_club_requests").then(({ data }: any) => setClubReqCount(Array.isArray(data) ? data.length : 0)); }, [supabase, view]);
+  const WAITING = "Couldn't check what is waiting for you";   // one message, however many of these fail together
+  useEffect(() => { void readOr(supabase.rpc("admin_club_requests"), WAITING, null).then((data: any) => { if (data) setClubReqCount(Array.isArray(data) ? data.length : 0); }); }, [supabase, view]);
   const [todos, setTodos] = useState<any>({});
   useEffect(() => {
     if (!isMaster) return;
-    supabase.rpc("get_admin_todos").then(({ data }: any) => setTodos((t: any) => ({ ...t, ...(data || {}) })), () => {});
-    rpcAll(supabase, "get_friction_items", { p_status: "open" }, "id").then(
-      ({ data }: any) => setTodos((t: any) => ({ ...t, friction_open: (data || []).length })), () => {});
+    void readOr(supabase.rpc("get_admin_todos"), WAITING, null).then((data: any) => { if (data) setTodos((t: any) => ({ ...t, ...data })); });
+    void readOr(rpcAll<any>(supabase, "get_friction_items", { p_status: "open" }, "id"), WAITING, null).then((data) => { if (data) setTodos((t: any) => ({ ...t, friction_open: data.length })); });
   }, [isMaster]);
 
   const Card = ({ icon, name, cap, onClick, badge }: { icon: string; name: string; cap: string; onClick: () => void; badge?: number }) => (
@@ -3001,12 +3009,12 @@ export function ActivityTab() {
   const [rows, setRows] = useState<any[] | null>(null);
   const [filter, setFilter] = useState<string>("all");
 
-  useEffect(() => {
-    (async () => {
-      const { data } = await supabase.from("activity_log").select("*").not("action", "like", "analytics_%").order("created_at", { ascending: false }).limit(300);
-      setRows(data || []);
-    })();
-  }, []);
+  const ls = useLoad(), runLoad = ls.run;
+  const load = useCallback(() => runLoad("log", async () => {
+    const data = await must(supabase.from("activity_log").select("*").not("action", "like", "analytics_%").order("created_at", { ascending: false }).limit(300));
+    return () => setRows(data || []);
+  }), [runLoad]);
+  useEffect(() => { void load(); }, [load]);
 
   const cats: Record<string, string[]> = {
     all: [],
@@ -3029,7 +3037,8 @@ export function ActivityTab() {
             style={{ ...btn(filter === f), fontSize: 12, padding: "6px 12px", textTransform: "capitalize" }}>{f}</button>
         ))}
       </div>
-      {rows === null && <div style={{ color: C.sage, marginTop: 14 }}>Loading…</div>}
+      <LoadNotice state={ls} what="the activity log" onRetry={load} />
+      {rows === null && !ls.failed && <div style={{ color: C.sage, marginTop: 14 }}>Loading…</div>}
       {rows !== null && shown.length === 0 && (
         <div style={{ background: C.greenLight, borderRadius: 12, padding: 20, marginTop: 14, color: C.sage, textAlign: "center" }}>
           No activity recorded yet{filter !== "all" ? " in this category" : ""}.
@@ -3061,16 +3070,18 @@ export function AdminGroupsTab({ user, onEnterGroup, onExitGroup, onGroupsChange
   const [busy, setBusy] = useState<string | null>(null);
   const [mergeSrc, setMergeSrc] = useState<string | null>(null);
   const [mergeTo, setMergeTo] = useState("");
+  const ls = useLoad(), runLoad = ls.run;
 
   const load = async () => {
     // Opportunistically clear any forgotten support sessions before showing the overview.
-    await supabase.rpc("expire_support_sessions", { p_max_hours: 12 }).then(() => {}, () => {});
-    const { data } = await rpcAll(supabase, "admin_group_overview", undefined, "group_id");
+    await quiet(supabase.rpc("expire_support_sessions", { p_max_hours: 12 }), "tidying old support sessions; tried again on every visit");
+    await runLoad("clubs", async () => {
+    const data = await must(rpcAll<any>(supabase, "admin_group_overview", undefined, "group_id"));
     const base = Array.isArray(data) ? data : [];
-    let flags: any[] = [];
-    try { flags = await fetchAll<any>((f, t) => supabase.from("groups").select("id, is_test").order("id").range(f, t)); } catch { flags = []; }
+    const flags = await fetchAll<any>((f, t) => supabase.from("groups").select("id, is_test").order("id").range(f, t));
     const tmap = new Map((flags || []).map((f: any) => [f.id, !!f.is_test]));
-    setRows(base.map((r: any) => ({ ...r, is_test: tmap.get(r.group_id) ?? false })));
+    return () => setRows(base.map((r: any) => ({ ...r, is_test: tmap.get(r.group_id) ?? false })));
+    });
   };
   useEffect(() => { load(); }, []);
 
@@ -3171,7 +3182,8 @@ export function AdminGroupsTab({ user, onEnterGroup, onExitGroup, onGroupsChange
             style={{ ...btn(filter === f), fontSize: 12, padding: "6px 12px", textTransform: "capitalize" }}>{f}</button>
         ))}
       </div>
-      {rows === null && <div style={{ color: C.sage, marginTop: 14 }}>Loading…</div>}
+      <LoadNotice state={ls} what="the clubs" onRetry={load} />
+      {rows === null && !ls.failed && <div style={{ color: C.sage, marginTop: 14 }}>Loading…</div>}
       {rows !== null && shown.length === 0 && (
         <div style={{ background: C.greenLight, borderRadius: 12, padding: 20, marginTop: 14, color: C.sage, textAlign: "center" }}>
           No {filter !== "all" ? filter : ""} groups.

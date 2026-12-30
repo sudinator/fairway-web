@@ -5,6 +5,7 @@
 // shows a confirmation page with one button; the change is made by POST — either that button, or a mail client's
 // RFC 8058 one-click unsubscribe (List-Unsubscribe-Post: List-Unsubscribe=One-Click, body List-Unsubscribe=One-Click),
 // which posts to the same URL. ci/test-unsubscribe-route.cjs executes both methods against a modelled database.
+import { hit } from "@/lib/db-must";
 import { createClient } from "@supabase/supabase-js";
 import { validUnsubscribe } from "@/lib/round-email-server";
 
@@ -49,7 +50,7 @@ export async function POST(req: Request) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL, key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) return page("Please try again later.");
   const db = createClient(url, key, { auth: { persistSession: false } });
-  const { error } = await db.from("profiles").update(link.kind === "club" ? { club_report_emails: false } : { round_emails: false }).eq("id", link.u);
+  const { error } = await hit(db.from("profiles").update(link.kind === "club" ? { club_report_emails: false } : { round_emails: false }, { count: "exact" }).eq("id", link.u));
   const What = link.what.charAt(0).toUpperCase() + link.what.slice(1);
   return page(error ? `Something went wrong — please turn ${link.what} off in the app: Profile → Notification settings.`
     : `${What} are off. You can turn them back on any time in the app: Profile → Notification settings.`);

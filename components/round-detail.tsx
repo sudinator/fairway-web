@@ -1,5 +1,7 @@
 "use client";
 
+import { write } from "@/lib/db-write";
+import { hit } from "@/lib/db-read";
 import { askConfirm } from "@/components/confirm";
 import React, { useEffect, useState, useCallback, useMemo } from "react";
 import { HScroll } from "@/components/hscroll";
@@ -472,7 +474,7 @@ function AiAnalysis({ round, priorRounds, userEmail, onRoundUpdated }: { round: 
       setText(analysis); setState("done");
       // Persist on the round so it survives navigating away / reopening / other devices.
       if (analysis && round.id) {
-        supabase.from("rounds").update({ ai_analysis: analysis }).eq("id", round.id).then(() => {});
+        void write(hit(supabase.from("rounds").update({ ai_analysis: analysis }, { count: "exact" }).eq("id", round.id)), "This analysis couldn't be saved, so it won't be here next time");
         onRoundUpdated?.({ ...round, ai_analysis: analysis }); // immutable parent/session synchronization
       }
     } catch {

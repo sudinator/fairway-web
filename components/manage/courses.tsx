@@ -1,5 +1,8 @@
 "use client";
 
+import { notifyError } from "@/components/toast";
+import { LoadNotice, useLoad } from "@/components/load-notice";
+import { hit, must, quiet } from "@/lib/db-read";
 import { askConfirm } from "@/components/confirm";
 import { fetchAll, rpcAll } from "@/lib/fetch-all";
 import React, { useEffect, useState, useCallback } from "react";
@@ -19,7 +22,7 @@ import { logActivity } from "@/lib/activity";
 import { diagEnabled, setDiagEnabled, reproduceBug, setReproduceBug, getDiagLog, clearDiagLog } from "@/lib/debuglog";
 import { AdminFeedbackTab } from "@/components/feedback";
 import { btn, inputStyle, Eyebrow, NumPicker, Avatar, BottomSheet, DifferentialSheet } from "@/components/ui";
-import { confirmDeleteTee, EditIcon, TeeEditor, TeeList } from "@/components/manage/tee-editor";
+import { confirmDeleteTee, TeeEditor, TeeList } from "@/components/manage/tee-editor";
 import { dropPosition } from "@/lib/tee-order";
 import { ScorecardScan } from "@/components/scorecard-scan";
 import { YardageBackfill } from "@/components/yardage-backfill";
@@ -155,10 +158,9 @@ export function CoursesLibrary({ user, activeGroupId }: { user: any; activeGroup
   const [pendingReviews, setPendingReviews] = useState<PendingReview[] | null>(null);
   const loadPendingReviews = useCallback(async () => {
     try {
-      const { data, error } = await rpcAll(supabase, "pending_course_reviews", undefined, ["course_id", "group_id"]);
-      if (error) { setPendingReviews([]); return; }
+      const data = await must(rpcAll<any>(supabase, "pending_course_reviews", undefined, ["course_id", "group_id"]));
       setPendingReviews(((data || []) as any[]).filter((r) => r.diff?.hasChanges).map((r) => ({ ...r, diff: r.diff as FreshnessDiff, api_data: (r.api_data as Course) || null })));
-    } catch { setPendingReviews([]); }
+    } catch (e) { setPendingReviews((x) => x ?? []); notifyError(failureMessage("Couldn't check for course updates to review", e as Error)); }
   }, []);
   useEffect(() => { void loadPendingReviews(); }, [loadPendingReviews, groupCourses]);
 
@@ -188,40 +190,26 @@ export function CoursesLibrary({ user, activeGroupId }: { user: any; activeGroup
     courseCardTitle(a).localeCompare(courseCardTitle(b), undefined, { sensitivity: "base" })
   );
 
+  const ls = useLoad(), runLoad = ls.run;
   const load = useCallback(async () => {
+    await runLoad(activeGroupId, async () => {
     // Your group courses are a subset of the global app library, linked by group_courses.
-    try {
-      const linked = await loadCoursesForGroup(supabase, activeGroupId);
-      const groupList = sortCourses(linked.map(toLibCourse));
-      setGroupCourses(groupList);
-    } catch (e) {
-      // Keep the last good list; a refresh error is not an empty library.
-      console.error("course library refresh failed", e);
-    }
+    const groupList = sortCourses((await loadCoursesForGroup(supabase, activeGroupId)).map(toLibCourse));
 
     // Global app library: every non-deleted course saved in Birdie Num Num.
     // Any user can browse this list and add a course to their current group library.
     // 210.4: paged — the shared course list grows with every club.
-    let all: any[] = [], allErr: unknown = null;
-    try { all = await fetchAll<any>((f, t) => supabase.from("favorite_courses").select("*").order("name").order("id").range(f, t)); } catch (e) { allErr = e; }
-    if (!allErr) {
-      const allList = sortCourses(all.filter((f: any) => !f.deleted).map(toLibCourse));
-      setAllCourses(allList);
-    } else {
-      console.error("global course library refresh failed", allErr);
-    }
-
-    const { data: prof } = await supabase.from("profiles").select("is_admin, display_name").eq("id", user.id).maybeSingle();
+    const all = await fetchAll<any>((f, t) => supabase.from("favorite_courses").select("*").order("name").order("id").range(f, t));
+    const allList = sortCourses(all.filter((f: any) => !f.deleted).map(toLibCourse));
+    const prof = await must(supabase.from("profiles").select("is_admin, display_name").eq("id", user.id).maybeSingle());
     const admin = !!prof?.is_admin;
-    setIsAdmin(admin);
-    setMyName(prof?.display_name || user.email || "Someone");
-
+    let waiting: CourseEditRequest[] = [];
     if (admin) {
-      const { data: edits } = await supabase
+      const edits = await must(supabase
         .from("course_change_requests")
         .select("id, course_id, group_id, submitted_by, proposed_name, proposed_location, proposed_data, reason, change_summary, status, created_at")
         .eq("status", "pending")
-        .order("created_at", { ascending: false });
+        .order("created_at", { ascending: false }));
       const rows = (edits || []) as CourseEditRequest[];
       const courseIds = Array.from(new Set(rows.map((r) => r.course_id).filter(Boolean)));
       const groupIds = Array.from(new Set(rows.map((r) => r.group_id).filter(Boolean)));
@@ -230,23 +218,23 @@ export function CoursesLibrary({ user, activeGroupId }: { user: any; activeGroup
       let coursesById: Record<string, LibCourse> = {};
       if (courseIds.length) {
         // bounded: the courses on the pending-review list
-        const { data: courses } = await supabase.from("favorite_courses").select("*").in("id", courseIds);
+        const courses = await must(supabase.from("favorite_courses").select("*").in("id", courseIds));
         coursesById = Object.fromEntries((courses || []).map((c: any) => [c.id, toLibCourse(c)]));
       }
       let groupsById: Record<string, any> = {};
       if (groupIds.length) {
         // bounded: the clubs of the courses on the pending-review list
-        const { data: groupRows } = await supabase.from("groups").select("id, name").in("id", groupIds);
+        const groupRows = await must(supabase.from("groups").select("id, name").in("id", groupIds));
         groupsById = Object.fromEntries((groupRows || []).map((g: any) => [g.id, g]));
       }
       let profilesById: Record<string, any> = {};
       if (userIds.length) {
         // bounded: the people on the pending-review list
-        const { data: profileRows } = await supabase.from("profiles").select("id, display_name, email").in("id", userIds);
+        const profileRows = await must(supabase.from("profiles").select("id, display_name, email").in("id", userIds));
         profilesById = Object.fromEntries((profileRows || []).map((p: any) => [p.id, p]));
       }
 
-      setPendingEdits(rows.map((r) => {
+      waiting = rows.map((r) => {
         const submitter = r.submitted_by ? profilesById[r.submitted_by] : null;
         return {
           ...r,
@@ -255,11 +243,11 @@ export function CoursesLibrary({ user, activeGroupId }: { user: any; activeGroup
           submitter_name: submitter?.display_name || null,
           submitter_email: submitter?.email || null,
         };
-      }));
-    } else {
-      setPendingEdits([]);
+      });
     }
-  }, [user.id, activeGroupId]);
+    return () => { setGroupCourses(groupList); setAllCourses(allList); setIsAdmin(admin); setMyName(prof?.display_name || user.email || "Someone"); setPendingEdits(waiting); };
+    });
+  }, [user.id, activeGroupId, runLoad]);
   useEffect(() => { load(); }, [load]);
 
   const groupCourseIds = new Set((groupCourses || []).map((c) => c.id));
@@ -288,7 +276,7 @@ export function CoursesLibrary({ user, activeGroupId }: { user: any; activeGroup
     const next = !c.vetted;
     // Group B: the activity log below asserts this happened. If the update failed and we logged
     // anyway, the log would say "Amit vetted Berkshire Valley" when nothing changed.
-    if (!(await write(supabase.from("favorite_courses").update({ vetted: next }).eq("id", c.id),
+    if (!(await write(hit(supabase.from("favorite_courses").update({ vetted: next }, { count: "exact" }).eq("id", c.id)),
       next ? "Couldn't mark this course vetted" : "Couldn't remove the vetted mark"))) { setBusyId(null); return; }
     await logActivity(supabase, { actor_id: user.id, actor_name: myName, action: next ? "course_vetted" : "course_unvetted", summary: `${next ? "Marked" : "Unmarked"} "${courseCardTitle(c)}" as vetted` });
     setBusyId(null);
@@ -312,11 +300,12 @@ export function CoursesLibrary({ user, activeGroupId }: { user: any; activeGroup
       try {
         const res = await fetch(`/api/courses?id=${encodeURIComponent(providerId)}`);
         const j = await res.json();
+        if (!res.ok) { failed++; continue; }   // counted in the message at the end
         const fetched = j.course;
         if (!fetched || !fetched.club) { failed++; continue; }
         const newData = { ...c.data, club: fetched.club, externalId: providerId };
-        const { error } = await supabase.from("favorite_courses")
-          .update({ facility: fetched.club, data: newData }).eq("id", c.id);
+        const { error } = await hit(supabase.from("favorite_courses")
+          .update({ facility: fetched.club, data: newData }, { count: "exact" }).eq("id", c.id));
         if (error) { failed++; continue; }
         updated++;
       } catch { failed++; }
@@ -337,12 +326,14 @@ export function CoursesLibrary({ user, activeGroupId }: { user: any; activeGroup
   };
 
   // Remove a course FROM THIS GROUP only (unlink). The global record and other groups are untouched.
-  const remove = async (id: string, courseName: string) => {
+  const remove = async (id: string, courseName: string): Promise<boolean> => {
     // Group B: logActivity below asserts the unlink happened.
+    // zero rows: another admin already took it off
     if (!(await write(supabase.from("group_courses").delete().eq("group_id", activeGroupId).eq("course_id", id),
-      "Couldn't remove this course from the group"))) return;
+      "Couldn't remove this course from the group"))) return false;
     await logActivity(supabase, { actor_id: user.id, actor_name: myName, action: "course_removed", group_id: activeGroupId, summary: `Removed course "${courseName}" from a club` });
     await load();
+    return true;
   };
 
   const approveCourseEdit = async (req: CourseEditRequest) => {
@@ -421,19 +412,13 @@ export function CoursesLibrary({ user, activeGroupId }: { user: any; activeGroup
             {c.location ? c.location + " · " : ""}{c.data.tees?.length || 0} tee{(c.data.tees?.length || 0) === 1 ? "" : "s"}{c.group_override ? " · this club sees a local correction" : ""}
           </div>
         </button>
+        <span aria-hidden style={{ alignSelf: "center", color: C.sage, fontSize: 20, paddingRight: 14 }}>›</span>
         </div>
-        <div style={{ display: "flex", gap: 10, padding: "12px 14px", paddingTop: 0 }}>
-          <button type="button" data-course-edit onClick={() => openEditor({ id: c.id, data: c.data, user_id: c.user_id })} style={{ ...btn(false), flex: 1, minHeight: 44, padding: "8px 12px", fontSize: 13, border: `1px solid ${C.sage}` }}><EditIcon />View or edit</button>
-          {source === "group" ? (
-            <button type="button" data-course-remove
-              onClick={async () => { if ((await askConfirm(`Remove "${courseCardTitle(c)}" from this club's library?\n\nThe course remains in the global app library and can be added back later.`))) remove(c.id, courseCardTitle(c)); }}
-              style={{ ...btn(false), background: "none", flex: 1, minHeight: 44, padding: "8px 12px", fontSize: 13, color: C.overRedDark, border: `1px solid ${C.overRedDark}` }}>Remove from club</button>
-          ) : inGroup ? (
-            <div style={{ flex: 1, minHeight: 44, display: "flex", alignItems: "center", justifyContent: "center", color: C.cream, fontSize: 13, fontWeight: 800 }}>In club ✓</div>
-          ) : (
-            <button type="button" style={{ ...btn(true), flex: 1, minHeight: 44, padding: "8px 12px", fontSize: 13, opacity: busyId === c.id ? 0.5 : 1 }} disabled={busyId === c.id} onClick={() => addToMyGroup(c)}>＋ Add to club</button>
-          )}
-        </div>
+        {/* 212.207 (owner, Dec 30: "remove both buttons and show them once a course has been selected"): the row opens the course */}
+        {source === "all" ? <div style={{ display: "flex", padding: "12px 14px", paddingTop: 0 }}>
+          {inGroup ? <div style={{ color: C.cream, fontSize: 13, fontWeight: 800 }}>In club ✓</div>
+            : <button type="button" style={{ ...btn(true), flex: 1, minHeight: 44, padding: "8px 12px", fontSize: 13, opacity: busyId === c.id ? 0.5 : 1 }} disabled={busyId === c.id} onClick={() => addToMyGroup(c)}>＋ Add to club</button>}
+        </div> : null}
       </div>
     );
   };
@@ -447,6 +432,11 @@ export function CoursesLibrary({ user, activeGroupId }: { user: any; activeGroup
         existingId={editing === "new" ? null : editing.id}
         onCancel={() => { clearActiveCourseEdit(); setScanned(null); setEditing(null); }}
         onSaved={() => { clearActiveCourseEdit(); setScanned(null); setEditing(null); void load(); }}
+        onRemove={editing !== "new" && groupCourseIds.has(editing.id) ? async () => {
+          const name = courseLabel(editing.data);
+          if (!(await askConfirm({ title: `Remove "${name}" from this club's library?`, message: "It stays in All App Courses and can be added back later.", confirmLabel: "Remove from club", cancelLabel: "Keep it", danger: true }))) return;
+          if (await remove(editing.id, name)) { clearActiveCourseEdit(); setEditing(null); }
+        } : undefined}
       />
     );
   }
@@ -546,7 +536,8 @@ export function CoursesLibrary({ user, activeGroupId }: { user: any; activeGroup
           <div style={{ color: C.sage, fontSize: 12, marginTop: 6 }}>
             These courses are available to everyone in your current group when creating rounds and games.
           </div>
-          {groupCourses === null && <div style={{ color: C.sage, marginTop: 14 }}>Loading…</div>}
+          <LoadNotice state={groupCourses ? ls : { failed: ls.failed, at: null }} what="the courses" onRetry={load} />
+          {groupCourses === null && !ls.failed && <div style={{ color: C.sage, marginTop: 14 }}>Loading…</div>}
           {groupCourses !== null && filteredGroup.length === 0 && (
             <div style={{ background: C.greenLight, borderRadius: 14, padding: 24, marginTop: 14, color: C.sage, textAlign: "center" }}>
               {search.trim() ? "No club courses match your search." : "No courses in this club yet. Open All App Courses and add the courses your club plays."}
@@ -562,7 +553,8 @@ export function CoursesLibrary({ user, activeGroupId }: { user: any; activeGroup
           <div style={{ color: C.sage, fontSize: 12, marginTop: 6 }}>
             This is the global course library. Add any course to your group with one tap.
           </div>
-          {allCourses === null && <div style={{ color: C.sage, marginTop: 14 }}>Loading…</div>}
+          <LoadNotice state={allCourses ? ls : { failed: ls.failed, at: null }} what="the courses" onRetry={load} />
+          {allCourses === null && !ls.failed && <div style={{ color: C.sage, marginTop: 14 }}>Loading…</div>}
           {allCourses !== null && filteredAll.length === 0 && (
             <div style={{ background: C.greenLight, borderRadius: 14, padding: 24, marginTop: 14, color: C.sage, textAlign: "center" }}>
               {search.trim() ? "No courses match your search." : "No courses have been added yet. Add the first course from the database or enter one manually."}
@@ -576,7 +568,8 @@ export function CoursesLibrary({ user, activeGroupId }: { user: any; activeGroup
 }
 
 // ================= Course editor (add/edit a library course) =================
-export function CourseEditor({ user, activeGroupId, initial, existingId, onCancel, onSaved }: {
+export function CourseEditor({ user, activeGroupId, initial, existingId, onCancel, onSaved, onRemove }: {
+  /** 212.207: takes the course out of the club's library (asks first); absent when it isn't in it */ onRemove?: () => Promise<void>;
   user: any; activeGroupId: string; initial: Course | null; existingId: string | null; onCancel: () => void; onSaved: () => void;
 }) {
   const [mode, setMode] = useState<"choose" | "form">(initial ? "form" : "choose");
@@ -737,10 +730,11 @@ export function CourseEditor({ user, activeGroupId, initial, existingId, onCance
   }
 
   if (!course) return null;
-  return <CourseForm user={user} activeGroupId={activeGroupId} course={course} setCourse={setCourse} existingId={existingId} providerSource={providerSource} setProviderSource={setProviderSource} saving={saving} setSaving={setSaving} err={err} setErr={setErr} onCancel={handleCancel} onSaved={() => { clearFormDraft(courseDraftKey); onSaved(); }} />;
+  return <CourseForm onRemove={onRemove} user={user} activeGroupId={activeGroupId} course={course} setCourse={setCourse} existingId={existingId} providerSource={providerSource} setProviderSource={setProviderSource} saving={saving} setSaving={setSaving} err={err} setErr={setErr} onCancel={handleCancel} onSaved={() => { clearFormDraft(courseDraftKey); onSaved(); }} />;
 }
 
-export function CourseForm({ user, activeGroupId, course, setCourse, existingId, providerSource, setProviderSource, saving, setSaving, err, setErr, onCancel, onSaved }: {
+export function CourseForm({ user, activeGroupId, course, setCourse, existingId, providerSource, setProviderSource, saving, setSaving, err, setErr, onCancel, onSaved, onRemove }: {
+  onRemove?: () => Promise<void>;
   user: any; activeGroupId: string; course: Course; setCourse: (c: Course) => void; existingId: string | null;
   providerSource?: CourseProviderSource | null; setProviderSource: (source: CourseProviderSource | null) => void;
   saving: boolean; setSaving: (b: boolean) => void; err: string | null; setErr: (s: string | null) => void;
@@ -761,7 +755,7 @@ export function CourseForm({ user, activeGroupId, course, setCourse, existingId,
   useEffect(() => {
     let cancelled = false;
     if (!providerIdForStatus) { setApiStatus(null); return; }
-    void loadCourseApiStatus(supabase, [providerIdForStatus]).then((m) => { if (!cancelled) setApiStatus(m.get(providerIdForStatus) ?? null); });
+    void loadCourseApiStatus(supabase, [providerIdForStatus]).then((m) => { if (!cancelled) setApiStatus(m.get(providerIdForStatus) ?? null); }).catch((e) => { if (!cancelled) notifyError(failureMessage("Couldn't check when this course was last verified", e as Error)); });
     return () => { cancelled = true; };
   }, [providerIdForStatus]);
 
@@ -841,7 +835,7 @@ export function CourseForm({ user, activeGroupId, course, setCourse, existingId,
         if (!reason.trim()) { setErr("Please explain why this course change is needed so an admin can review it."); setSaving(false); return; }
 
         const proposed = { ...proposedBase, corrected: true };
-        const { data: currentRow } = await supabase.from("favorite_courses").select("data").eq("id", existingId).maybeSingle();
+        const currentRow = await must(supabase.from("favorite_courses").select("data").eq("id", existingId).maybeSingle());
         const { error: corrErr } = await supabase.rpc("submit_course_correction", {
           p_group: activeGroupId, p_course: existingId, p_name: name, p_location: course.location || "", p_data: proposed,
           p_reason: reason.trim(), p_change_summary: buildCourseChangeSummary((currentRow?.data as any) || initialCourseRef.current, proposed),
@@ -853,7 +847,7 @@ export function CourseForm({ user, activeGroupId, course, setCourse, existingId,
         // store this group's version as an override; otherwise create the global record.
         let courseId = await findExistingCourseId(supabase, { externalId: course.externalId, club: course.club, name, location: course.location || "" });
         if (courseId) {
-          const { data: currentRow } = await supabase.from("favorite_courses").select("data").eq("id", courseId).maybeSingle();
+          const currentRow = await must(supabase.from("favorite_courses").select("data").eq("id", courseId).maybeSingle());
           const proposedBase = { ...course, name, location: course.location || "" };
           const currentData = (currentRow?.data as any) || proposedBase;
           const hasChanges = hasMaterialCourseChanges(currentData, proposedBase);
@@ -1043,6 +1037,7 @@ export function CourseForm({ user, activeGroupId, course, setCourse, existingId,
         <button style={btn(false)} onClick={onCancel}>Cancel</button>
         <button style={{ ...btn(true), opacity: saving ? 0.5 : 1 }} disabled={saving} onClick={save}>{saving ? "Saving…" : (providerReviewHasChanges ? "Submit for approval" : "Save to library")}</button>
       </div>
+      {onRemove ? <button type="button" data-course-remove disabled={saving} onClick={() => void onRemove()} style={{ ...btn(false), background: "none", width: "100%", minHeight: 44, marginTop: 14, fontSize: 14, color: C.overRedDark, border: `1px solid ${C.overRedDark}` }}>Remove from club</button> : null}
     </div>
   );
 }

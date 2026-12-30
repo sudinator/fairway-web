@@ -1,4 +1,8 @@
 "use client";
+import { notifyError } from "@/components/toast";
+import { failureMessage } from "@/lib/errors";
+import { LoadNotice, useLoad } from "@/components/load-notice";
+import { hit, mustAll, readOr } from "@/lib/db-read";
 import { ResponsiveContainer, ComposedChart, Area, Line, XAxis, YAxis, ReferenceLine } from "recharts";
 import { ChartTip, ChartTooltip, DismissableChart } from "@/components/charts/chart-tip";
 import { rpcAll } from "@/lib/fetch-all";
@@ -165,8 +169,8 @@ export function PlayerCard({ profile, user, rounds = [] }: { profile: any; user:
     let alive = true;
     (async () => {
       // bounded: one member's badges (a few dozen kinds at most)
-      const { data } = await supabase.from("member_badges").select("badge_key,count,best_value,last_earned_at").eq("user_id", user.id);
-      if (alive) setEarned((data || []) as Earned[]);
+      const data = await readOr(supabase.from("member_badges").select("badge_key,count,best_value,last_earned_at").eq("user_id", user.id), "Couldn't load your badges", null);
+      if (alive && data) setEarned(data as Earned[]);
     })();
     return () => { alive = false; };
   }, [user.id, rounds.length]);
@@ -195,20 +199,20 @@ export function PeerCardModal({ member, groupId, viewerUserId, onClose }: { memb
   const isSelf = !!viewerUserId && member?.user_id === viewerUserId;
   const phone = member?.profiles?.phone || null;
 
+  const ls = useLoad(), runLoad = ls.run, [again, setAgain] = useState(0);
   useEffect(() => {
     let alive = true;
-    (async () => {
+    void runLoad(member.user_id, async () => {
       const p = member.profiles || {};
       const uid = member.user_id;
-      const [{ data: badges }, { data: cards }] = await Promise.all([
-        rpcAll(supabase, "group_badges", { p_group: groupId }, ["user_id", "badge_key"]),
-        rpcAll(supabase, "group_cards", { p_group: groupId }, "user_id"),
+      const [badges, cards] = await mustAll([
+        rpcAll<any>(supabase, "group_badges", { p_group: groupId }, ["user_id", "badge_key"]),
+        rpcAll<any>(supabase, "group_cards", { p_group: groupId }, "user_id"),
       ]);
-      if (!alive) return;
       const mine = (badges || []).filter((b: any) => b.user_id === uid);
       const card = (cards || []).find((c: any) => c.user_id === uid) || null;
       const badgeRows = mine.map((b: any) => ({ badge_key: b.badge_key, count: b.count, last_earned_at: b.last_earned_at }));
-      setView({
+      return () => { if (alive) setView({
         name: p.display_name || member.email || "Player",
         avatarUrl: member.avatar_url,
         index: p.handicap_index != null ? Number(p.handicap_index) : (card?.idx != null ? Number(card.idx) : null),
@@ -217,11 +221,10 @@ export function PeerCardModal({ member, groupId, viewerUserId, onClose }: { memb
         badges: buildBadges(badgeRows),
         form: (card?.form as number[]) || [],
         shareOff: card ? card.show_card === false : false,
-      });
-      setLoading(false);
-    })();
+      }); };
+    }).then(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
-  }, [member, groupId]);
+  }, [member, groupId, again, runLoad]);
 
   return (
     <div {...backdropDismiss(onClose)} style={{ position: "fixed", inset: 0, background: "rgba(6,20,15,.72)", zIndex: 60, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 , paddingTop: "max(12px, env(safe-area-inset-top))", paddingBottom: "max(12px, env(safe-area-inset-bottom))"}}>
@@ -229,6 +232,8 @@ export function PeerCardModal({ member, groupId, viewerUserId, onClose }: { memb
         <button onClick={onClose} aria-label="Close" style={{ position: "absolute", top: -6, right: -6, zIndex: 2, width: 30, height: 30, borderRadius: 14, border: "none", background: C.green, color: C.cream, fontSize: 17, cursor: "pointer", boxShadow: "0 2px 8px rgba(0,0,0,.4)" }}>{"×"}</button>
         {loading ? (
           <div style={{ background: C.greenLight, borderRadius: 14, padding: 28, textAlign: "center", color: C.sage }}>Loading…</div>
+        ) : ls.failed ? (
+          <LoadNotice state={{ failed: true, at: null }} what="this card" onRetry={() => setAgain((n) => n + 1)} />
         ) : view ? (
           <>
             <PlayerCardView view={view} />
@@ -306,8 +311,8 @@ export function CardVisibilityToggle({ user, initial }: { user: any; initial: bo
   const [busy, setBusy] = useState(false);
   const toggle = async () => {
     const next = !on; setOn(next); setBusy(true);
-    const { error } = await supabase.from("profiles").update({ show_card: next }).eq("id", user.id);
-    if (error) setOn(!next);
+    const { error } = await hit(supabase.from("profiles").update({ show_card: next }, { count: "exact" }).eq("id", user.id));
+    if (error) { setOn(!next); notifyError(failureMessage("Couldn't save that setting", error)); }
     setBusy(false);
   };
   return (
@@ -331,8 +336,8 @@ export function ShareRoundsToggle({ user, initial }: { user: any; initial: boole
   const [busy, setBusy] = useState(false);
   const toggle = async () => {
     const next = !on; setOn(next); setBusy(true);
-    const { error } = await supabase.from("profiles").update({ share_rounds_with_club: next }).eq("id", user.id);
-    if (error) setOn(!next);
+    const { error } = await hit(supabase.from("profiles").update({ share_rounds_with_club: next }, { count: "exact" }).eq("id", user.id));
+    if (error) { setOn(!next); notifyError(failureMessage("Couldn't save that setting", error)); }
     setBusy(false);
   };
   return (

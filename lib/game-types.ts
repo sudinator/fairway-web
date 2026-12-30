@@ -106,6 +106,8 @@ export type GameSeed = {
   memberIds: string[];
   /** 212.181: a Cup session — everyone who MAY be in the game (the Cup's roster); memberIds are the ones preselected (the sign-ups). Absent → memberIds is the whole allowed set. */
   rosterIds?: string[];
+  /** 212.207 (owner, Dec 30): said Out on the tee time — not offered as players; Create game names them under the list */
+  outIds?: string[];
   guests: { name: string; sponsorUserId: string }[];
   // Optional Cup-session handoff. These fields only prefill the existing Create Game flow;
   // the resulting child remains a normal BNN game.

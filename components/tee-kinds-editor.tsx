@@ -2,6 +2,8 @@
 // components/tee-kinds-editor.tsx — 212.179: Club settings → TEE TIME TYPES. A club admin renames, recolours, reorders,
 // adds (up to six) and removes types, and taps the circle to make one the default. Saved whole through
 // set_group_tee_kinds (0260), which refuses to drop a type an upcoming tee time uses.
+import { LoadNotice, useLoad } from "@/components/load-notice";
+import { mustAll } from "@/lib/db-read";
 import React, { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase";
 import { C } from "@/lib/golf";
@@ -17,19 +19,21 @@ export function TeeKindsEditor({ groupId, groupName }: { groupId: string; groupN
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [newLabel, setNewLabel] = useState("");
+  const ls = useLoad(), runLoad = ls.run, [again, setAgain] = useState(0);
 
   useEffect(() => {
     let live = true;
-    (async () => {
-      const { data } = await supabase.from("groups").select("tee_kinds").eq("id", groupId).maybeSingle();
-      const { data: tt } = await supabase.from("tee_times").select("kind").eq("group_id", groupId).eq("status", "upcoming");   // bounded: one club's upcoming tee times
-      if (!live) return;
+    // 212.207: a failed read used to show the standard types, and Save then wrote them over the club's own
+    void runLoad(groupId, async () => {
+      const [data, tt] = await mustAll([supabase.from("groups").select("tee_kinds").eq("id", groupId).maybeSingle(),
+        supabase.from("tee_times").select("kind").eq("group_id", groupId).eq("status", "upcoming")]);   // bounded: one club's upcoming tee times
+      return () => { if (!live) return;
       const k = kindsFor((data as { tee_kinds?: unknown } | null)?.tee_kinds);
       setSaved(k); setKinds(k);
-      setInUse(Array.from(new Set(((tt || []) as { kind: string | null }[]).map((t) => t.kind || "scheduled"))));
-    })();
+      setInUse(Array.from(new Set(((tt || []) as { kind: string | null }[]).map((t) => t.kind || "scheduled")))); };
+    });
     return () => { live = false; };
-  }, [supabase, groupId]);
+  }, [supabase, groupId, again, runLoad]);
 
   const problems = validateKinds(kinds, inUse);
   const dirty = JSON.stringify(kinds) !== JSON.stringify(saved);
@@ -55,6 +59,7 @@ export function TeeKindsEditor({ groupId, groupName }: { groupId: string; groupN
     setSaved(kinds); setMsg("Saved.");
   };
 
+  if (ls.failed) return <LoadNotice state={{ failed: true, at: null }} what="the tee time types" onRetry={() => setAgain((n) => n + 1)} />;
   return (
     <div data-tee-kinds-editor style={{ marginTop: 16 }}>
       <Eyebrow>TEE TIME TYPES</Eyebrow>

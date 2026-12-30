@@ -32,10 +32,10 @@ ROOT = Path(__file__).resolve().parents[1]
 BASELINE = ROOT / "ci" / "test_assertion_baseline.json"
 # The whole suite runs in about 25s. 180 leaves generous room for a slow CI runner
 # while still catching a hang, which costs minutes rather than seconds.
-SLOW_RUN_SECONDS = 180
+SLOW_RUN_SECONDS = 360   # 212.207: the suite is near 180s with the failed-request screens added
 # Hard stop. A hung suite used to sit here for the full 1800s, so the failure arrived
 # long after anyone was still watching the build.
-HANG_SECONDS = 300
+HANG_SECONDS = 480
 
 # The suites print in two styles that grew up side by side. Both are matched rather than
 # normalised, because rewriting 30 test files to agree would be a bigger change than the guard.

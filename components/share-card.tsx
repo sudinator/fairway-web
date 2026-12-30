@@ -1,4 +1,5 @@
 "use client";
+import { notifyError } from "@/components/toast";
 import { ScrambleLineupCard, scrambleLineupText } from "@/components/game/scramble-lineup";
 import { teamColour } from "@/lib/game-colors";
 import { shortNamer } from "@/lib/short-names";
@@ -109,7 +110,7 @@ export function ShareScorecardModal({ game, player, onClose }: { game: any; play
       const found = rows.find((r) => r.name === game.course) || rows.find((r) => (r.data?.name) === game.course);
       const tees = (found?.tees || found?.data?.tees || []) as CourseTee[];
       setCourseTees(Array.isArray(tees) ? tees : []);
-    }).catch(() => {});
+    }).catch(() => notifyError("Couldn't load this course's yardages, so the card is without them."));
   }, [game?.group_id, game?.course]);
 
   const { round, gross, net, pts, dateStr, statsTxt, hasDetail } = useMemo(() => {

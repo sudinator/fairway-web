@@ -1,3 +1,26 @@
+## 212.207.261230 — A failed request is always made known (owner, Dec 29–30)
+**No migration.** Contains 212.205 and 212.206 (whose migration, 0267, goes first). Staging first; production when the owner says, not Dec 29–31.
+- **Lists.** A list that can't be refreshed keeps the last good copy: "Couldn't refresh / This is from 2:14 PM" and Try again. Without a copy:
+  "Couldn't load tee times". "Nothing here yet", "No games", "Waiting for approval" and an empty round history appear only after a read
+  that worked. While tee times or a Ryder Cup are an old copy, sign-ups can't be changed and a session's game can't be made from them.
+- **Saves.** A tap that didn't save says so and the screen goes back. A save the security rules refuse (no error, nothing changed) counts as failed.
+- **Announcements.** Results or a final Ryder Cup that didn't reach the players: a notice on the game or the Cup with Send again. It survives
+  closing the app. Sending again never tells anyone twice.
+- **Share links.** Turning a link off that fails asks the server what is really there, and says if the link still works.
+- **Fixed along the way:** a round-summary email could be sent again on the next run when recording it failed; a notification somebody turned
+  off could buzz when their settings couldn't be read; a course correction was dropped as "no changes"; Season Wrapped could tell a season with
+  no matches; un-posting a bet could miss payments to reverse; an unread bet could be posted twice; saving tee time types after a failed read
+  replaced the club's own; deactivating a member could leave them half done.
+- **Out on the tee time** (owner, Dec 30): in a game made from a tee time, or a Ryder Cup session linked to one, whoever is Out isn't offered in
+  Create game or Add a player; one line names them. That includes the organizer, who was always ticked. Other games list everyone, as before.
+- **Courses tab** (owner, Dec 30): a course in the list is one row, without buttons. Tapping it opens the course; Remove from club is there, under Save.
+- **Told, not changed:** a handicap an organizer types for another member is used in the game but never reached that member's profile (only the
+  member or a system admin may change it). The app now says so.
+- **Quiet on purpose**, each with its reason in the code: the activity log, usage counts, last active, the remembered club, a photo or a name that
+  falls back, a notice to somebody else when the change itself is saved.
+Guard: ci/check_db_errors.cjs (every request in app, components and lib; zero allowed). Tests: lib/failures-shown.test.tsx refuses and drops each
+request of 26 screens, one at a time. lib/tee-out.test.tsx.
+
 ## 212.206.261230 — The waitlist, courses and tees, and the public pages on a bad signal (owner, Dec 29–30)
 **One migration: 0267_waitlist_and_public_details.sql**, before the app. Contains 212.205. Staging first; production when the owner says, not
 Dec 29–31.

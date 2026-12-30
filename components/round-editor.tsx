@@ -459,16 +459,17 @@ export function RoundEditor({ round: suppliedRound, onSaved, onCancel }: { round
         if (navigator.onLine === false) return;
         const requestRevision = editRevisionRef.current;
         const { data: server, error } = await supabase.from("rounds").select("*").eq("id", sessionId).maybeSingle();
-        if (error || !server || stopped) return;
+        if (error || !server || stopped) return;   // quiet: the card on screen stays; saving it checks the server itself
         // bounded: one round's holes (18 at most)
         const { data: serverHoles, error: holesError } = await supabase.from("holes").select("*").eq("round_id", sessionId).order("hole_number");
+        // quiet: as above
         if (holesError || !serverHoles || stopped || savingRef.current || requestRevision !== editRevisionRef.current) return;
         if (isPrimaryScoringDevice() && touchedRef.current) { if (!isRecordedFinal) backgroundSave(holesRef.current); return; }
         const fresh = { ...server, holes: serverHoles } as Round;
         setServerRound(fresh); holesRef.current = fresh.holes; setHoles(fresh.holes);
         setPlayDate(String(fresh.played_at).slice(0,10)); setRatingText(fresh.rating == null ? "" : String(fresh.rating));
         setSlopeText(fresh.slope == null ? "" : String(fresh.slope)); setChEdit(null);
-      } catch { /* Keep the current card and local recovery on failed reads. */ }
+      } catch { /* quiet: the card on screen and this phone's copy stay; saving checks the server itself */ }
     };
     void refresh();
     const visible = () => { if (document.visibilityState === "visible") void refresh(); };

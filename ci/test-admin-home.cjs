@@ -17,7 +17,7 @@ let count=0;const ok=(c,m)=>{assert.ok(c,m);count++;};
   const supabase={rpc:(name)=>({then:(res)=>{ if(name==='get_admin_todos')res({data:{stale_ready:todos.stale_ready,pending_clubs:todos.pending_clubs,new_feedback:todos.new_feedback}}); else res({data:Array.from({length:todos.requests||0},(_,i)=>({id:i}))}); return Promise.resolve(); }})};
   const rpcAll=()=>Promise.resolve({data:Array.from({length:todos.friction_open},(_,i)=>({id:i}))});
   const js=ts.transpileModule(fn('AdminHome'),{compilerOptions:{target:ts.ScriptTarget.ES2020,jsx:ts.JsxEmit.React}}).outputText;
-  const Home=Function('React','useState','useEffect','supabase','rpcAll','C','btn','Eyebrow',...stubs,js+'\nreturn AdminHome;')(React,useState,useEffect,supabase,rpcAll,C,btn,Eyebrow,...stubs.map(()=>()=>null));
+  const Home=Function('React','useState','useEffect','supabase','rpcAll','readOr','C','btn','Eyebrow',...stubs,js+'\nreturn AdminHome;')(React,useState,useEffect,supabase,rpcAll,async(q,_w,f)=>{const r=await q;return r.error?f:(r.data??f)},C,btn,Eyebrow,...stubs.map(()=>()=>null));
   const el=document.createElement('div');document.body.append(el);const r=createRoot(el);
   const views=[];
   await act(async()=>{r.render(React.createElement(Home,{user:{id:'u'},profile:{is_admin:true},activeGroupName:'LEMG',activeGroupRole:'admin',onGoto:()=>{},onOpenGame:()=>{},onEnterGroup:async()=>{},onExitGroup:async()=>{},onGroupsChanged:()=>{}}));await new Promise(x=>setTimeout(x,0));});

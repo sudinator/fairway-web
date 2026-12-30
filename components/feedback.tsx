@@ -1,4 +1,7 @@
 "use client";
+import { write } from "@/lib/db-write";
+import { LoadNotice, useLoad } from "@/components/load-notice";
+import { hit } from "@/lib/db-read";
 import { askConfirm } from "@/components/confirm";
 import { fetchAll } from "@/lib/fetch-all";
 import React, { useState, useEffect, useCallback } from "react";
@@ -140,27 +143,26 @@ export function AdminFeedbackTab() {
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<"all" | "new" | "triaged" | "done">("new");
 
+  const ls = useLoad(), runLoad = ls.run;
   const load = useCallback(async () => {
     setLoading(true);
     const supabase = createClient();
     // 210.4: paged — feedback accumulates.
-    let data: any[] = [];
-    try { data = await fetchAll<any>((f, t) => supabase.from("feedback").select("*").order("created_at", { ascending: false }).order("id").range(f, t)); } catch { data = []; }
-    setRows(data as Row[]);
+    await runLoad("feedback", async () => { const data = await fetchAll<any>((f, t) => supabase.from("feedback").select("*").order("created_at", { ascending: false }).order("id").range(f, t)); return () => setRows(data as Row[]); });
     setLoading(false);
-  }, []);
+  }, [runLoad]);
   useEffect(() => { load(); }, [load]);
 
   const setStatus = async (id: string, status: string) => {
-    setRows((rs) => rs.map((r) => (r.id === id ? { ...r, status } : r))); // optimistic
+    const before = rows; setRows((rs) => rs.map((r) => (r.id === id ? { ...r, status } : r))); // optimistic
     const supabase = createClient();
-    await supabase.from("feedback").update({ status }).eq("id", id);
+    if (!(await write(hit(supabase.from("feedback").update({ status }, { count: "exact" }).eq("id", id)), "Couldn't change that status"))) setRows(before);
   };
   const remove = async (id: string) => {
     if (!(await askConfirm("Delete this feedback item?"))) return;
-    setRows((rs) => rs.filter((r) => r.id !== id));
+    const before = rows; setRows((rs) => rs.filter((r) => r.id !== id));
     const supabase = createClient();
-    await supabase.from("feedback").delete().eq("id", id);
+    if (!(await write(hit(supabase.from("feedback").delete({ count: "exact" }).eq("id", id)), "Couldn't delete that item"))) setRows(before);
   };
 
   const shown = rows.filter((r) => filter === "all" || r.status === filter);
@@ -193,9 +195,10 @@ export function AdminFeedbackTab() {
         {fbtn("all", "All")}
       </div>
 
+      <LoadNotice state={ls} what="the feedback" onRetry={load} />
       {loading ? (
         <div style={{ color: C.sage, fontSize: 13, marginTop: 16 }}>Loading…</div>
-      ) : shown.length === 0 ? (
+      ) : ls.failed && !ls.at ? null : shown.length === 0 ? (
         <div style={{ color: C.faint, fontSize: 13, marginTop: 16 }}>Nothing here.</div>
       ) : (
         <div style={{ marginTop: 14, display: "flex", flexDirection: "column", gap: 10 }}>

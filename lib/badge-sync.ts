@@ -21,7 +21,7 @@ export async function syncBadges(
     .from("member_badges")
     .select("badge_key,count,best_value,best_round_id")
     .eq("user_id", userId);
-  if (error) return { changed: 0, removed: 0 };
+  if (error) throw new Error(`badges not read: ${error.message}`);   // 212.207: the server route answers "couldn't refresh"; the next open tries again
 
   const curMap: Record<string, any> = {};
   (cur || []).forEach((r: any) => { curMap[r.badge_key] = r; });
@@ -58,15 +58,18 @@ export async function syncBadges(
     const { error: uerr } = await supabase
       .from("member_badges")
       .upsert(upserts, { onConflict: "user_id,badge_key" });
-    if (!uerr) changed = upserts.length;
+    if (uerr) throw new Error(`badges not saved: ${uerr.message}`);
+    changed = upserts.length;
   }
   if (toDelete.length) {
+    // zero rows: already gone
     const { error: derr } = await supabase
       .from("member_badges")
       .delete()
       .eq("user_id", userId)
       .in("badge_key", toDelete);
-    if (!derr) removed = toDelete.length;
+    if (derr) throw new Error(`badges not removed: ${derr.message}`);
+    removed = toDelete.length;
   }
   return { changed, removed };
 }

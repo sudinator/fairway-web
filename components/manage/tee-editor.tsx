@@ -14,7 +14,6 @@ const icon = (d: string) => <svg aria-hidden="true" width="16" height="16" viewB
 const PENCIL = "M4 20l1-4L16 5l3 3L8 19z", BIN = "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5";
 const plain: React.CSSProperties = { ...btn(false), flex: 1, minHeight: 44, fontSize: 14, border: `1px solid ${C.sage}` };
 const red: React.CSSProperties = { ...plain, background: "none", color: C.overRedDark, border: `1px solid ${C.overRedDark}` };
-export const EditIcon = () => icon(PENCIL);
 
 function Yards({ tee, holes, big }: { tee: CourseTee; holes: number; big?: boolean }) {
   const y = teeYards(tee.yardages, holes), cell = (label: string, v: number, gold = false) => (

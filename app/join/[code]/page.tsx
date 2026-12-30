@@ -1,5 +1,6 @@
 "use client";
 
+import { hit, quiet } from "@/lib/db-read";
 import { signInWithGoogle } from "@/lib/google-sign-in";
 import React, { useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
@@ -70,21 +71,19 @@ export default function JoinGroupPage() {
         return;
       }
 
-      const { error: upErr } = await supabase.from("profiles")
-        .update({ active_group_id: groupId, deactivated: false })
-        .eq("id", data.session.user.id);
+      const { error: upErr } = await hit(supabase.from("profiles")
+        .update({ active_group_id: groupId, deactivated: false }, { count: "exact" })
+        .eq("id", data.session.user.id));
       if (upErr && !cancelled) {
         // The membership was created by the RPC; only setting the active group failed.
         setState("error");
         setMessage(describeError("set this as your active club", upErr) + " You're in the club — open the app and switch to it from the club selector.");
         return;
       }
-      try {
-        await supabase.from("activity_log").insert({
+        await quiet(supabase.from("activity_log").insert({
           actor_id: data.session.user.id, actor_name: data.session.user.email || "A player",
           action: "member_added", group_id: groupId, summary: `Joined a club via invite link`,
-        });
-      } catch {}
+        }), "the activity log; they are in the club");
       if (!cancelled) {
         // If the invite carried a tee-time destination (?tt=<id>), drop them straight
         // onto it to RSVP now that they're in the group; otherwise open the app home.

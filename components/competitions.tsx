@@ -1,4 +1,9 @@
 "use client";
+import { notifyError } from "@/components/toast";
+import { hit, must, mustAll, quiet, readOr } from "@/lib/db-read";
+import { announce } from "@/lib/announce";
+import { UnsentNotice } from "@/components/unsent-notice";
+import { LoadNotice, useLoad } from "@/components/load-notice";
 import { teeField, waitingInMatches, waitingSentence, type FieldRsvp } from "@/lib/tee-field";
 import { noSplit } from "@/lib/no-split";
 import { loadCups } from "@/lib/cup-load";
@@ -89,13 +94,13 @@ export function CupRosterRow({ p, t, playing, teamA, teamB, onIn, onOut, onAssig
 /** 212.177: a club tee time a session can be made from */
 type TeeTimeLite = { id: string; seq: number | null; title: string | null; course: string | null; play_date: string; tee_off_times: string[] | null; competition_id: string | null; status: string; max_spots?: number | null };
 /** 212.177: a session's field from its tee time's sign-ups, by team; out = roster members not in */
-export type SessionField = { inA: CompetitionPlayer[]; inB: CompetitionPlayer[]; maybe: CompetitionPlayer[]; out: CompetitionPlayer[]; teeTime: TeeTimeLite | null; /** 212.206: In, but no spot yet, in waitlist order (the Cup's players only); place = their number on the tee time's waitlist */ waiting: CompetitionPlayer[]; place: Map<string, number>; spots: number };
+export type SessionField = { inA: CompetitionPlayer[]; inB: CompetitionPlayer[]; maybe: CompetitionPlayer[]; out: CompetitionPlayer[]; teeTime: TeeTimeLite | null; /** 212.206: In, but no spot yet, in waitlist order (the Cup's players only); place = their number on the tee time's waitlist */ waiting: CompetitionPlayer[]; place: Map<string, number>; spots: number; /** 212.207: answered Out (out also holds whoever hasn't answered) */ saidOut: string[] };
 export function sessionField(roster: CompetitionPlayer[], rsvps: FieldRsvp[], teeTime: TeeTimeLite | null): SessionField {
   const choice = new Map(rsvps.map((r) => [r.user_id, r.choice]));
   const f = teeField(rsvps, teeTime?.max_spots), playing = new Set(f.playing.map((r) => r.user_id));   // 212.206: guests and the limit count here as they do on the tee time
   const ins = roster.filter((p) => playing.has(p.user_id));
   return { inA: ins.filter((p) => p.team_key === "A"), inB: ins.filter((p) => p.team_key === "B"), maybe: roster.filter((p) => choice.get(p.user_id) === "maybe"), out: roster.filter((p) => choice.get(p.user_id) !== "in" && choice.get(p.user_id) !== "maybe"), teeTime,
-    waiting: f.waiting.flatMap((r) => roster.find((p) => p.user_id === r.user_id) ?? []), place: f.place, spots: f.spots };
+    waiting: f.waiting.flatMap((r) => roster.find((p) => p.user_id === r.user_id) ?? []), place: f.place, spots: f.spots, saidOut: rsvps.filter((r) => r.choice === "out").map((r) => r.user_id) };
 }
 
 export function Competitions({
@@ -136,13 +141,22 @@ export function Competitions({
   const [playing, setPlaying] = useState<Record<string, boolean>>({});
 
   const [standings, setStandings] = useState<Map<string, CupSession[]> | null>(null);   // 212.199: each Cup's sessions and games
+  const listLs = useLoad(), runList = listLs.run;
   const loadList = useCallback(async () => {
     // bounded: one club's Cups
-    const { data, error } = await supabase.from("competitions").select("*").eq("group_id", activeGroupId).order("start_date", { ascending: false }).order("created_at", { ascending: false });
-    if (error) { setErr(error.message); return; }
-    setCompetitions((data || []) as Competition[]);
-    try { setStandings(await loadCups(supabase, (data || []).map((c: { id: string }) => c.id))); } catch { setStandings(null); }   // the list still opens without its scores
-  }, [activeGroupId]);
+    await runList(activeGroupId, async () => {
+      // bounded: one club's Cups
+      const data = await must(supabase.from("competitions").select("*").eq("group_id", activeGroupId).order("start_date", { ascending: false }).order("created_at", { ascending: false }));
+      return () => setCompetitions((data || []) as Competition[]);
+    });
+  }, [activeGroupId, runList]);
+  const cupIds = (competitions ?? []).map((c) => c.id).join(",");
+  useEffect(() => {   // the list still opens without its scores (212.207: and says so)
+    if (!cupIds) return;
+    let live = true;
+    loadCups(supabase, cupIds.split(",")).then((m) => { if (live) setStandings(m); }).catch((e) => { if (live) notifyError(failureMessage("Couldn't load the Ryder Cup scores", e as Error)); });
+    return () => { live = false; };
+  }, [competitions, cupIds]);
 
   useEffect(() => { if (!selectedId) loadList(); }, [loadList, selectedId]);   // 212.199: and again on the way back from a Cup
   useEffect(() => {
@@ -271,7 +285,8 @@ export function Competitions({
         {canManage ? <button onClick={() => setCreating(true)} style={{ ...btn(true), marginTop: 12 }}>＋ Start a Ryder Cup</button> : null}
       </div>
       <Eyebrow>YOUR RYDER CUPS</Eyebrow>
-      {competitions === null ? <div style={{ color: C.sage }}>Loading…</div> : competitions.length === 0 ? <div style={{ background: C.greenLight, borderRadius: 14, padding: 22, color: C.sage, textAlign: "center" }}>No Ryder Cups yet.</div> : competitions.map((c) => {
+      <LoadNotice state={listLs} what="the Ryder Cups" onRetry={loadList} />
+      {competitions === null ? listLs.failed ? null : <div style={{ color: C.sage }}>Loading…</div> : competitions.length === 0 ? <div style={{ background: C.greenLight, borderRadius: 14, padding: 22, color: C.sage, textAlign: "center" }}>No Ryder Cups yet.</div> : competitions.map((c) => {
         // 212.199 (owner, Dec 27: "in the list of Ryder Cups we don't have a notification like the cup is now final")
         const ss = standings?.get(c.id), st = ss ? cupState(c, ss) : null, f = fmtCompetitionPoints;
         return (
@@ -303,7 +318,7 @@ function CompetitionDetail({ competitionId, user, canManage, isSystemAdmin, onBa
   useEffect(() => {
     if (!adding || !teeTimeId) return;
     let gone = false; const id = teeTimeId;
-    void supabase.from("tee_time_rsvps").select("id, user_id, choice, guest_names, signup_order").eq("tee_time_id", id).then(({ data }) => { if (!gone) { const rs = (data || []) as FieldRsvp[], w = teeField(rs, teeTimesRef.current.find((t) => t.id === id)?.max_spots).waiting; setTeeOut((x) => ({ ...x, [id]: [...rs.filter((r) => r.choice === "out"), ...w].map((r) => r.user_id) })); } });   // bounded: one tee time's answers
+    void readOr(supabase.from("tee_time_rsvps").select("id, user_id, choice, guest_names, signup_order").eq("tee_time_id", id), "Couldn't read that tee time's sign-ups", null).then((data) => { if (!gone && data) { const rs = (data || []) as FieldRsvp[], w = teeField(rs, teeTimesRef.current.find((t) => t.id === id)?.max_spots).waiting; setTeeOut((x) => ({ ...x, [id]: [...rs.filter((r) => r.choice === "out"), ...w].map((r) => r.user_id) })); } });   // bounded: one tee time's answers
     return () => { gone = true; };
   }, [adding, teeTimeId]);
   const [teeTimes, setTeeTimes] = useState<TeeTimeLite[]>([]);
@@ -318,71 +333,54 @@ function CompetitionDetail({ competitionId, user, canManage, isSystemAdmin, onBa
   const [lifecycleBusy, setLifecycleBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
+  // 212.207: everything is read before anything on screen changes. A failed read of the tee times, the answers or the captains'
+  // matchups used to show them as empty, and a game made then left the captains' matchups out.
+  const ls = useLoad(), runLoad = ls.run;
   const load = useCallback(async () => {
     setErr(null);
-    const [cRes, rRes, sRes] = await Promise.all([
-      supabase.from("competitions").select("*").eq("id", competitionId).maybeSingle(),
-      // bounded: one Cup's players
-      supabase.from("competition_players").select("*").eq("competition_id", competitionId).order("display_name"),
-      // bounded: one Cup's sessions
-      supabase.from("competition_sessions").select("*").eq("competition_id", competitionId).order("session_order"),
-    ]);
-    if (cRes.error) { setErr(failureMessage("Could not load this Ryder Cup", cRes.error)); return; }
-    if (!cRes.data) {
-      setCompetition(null); setRoster([]); setSessions([]);
-      setErr("This Ryder Cup no longer exists.");
-      return;
-    }
-    if (rRes.error || sRes.error) { setErr(rRes.error?.message || sRes.error?.message || "Could not load Ryder Cup setup."); return; }
-    const rawSessions = (sRes.data || []) as CompetitionSession[];
-    // 212.177: this club's upcoming tee times (to make a session from) and each linked session's field
-    try {
-      const comp = cRes.data as Competition;
-      const linkedIds = rawSessions.map((x) => x.tee_time_id).filter((x): x is string => !!x);
-      const { data: coming } = await supabase.from("tee_times").select("id, seq, title, course, play_date, tee_off_times, competition_id, status, max_spots").eq("group_id", comp.group_id).neq("status", "cancelled").gte("play_date", new Date(Date.now() - 86400000 * 2).toISOString().slice(0, 10)).order("play_date");   // bounded: one club's coming tee times
-      const { data: linkedTts } = linkedIds.length ? await supabase.from("tee_times").select("id, seq, title, course, play_date, tee_off_times, competition_id, status, max_spots").in("id", linkedIds) : { data: [] as TeeTimeLite[] };   // the sessions' own tee times, whatever their date
-      const tts = [...((coming || []) as TeeTimeLite[]), ...((linkedTts || []) as TeeTimeLite[]).filter((t) => !(coming || []).some((c: TeeTimeLite) => c.id === t.id))];
-      const { data: rs } = linkedIds.length ? await supabase.from("tee_time_rsvps").select("id, tee_time_id, user_id, choice, guest_names, signup_order").in("tee_time_id", linkedIds) : { data: [] as (FieldRsvp & { tee_time_id: string })[] };   // bounded: a Cup's sessions' RSVPs
-      const rosterRows = (rRes.data || []) as CompetitionPlayer[];
-      const list = ((tts || []) as TeeTimeLite[]);
-      setTeeTimes(list);
+    await runLoad(competitionId, async () => {
+      const [comp, rosterRows, sRows] = await mustAll([
+        supabase.from("competitions").select("*").eq("id", competitionId).maybeSingle(),
+        // bounded: one Cup's players
+        supabase.from("competition_players").select("*").eq("competition_id", competitionId).order("display_name"),
+        // bounded: one Cup's sessions
+        supabase.from("competition_sessions").select("*").eq("competition_id", competitionId).order("session_order"),
+      ]);
+      if (!comp) return () => { setCompetition(null); setRoster([]); setSessions([]); setErr("This Ryder Cup no longer exists."); };
+      const rawSessions = (sRows || []) as CompetitionSession[], cupRoster = (rosterRows || []) as CompetitionPlayer[];
+      // 212.177: this club's upcoming tee times (to make a session from) and each linked session's field; 212.178: the captains' plans
+      const linkedIds = rawSessions.map((x) => x.tee_time_id).filter((x): x is string => !!x), planIds = rawSessions.filter((x) => !x.game_id).map((x) => x.id), ids = rawSessions.map((s) => s.game_id).filter((x): x is string => !!x);
+      const TT = "id, seq, title, course, play_date, tee_off_times, competition_id, status, max_spots";
+      const none = Promise.resolve({ data: [] as any[], error: null });
+      const [coming, linkedTts, rs, pl, ev, games, players, altScores, postedAll] = await Promise.all([
+        must(supabase.from("tee_times").select(TT).eq("group_id", (comp as Competition).group_id).neq("status", "cancelled").gte("play_date", new Date(Date.now() - 86400000 * 2).toISOString().slice(0, 10)).order("play_date")),   // bounded: a club's upcoming tee times
+        must(linkedIds.length ? supabase.from("tee_times").select(TT).in("id", linkedIds) : none),   // the sessions' own tee times, whatever their date
+        must(linkedIds.length ? supabase.from("tee_time_rsvps").select("id, tee_time_id, user_id, choice, guest_names, signup_order").in("tee_time_id", linkedIds) : none),   // bounded: a Cup's sessions' RSVPs
+        must(planIds.length ? supabase.from("competition_session_pairings").select("session_id, matches, play_along, absent, a_confirmed_at, b_confirmed_at, row_count").in("session_id", planIds) : none),   // bounded: a Cup's sessions
+        must(supabase.from("competition_schedule_events").select("session_id, old_count, new_count, reason, created_at").eq("competition_id", competitionId).eq("action", "matches_adjusted").order("created_at", { ascending: false }).limit(200)),   // bounded: a Cup's own log
+        // 210.4: every row, paged and in id batches (a request stops at 1,000 rows) — the pattern 210.0 copied.
+        ids.length ? fetchAllIn<Game>(supabase, "games", "id", ids) : [], ids.length ? fetchAllIn<Player>(supabase, "game_players", "game_id", ids) : [],
+        ids.length ? fetchAllIn<AltShotScoreRow>(supabase, "game_alt_shot_scores", "game_id", ids) : [], ids.length ? fetchAllIn<{ game_id: string; deleted_at: string | null }>(supabase, "rounds", "game_id", ids) : [],
+      ]);
+      const postedRounds = postedAll.filter((r) => r.deleted_at == null);
+      const list = [...((coming || []) as TeeTimeLite[]), ...((linkedTts || []) as TeeTimeLite[]).filter((t) => !((coming || []) as TeeTimeLite[]).some((c) => c.id === t.id))];
       const next: Record<string, SessionField> = {};
-      for (const sess of rawSessions) if (sess.tee_time_id) next[sess.id] = sessionField(rosterRows, ((rs || []) as (FieldRsvp & { tee_time_id: string })[]).filter((r) => r.tee_time_id === sess.tee_time_id), list.find((t) => t.id === sess.tee_time_id) || null);
-      setFields(next);
-      // 212.178: the captains' plans for sessions without a game
-      const planIds = rawSessions.filter((x) => !x.game_id).map((x) => x.id);
-      const { data: pl } = planIds.length ? await supabase.from("competition_session_pairings").select("session_id, matches, play_along, absent, a_confirmed_at, b_confirmed_at, row_count").in("session_id", planIds) : { data: [] as any[] };   // bounded: a Cup's sessions
-      setPlans(Object.fromEntries(((pl || []) as any[]).map((r) => [r.session_id, { matches: Array.isArray(r.matches) ? r.matches : [], play_along: Array.isArray(r.play_along) ? r.play_along : [], absent: Array.isArray(r.absent) ? r.absent : [], a_confirmed_at: r.a_confirmed_at ?? null, b_confirmed_at: r.b_confirmed_at ?? null, row_count: r.row_count ?? null }])));
-    } catch { /* the field is a convenience; the Cup still loads */ }
-    try {
-      const { data: ev } = await supabase.from("competition_schedule_events").select("session_id, old_count, new_count, reason, created_at").eq("competition_id", competitionId).eq("action", "matches_adjusted").order("created_at", { ascending: false }).limit(200);   // bounded: a Cup's own log
+      for (const sess of rawSessions) if (sess.tee_time_id) next[sess.id] = sessionField(cupRoster, ((rs || []) as (FieldRsvp & { tee_time_id: string })[]).filter((r) => r.tee_time_id === sess.tee_time_id), list.find((t) => t.id === sess.tee_time_id) || null);
       const by: Record<string, { old_count: number; new_count: number; reason: string | null; created_at: string }[]> = {};
       for (const r of (ev || []) as any[]) if (r.session_id) (by[r.session_id] ??= []).push({ old_count: Number(r.old_count), new_count: Number(r.new_count), reason: r.reason ?? null, created_at: String(r.created_at) });
-      setAdjustments(by);
-    } catch { /* the log is a convenience */ }
-    const ids = rawSessions.map((s) => s.game_id).filter((x): x is string => !!x);
-    let games: Game[] = [], players: Player[] = [], altScores: AltShotScoreRow[] = [], postedRounds: { game_id: string }[] = [];
-    if (ids.length) {
-      // 210.4: every row, paged and in id batches (a request stops at 1,000 rows) — the pattern 210.0 copied.
-      const one = async <T,>(read: () => Promise<T[]>) => { try { return { data: await read(), error: null as { message: string } | null }; } catch (e) { return { data: null as T[] | null, error: { message: e instanceof Error ? e.message : String(e) } }; } };
-      const [gRes, pRes, aRes, roundRes] = await Promise.all([
-        one(() => fetchAllIn<Game>(supabase, "games", "id", ids)),
-        one(() => fetchAllIn<Player>(supabase, "game_players", "game_id", ids)),
-        one(() => fetchAllIn<AltShotScoreRow>(supabase, "game_alt_shot_scores", "game_id", ids)),
-        one(async () => (await fetchAllIn<{ game_id: string; deleted_at: string | null }>(supabase, "rounds", "game_id", ids)).filter((r) => r.deleted_at == null)),
-      ]);
-      if (gRes.error || pRes.error || aRes.error || roundRes.error) { setErr(gRes.error?.message || pRes.error?.message || aRes.error?.message || roundRes.error?.message || "Could not load Ryder Cup match scores."); return; }
-      games = (gRes.data || []) as Game[]; players = (pRes.data || []) as Player[]; altScores = (aRes.data || []) as AltShotScoreRow[]; postedRounds = (roundRes.data || []) as { game_id: string }[];
-    }
-    setCompetition(cRes.data as Competition);
-    setRoster((rRes.data || []) as CompetitionPlayer[]);
-    setSessions(rawSessions.map((s) => {
-      const game = games.find((g) => g.id === s.game_id) || null;
-      const gp = game ? players.filter((p) => p.game_id === game.id) : [];
-      const as = game ? altScores.filter((a) => a.game_id === game.id) : [];
-      return { ...s, game, players: gp, altScores: as, postedRoundCount: game ? postedRounds.filter((r) => r.game_id === game.id).length : 0, score: game ? scoreCompetitionGame(game, gp, as, Number(s.points_per_match || 1)) : { projectedA: 0, projectedB: 0, decidedA: 0, decidedB: 0, matchCount: 0, decidedCount: 0, matches: [] } };
-    }));
-  }, [competitionId]);
+      return () => {
+        setTeeTimes(list); setFields(next); setAdjustments(by);
+        setPlans(Object.fromEntries(((pl || []) as any[]).map((r) => [r.session_id, { matches: Array.isArray(r.matches) ? r.matches : [], play_along: Array.isArray(r.play_along) ? r.play_along : [], absent: Array.isArray(r.absent) ? r.absent : [], a_confirmed_at: r.a_confirmed_at ?? null, b_confirmed_at: r.b_confirmed_at ?? null, row_count: r.row_count ?? null }])));
+        setCompetition(comp as Competition); setRoster(cupRoster);
+        setSessions(rawSessions.map((s) => {
+          const game = games.find((g) => g.id === s.game_id) || null;
+          const gp = game ? players.filter((p) => p.game_id === game.id) : [];
+          const as = game ? altScores.filter((a) => a.game_id === game.id) : [];
+          return { ...s, game, players: gp, altScores: as, postedRoundCount: game ? postedRounds.filter((r) => r.game_id === game.id).length : 0, score: game ? scoreCompetitionGame(game, gp, as, Number(s.points_per_match || 1)) : { projectedA: 0, projectedB: 0, decidedA: 0, decidedB: 0, matchCount: 0, decidedCount: 0, matches: [] } };
+        }));
+      };
+    });
+  }, [competitionId, runLoad]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
     const id = window.setInterval(() => { void load(); }, 15000);
@@ -393,7 +391,7 @@ function CompetitionDetail({ competitionId, user, canManage, isSystemAdmin, onBa
 
   const total = useMemo(() => combineCompetitionScores((sessions || []).map((s) => s.score)), [sessions]);
   const schedule = useMemo(() => competitionSchedule((sessions || []).map((s) => ({ ...s, void_match_count: s.score.voidCount ?? 0 })), competition?.tie_rule || "shared"), [sessions, competition?.tie_rule]);
-  if (!competition) return <div><button onClick={onBack} style={{ ...btn(false), marginBottom: 12 }}>‹ Ryder Cup</button><div style={{ color: err ? C.overRedDark : C.sage }}>{err || "Loading…"}</div></div>;
+  if (!competition) return <div><button onClick={onBack} style={{ ...btn(false), marginBottom: 12 }}>‹ Ryder Cup</button>{ls.failed ? <LoadNotice state={ls} what="this Ryder Cup" onRetry={load} /> : <div style={{ color: err ? C.overRedDark : C.sage }}>{err || "Loading…"}</div>}</div>;
   const manage = canManage || competition.created_by === user.id;
   const aColor = teamAccent(competition.team_a_name, 0), bColor = teamAccent(competition.team_b_name, 1);
 
@@ -421,7 +419,7 @@ function CompetitionDetail({ competitionId, user, canManage, isSystemAdmin, onBa
       tee_time_id: teeTimeId || null,   // 212.177 (0258)
     };
     const { error } = editingSessionId
-      ? await supabase.from("competition_sessions").update(values).eq("id", editingSessionId).eq("competition_id", competition.id)
+      ? await hit(supabase.from("competition_sessions").update(values, { count: "exact" }).eq("id", editingSessionId).eq("competition_id", competition.id))
       : await supabase.from("competition_sessions").insert({ competition_id: competition.id, session_order: order, ...values });
     setScheduleBusy(false);
     if (error) { setErr(error.message); return; }
@@ -443,10 +441,11 @@ function CompetitionDetail({ competitionId, user, canManage, isSystemAdmin, onBa
     setCaptainBusy(true); setErr(null);
     try {
     // clear the team's captain, then set — the second write is retried on the first's failure so a team is never left captain-less by mistake
+    // zero rows: a team with no captain yet
     const r1 = await supabase.from("competition_players").update({ is_captain: false }).eq("competition_id", competition.id).eq("team_key", p.team_key);
     if (r1.error) { setErr(r1.error.message); return; }
     if (!p.is_captain) {
-      const { error } = await supabase.from("competition_players").update({ is_captain: true }).eq("competition_id", competition.id).eq("user_id", p.user_id);
+      const { error } = await hit(supabase.from("competition_players").update({ is_captain: true }, { count: "exact" }).eq("competition_id", competition.id).eq("user_id", p.user_id));
       if (error) { setErr(`${error.message} — ${p.team_key === "A" ? competition.team_a_name : competition.team_b_name} has no captain now; tap again.`); await load(); return; }
     }
     await load();
@@ -458,6 +457,7 @@ function CompetitionDetail({ competitionId, user, canManage, isSystemAdmin, onBa
   const iAmCaptain = (side: "A" | "B") => roster.some((p) => p.user_id === user.id && p.team_key === side && p.is_captain);
 
   const createSessionGame = (session: CompetitionSession) => {
+    if (ls.failed) { notifyError("The Ryder Cup couldn't be refreshed. Tap Try again first."); return; }   // an old field or old matchups would seed the game
     const participantTeams: Record<string, "A" | "B"> = Object.fromEntries(roster.map((p) => [p.user_id, p.team_key]));
     // 212.177: a session from a tee time is seeded with its FIELD (whoever is in), not the whole roster
     const field = session.tee_time_id ? fields[session.id] : null;
@@ -487,7 +487,7 @@ function CompetitionDetail({ competitionId, user, canManage, isSystemAdmin, onBa
     function go() { onCreateGame({
       teeTimeId: session.tee_time_id || undefined,
       lineup: lineup ?? undefined,
-      playDate: session.play_date, course: tt?.course ?? null, memberIds: members, rosterIds: roster.map((p) => p.user_id), guests: [],
+      playDate: session.play_date, course: tt?.course ?? null, memberIds: members, rosterIds: roster.map((p) => p.user_id), outIds: field?.saidOut ?? [], guests: [],
       name: `${comp.name} · ${session.name}`,
       gameType: session.format,
       teamNames: { A: comp.team_a_name, B: comp.team_b_name },
@@ -503,7 +503,7 @@ function CompetitionDetail({ competitionId, user, canManage, isSystemAdmin, onBa
     const { error } = await supabase.rpc("lock_competition_schedule", { p_competition: competition.id });
     setScheduleBusy(false); if (error) { setErr(error.message); return; }
     // 212.199: locking a Cup that has been played out finishes it — tell its players (the server decides whether it is final)
-    if (cupState({ ...competition, schedule_status: "locked" }, (sessions || []) as CupSession[]).state === "final") try { await fetch(`/api/cups/${competition.id}/final`, { method: "POST" }); } catch { /* the notice only */ }
+    if (cupState({ ...competition, schedule_status: "locked" }, (sessions || []) as CupSession[]).state === "final") await announce("cup", competition.id);   // 212.207: a failure shows on this page, with Send again
     await load();
   };
 
@@ -523,13 +523,13 @@ function CompetitionDetail({ competitionId, user, canManage, isSystemAdmin, onBa
     // control looking inert when the RPC failed (188.2).
     if (error) { setErr(error.message); throw new Error(error.message); }
     let slug: string | null = null;
-    if (on) { const { data: c2 } = await supabase.from("competitions").select("share_slug").eq("id", competition.id).maybeSingle(); slug = (c2 as any)?.share_slug ?? null; }
+    if (on) { const c2 = await quiet(supabase.from("competitions").select("share_slug").eq("id", competition.id).maybeSingle(), "the short link; the long one works"); slug = (c2?.data as any)?.share_slug ?? null; }
     setCompetition({ ...competition, share_token: (data as string | null) ?? null, share_slug: slug });
   };
 
   const changeTieRule = async (tieRule: Competition["tie_rule"]) => {
     setScheduleBusy(true); setErr(null);
-    const { error } = await supabase.from("competitions").update({ tie_rule: tieRule }).eq("id", competition.id);
+    const { error } = await hit(supabase.from("competitions").update({ tie_rule: tieRule }, { count: "exact" }).eq("id", competition.id));
     setScheduleBusy(false); if (error) { setErr(error.message); return; } await load();
   };
 
@@ -608,6 +608,8 @@ function CompetitionDetail({ competitionId, user, canManage, isSystemAdmin, onBa
         <span style={{ color: locked ? "#5BD08A" : C.gold, fontSize: 11 }}>{locked ? "● Schedule locked" : "● Schedule draft"}</span>
         <button onClick={() => { void load(); }} style={{ ...btn(false), padding: "8px 12px", fontSize: 12 }}>↻ Refresh</button>
       </div>
+      <LoadNotice state={ls} what="this Ryder Cup" extra="You can’t set up a session or its game until it reloads." onRetry={load} />
+      {final ? <UnsentNotice kind="cup" id={competition.id} /> : null}
       <div style={{ marginTop: 12, background: C.green, borderRadius: 14, padding: 16, border: `1px solid ${C.borderGreen}` }}>
         <div style={{ color: C.sage, fontSize: 11, letterSpacing: 2, fontWeight: 800 }}>TEAM COMPETITION · {final ? "FINAL SCORE" : "LIVE SCORE"}</div>
         <div style={{ display: "flex", alignItems: "flex-start", gap: 10, marginTop: 4 }}>

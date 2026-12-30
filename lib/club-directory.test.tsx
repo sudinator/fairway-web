@@ -23,7 +23,7 @@ let failRead=false,failWrite=false,reportState:'none'|'error'|'yes'='none',write
  if(table==='group_members'&&failRead)return new Response(JSON.stringify({message:'Read unavailable'}),{status:400});
  if(table==='club_reports'&&reportState==='error')return new Response(JSON.stringify({message:'Report unavailable'}),{status:400});
  const gid=(url.searchParams.get('group_id')||'').replace('eq.','');
- const body=table==='club-engagement'?buildClubEngagement(gid,clubEngagementPeriod(Date.now()),['a','b'],[]):table==='group_members'?memberships.filter(m=>m.group_id===gid&&m.status!=='removed'):table==='profiles'?profiles:table==='club_reports'&&reportState==='yes'?[{snapshot:buildClubReport('Main',{key:'2026-Q3',label:'July–September 2026',from:'2026-07-01',to:'2026-09-30'},[])}]:[];
+ const body=table==='club-engagement'?buildClubEngagement(gid,clubEngagementPeriod(Date.now()),['a','b'],[]):table==='group_members'?memberships.filter(m=>m.group_id===gid&&m.status!=='removed'):table==='profiles'?profiles:table==='club_reports'&&reportState==='yes'&&!url.searchParams.getAll('period_key').some(v=>v.startsWith('like.'))?[{snapshot:buildClubReport('Main',{key:'2026-Q3',label:'July–September 2026',from:'2026-07-01',to:'2026-09-30'},[])}]:[];
  return new Response(JSON.stringify(body),{status:200,headers:{'content-type':'application/json'}});
 };
 const settle=()=>act(async()=>{await new Promise(r=>setTimeout(r,35));});

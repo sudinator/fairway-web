@@ -1,4 +1,6 @@
 "use client";
+import { write } from "@/lib/db-write";
+import { hit, readOr } from "@/lib/db-read";
 import { matchHoles } from "@/lib/game-results";   // 212.149
 import { unplayedLabel, withPlayStart, sharedStartHole, playOrder, rowsInPlayOrder } from "@/lib/golf";   // 212.149: play order
 import { noSplit } from "@/lib/no-split";
@@ -98,9 +100,10 @@ export function ScoreHistory({ gameId }: { gameId: string }) {
     if (next && rows === null) {
       setLoading(true);
       // bounded: function returns at most 1,000 (latest edits, by design)
-      const { data } = await supabase.rpc("admin_score_audit", { p_game: gameId });
-      setRows(Array.isArray(data) ? data : []);
+      const data = await readOr(supabase.rpc("admin_score_audit", { p_game: gameId }), "Couldn't load the score history", null);
       setLoading(false);
+      if (!data) { setOpen(false); return; }   // closed again, so the next tap asks again
+      setRows(Array.isArray(data) ? data : []);
     }
   };
   const fmtVal = (v: number | null) => (v == null ? "—" : String(v));
@@ -541,17 +544,17 @@ export function MatchView({
     const pairings = nextPairingAdd(game.pairings, aSel, bSel);
     if (pairings === game.pairings) return; // invalid or exact match already exists
     setBusy(true);
-    await supabase.from("games").update({ pairings }).eq("id", game.id);
+    const ok = await write(hit(supabase.from("games").update({ pairings }, { count: "exact" }).eq("id", game.id)), "Couldn't add that matchup");
+    setBusy(false);
+    if (!ok) return;
     setASel("");
     setBSel("");
-    setBusy(false);
     onChanged();
   };
   const removePairing = async (idx: number) => {
     if (!(await allowSetupMutation({ type: "set_pairings" }))) return;
     const pairings = nextPairingRemove(game.pairings, idx);
-    await supabase.from("games").update({ pairings }).eq("id", game.id);
-    onChanged();
+    if (await write(hit(supabase.from("games").update({ pairings }, { count: "exact" }).eq("id", game.id)), "Couldn't remove that matchup")) onChanged();
   };
 
   // ---- Team match play ----
@@ -571,7 +574,7 @@ export function MatchView({
       blockedReason={matchupDecision.decision === "block" ? matchupDecision.reason : undefined}
       onSave={async (pairings) => {
         if (!(await allowSetupMutation({ type: "set_pairings" }))) return;
-        const { error } = await supabase.from("games").update({ pairings }).eq("id", game.id);
+        const { error } = await hit(supabase.from("games").update({ pairings }, { count: "exact" }).eq("id", game.id));
         if (error) { notifyError("Couldn't save those matchups — please try again."); return; }
         onChanged();
       }}
@@ -580,8 +583,7 @@ export function MatchView({
 
   const assignTeam = async (p: Player, key: string | null) => {
     if (!(await allowSetupMutation({ type: "set_team", player: p, team: key }))) return;
-    await supabase.from("game_players").update({ team: key }).eq("id", p.id);
-    onChanged();
+    if (await write(hit(supabase.from("game_players").update({ team: key }, { count: "exact" }).eq("id", p.id)), `Couldn't change ${p.display_name}'s team`)) onChanged();
   };
 
   // Running team points: each decided/leading pairing contributes to a team. Halved = ½ each.
@@ -1107,7 +1109,7 @@ export function FourballView({
 
   const saveFoursomes = async (next: typeof foursomes) => {
     if (!(await allowFoursomeMutation())) return;
-    const { error } = await supabase.from("games").update({ foursomes: next }).eq("id", game.id);
+    const { error } = await hit(supabase.from("games").update({ foursomes: next }, { count: "exact" }).eq("id", game.id));
     if (error) {
       notifyError(`Couldn't save the foursomes: ${error.message}`);
       return;
@@ -1116,7 +1118,8 @@ export function FourballView({
     // with the foursomes and there's no separate "Groups" step for four-ball.
     const groupOf = deriveTeeGroupsFromFoursomes(next);
     // 212.39: which players change group is decided by lib/structure-ops (moved verbatim)
-    await Promise.all(foursomeTeeGroupUpdates(players, groupOf).map((u) => supabase.from("game_players").update({ tee_group: u.tee_group }).eq("id", u.id)));
+    // one message, not one per player (the toast shows the same words once)
+    await Promise.all(foursomeTeeGroupUpdates(players, groupOf).map((u) => write(hit(supabase.from("game_players").update({ tee_group: u.tee_group }, { count: "exact" }).eq("id", u.id)), "The matchups were saved, but some players are still in their old group. Save them again")));
     onChanged();
   };
 

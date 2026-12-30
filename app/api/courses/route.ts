@@ -1,3 +1,4 @@
+import { quiet } from "@/lib/db-must";
 import { NextResponse } from "next/server";
 import { createRouteClient } from "@/lib/supabase-route";
 import { BoundedTtlCache } from "@/lib/ttl-cache";
@@ -41,15 +42,15 @@ export async function GET(request: Request) {
   // explicit "Refresh all facilities" maintenance workflow; ordinary interactive use stays capped.
   // Identity is server-derived (auth.uid()) inside the RPC — a client can't limit as someone else.
   let isAdmin = false;
-  try {
-    const { data: admin } = await supabase.rpc("is_admin");
-    isAdmin = !!admin;
-    const limit = admin ? 1000 : 120;
-    const { data: rl } = await supabase.rpc("bump_rate_limit", { p_bucket: "courses", p_limit: limit, p_window_seconds: 3600 });
+  {
+    const LIMIT = "the limiter never blocks a lookup by failing";
+    isAdmin = !!(await quiet(supabase.rpc("is_admin"), LIMIT))?.data;
+    const limit = isAdmin ? 1000 : 120;
+    const rl = (await quiet(supabase.rpc("bump_rate_limit", { p_bucket: "courses", p_limit: limit, p_window_seconds: 3600 }), LIMIT))?.data;
     if (rl && (rl as any).allowed === false) {
       return NextResponse.json({ error: "Too many course lookups in a short time — please try again shortly." }, { status: 429 });
     }
-  } catch { /* limiter unavailable -> fail open (don't block legitimate use on a limiter hiccup) */ }
+  }
 
 
   const headers = authHeaders();

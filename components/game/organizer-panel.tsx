@@ -1,4 +1,7 @@
 "use client";
+import { TeeOutLine } from "@/components/game/group-times";
+import { LoadNotice, useLoad } from "@/components/load-notice";
+import { must, mustAll, quiet } from "@/lib/db-read";
 import { TeeOptions } from "@/components/tee-picker";
 import { noSplit } from "@/lib/no-split";
 import { gameTeeOptions } from "@/lib/game-tee-options";
@@ -125,6 +128,7 @@ export type OrganizerPanelProps = {
   onShare: (on: boolean) => Promise<void>;
   section?: "players" | "teams" | "format";
   eligibleMembers?: { id: string; display_name: string; handicap_index: number | null }[];
+  /** 212.207: said Out on the game's tee time, so not offered above */ teeOutNames?: string[];
   onAddMember?: (m: { id: string; display_name: string; handicap_index: number | null }) => Promise<void>;
   onAddGuest?: (name: string, hcp: number, sponsor: string) => Promise<void>;
   onSetAllowance?: (pct: number) => Promise<void>;
@@ -161,7 +165,7 @@ export function OrganizerPanel({
   onRenameTeams,
   onSetTeamColours,
   section = "players",
-  eligibleMembers = [],
+  eligibleMembers = [], teeOutNames = [],
   onAddMember,
   onAddGuest,
   onSetAllowance,
@@ -621,6 +625,7 @@ export function OrganizerPanel({
                   <div style={{ color: C.sage, fontSize: 11, marginTop: 4 }}>Tap a name to add them to the field.</div>
                 </>
               )}
+              {onAddMember && teeOutNames.length > 0 ? <TeeOutLine names={teeOutNames} /> : null}
               {onAddGuest && (
                 <>
                   <div style={{ color: C.sage, fontSize: 11, letterSpacing: 2, fontWeight: 700, marginTop: eligibleMembers.length > 0 ? 14 : 0 }}>ADD A GUEST</div>
@@ -881,6 +886,7 @@ export function BettingPanel({ players, playerPoints, playerHoles, ended, game, 
 
   // Betting -> Money posting (TGC phase 1).
   const [memberIds, setMemberIds] = useState<Set<string> | null>(null);
+  const betLs = useLoad(), [betAsk, setBetAsk] = useState(0);
   const [postedExpense, setPostedExpense] = useState<{ id: string; created_at: string } | null>(null);
   const [postedNets, setPostedNets] = useState<Record<string, number> | null>(null); // user_id -> cents (+win/-loss) as posted
   const [confirming, setConfirming] = useState(false);
@@ -891,36 +897,36 @@ export function BettingPanel({ players, playerPoints, playerHoles, ended, game, 
   useEffect(() => {
     if (!ended || !game.group_id) return;
     let alive = true;
-    (async () => {
+    // 212.207: if this can't be read, what is posted isn't known either: the notice shows, and nothing can be posted twice
+    void betLs.run(game.id, async () => {
       // Member-safe roster (SECURITY DEFINER) first, mirroring the Money tab; fall
       // back to a direct read only if the RPC returns nothing.
+      // quiet: the direct read below is the second try
       const rpc = await rpcAll(supabase, "group_pay_roster", { p_group: game.group_id }, "id");
       let ids: string[] = ((rpc.data as any[]) || []).map((r) => r.id).filter(Boolean);
       if (!ids.length) {
         // bounded: one club's active members
-        const { data: mem } = await supabase.from("group_members").select("user_id").eq("group_id", game.group_id).eq("status", "active");
+        const mem = await must(supabase.from("group_members").select("user_id").eq("group_id", game.group_id).eq("status", "active"));
         ids = (mem || []).map((m: any) => m.user_id).filter(Boolean);
       }
-      if (alive) setMemberIds(new Set(ids));
-      const { data: exp } = await supabase
+      const exp = await must(supabase
         .from("expenses").select("id, created_at")
-        .eq("source_game_id", game.id).eq("source_kind", "tgc_bet").maybeSingle();
-      if (alive && exp) {
-        setPostedExpense({ id: exp.id, created_at: exp.created_at });
-        const [{ data: pys }, { data: shs }] = await Promise.all([
+        .eq("source_game_id", game.id).eq("source_kind", "tgc_bet").maybeSingle());
+      const nets: Record<string, number> = {};
+      if (exp) {
+        const [pys, shs] = await mustAll([
           // bounded: one expense's payers
           supabase.from("expense_payers").select("user_id, guest_id, sponsor_user_id, paid_cents").eq("expense_id", exp.id),
           // bounded: one expense's shares
           supabase.from("expense_shares").select("user_id, guest_id, sponsor_user_id, share_cents").eq("expense_id", exp.id),
         ]);
-        const nets: Record<string, number> = {};
         (pys || []).forEach((p: any) => { const mid = p.user_id || p.sponsor_user_id; if (mid) nets[mid] = (nets[mid] || 0) + p.paid_cents; });
         (shs || []).forEach((s: any) => { const mid = s.user_id || s.sponsor_user_id; if (mid) nets[mid] = (nets[mid] || 0) - s.share_cents; });
-        if (alive) setPostedNets(nets);
       }
-    })();
+      return () => { if (!alive) return; setMemberIds(new Set(ids)); if (exp) { setPostedExpense({ id: exp.id, created_at: exp.created_at }); setPostedNets(nets); } };
+    });
     return () => { alive = false; };
-  }, [ended, game.group_id, game.id]);
+  }, [ended, game.group_id, game.id, betAsk]);
 
   const betPlayers: BetPlayer[] = players
     .filter((p) => inIds.includes(p.id))
@@ -964,7 +970,8 @@ export function BettingPanel({ players, playerPoints, playerHoles, ended, game, 
   // it's a per-appearance throwaway (hidden from the deliberate add-a-guest picker / Retire
   // list) and re-posting the same game reuses it rather than duplicating.
   async function findOrCreateGuestId(name: string, sponsor: string): Promise<string | null> {
-    const { data: existing } = await supabase.from("group_guests").select("id").eq("group_id", game.group_id).eq("name", name).eq("source_game_id", game.id).limit(1);
+    // throws: doPost and its re-post catch it ("nothing was partially saved")
+    const existing = await must(supabase.from("group_guests").select("id").eq("group_id", game.group_id).eq("name", name).eq("source_game_id", game.id).limit(1));
     if (existing && existing.length) return (existing[0] as any).id;
     // Persist the guest WITH the sponsoring member it already carries from the tee time / game roster
     // (game_players.guest_of). A game guest always belongs to a member — this is what betting requires,
@@ -974,7 +981,8 @@ export function BettingPanel({ players, playerPoints, playerHoles, ended, game, 
     // Insert failed — most often a uniqueness collision because a guest with this name already
     // exists in the group (e.g. carried in from the tee time). Reuse that record so posting still
     // succeeds rather than blocking with a misleading "assign a sponsor" message.
-    const { data: byName } = await supabase.from("group_guests").select("id").eq("group_id", game.group_id).eq("name", name).limit(1);
+    // throws: as above
+    const byName = await must(supabase.from("group_guests").select("id").eq("group_id", game.group_id).eq("name", name).limit(1));
     if (byName && byName.length) return (byName[0] as any).id;
     if (error) console.error("findOrCreateGuestId failed", error);
     return null;
@@ -1002,6 +1010,7 @@ export function BettingPanel({ players, playerPoints, playerHoles, ended, game, 
   });
 
   async function doPost() {
+    if (!betLs.at || betLs.failed) { setPostMsg("Couldn't check whether this bet is already posted. Tap Try again first."); return; }
     setBusy(true); setPostMsg(null);
     try {
       const built = await buildPostNets();
@@ -1020,7 +1029,7 @@ export function BettingPanel({ players, playerPoints, playerHoles, ended, game, 
       });
       const exp = Array.isArray(data) ? data[0] : data;
       if (error || !exp?.id) { console.error("[bet post] atomic save failed", error); setPostMsg("Couldn't post — nothing was changed. Please try again."); setBusy(false); return; }
-      await supabase.from("group_activity").insert({ group_id: game.group_id, actor_user_id: user.id, action: "bet_posted", summary: `posted bet winnings — pot $${(post.amount_cents / 100).toFixed(0)}`, meta: { game_id: game.id, expense_id: exp.id, amount_cents: post.amount_cents } });
+      await quiet(supabase.from("group_activity").insert({ group_id: game.group_id, actor_user_id: user.id, action: "bet_posted", summary: `posted bet winnings — pot $${(post.amount_cents / 100).toFixed(0)}`, meta: { game_id: game.id, expense_id: exp.id, amount_cents: post.amount_cents } }), "the club's activity list; the bet is posted");
       setPostedExpense({ id: exp.id, created_at: exp.created_at }); setConfirming(false);
       setPostMsg("Posted to Money.");
     } catch { setPostMsg("Something went wrong posting to Money — nothing was partially saved."); }
@@ -1032,21 +1041,22 @@ export function BettingPanel({ players, playerPoints, playerHoles, ended, game, 
     setBusy(true); setPostMsg(null);
     try {
       const uids = bettorIds.map((id) => idToUser[id]).filter(Boolean) as string[];
+      // 212.207: a failed read here used to un-post while saying there were no payments to reverse
       // bounded: one club's settlements since this game's bet was posted
-      const { data: setl } = await supabase.from("settlements").select("from_user_id, to_user_id, amount_cents, method, created_at").eq("group_id", game.group_id).gte("created_at", postedExpense.created_at);
+      const setl = await must(supabase.from("settlements").select("from_user_id, to_user_id, amount_cents, method, created_at").eq("group_id", game.group_id).gte("created_at", postedExpense.created_at));
       const relevant = (setl || []).filter((s: any) => uids.includes(s.from_user_id) || uids.includes(s.to_user_id));
       const nameOf = (uid: string) => players.find((p) => p.user_id === uid)?.display_name || "someone";
       const reversals = relevant.map((s: any) => `${nameOf(s.from_user_id)} → ${nameOf(s.to_user_id)} $${(s.amount_cents / 100).toFixed(0)}${s.method ? ` (${s.method})` : ""}`);
-      await supabase.from("group_activity").insert({
+      const { error } = await supabase.rpc("delete_bet_expense_atomic", { p_expense: postedExpense.id, p_game: game.id });
+      if (error) { setPostMsg("Couldn't un-post — nothing was changed. Please try again."); setBusy(false); return; }
+      const { error: logErr } = await supabase.from("group_activity").insert({
         group_id: game.group_id, actor_user_id: user.id, action: "bet_unposted",
         summary: relevant.length ? `un-posted bet — reverse these recorded payments: ${reversals.join("; ")}` : "un-posted bet winnings",
         meta: { game_id: game.id, expense_id: postedExpense.id, reversals },
       });
-      const { error } = await supabase.rpc("delete_bet_expense_atomic", { p_expense: postedExpense.id, p_game: game.id });
-      if (error) { setPostMsg("Couldn't un-post — nothing was changed. Please try again."); setBusy(false); return; }
       setPostedExpense(null); setConfirming(false);
-      setPostMsg(relevant.length ? `Un-posted. ${relevant.length} recorded payment(s) logged in group activity for reversal.` : "Un-posted from Money.");
-    } catch { setPostMsg("Something went wrong un-posting."); }
+      setPostMsg(!relevant.length ? "Un-posted from Money." : logErr ? `Un-posted, but the payments to reverse couldn't be logged. Note them now: ${reversals.join("; ")}` : `Un-posted. ${relevant.length} recorded payment(s) logged in group activity for reversal.`);
+    } catch { setPostMsg("Couldn't un-post — nothing was changed. Please try again."); }
     setBusy(false);
   }
   const pct = (v: number) => `${Math.round(v * 1000) / 10}%`;
@@ -1121,11 +1131,11 @@ export function BettingPanel({ players, playerPoints, playerHoles, ended, game, 
       });
       const exp = Array.isArray(data) ? data[0] : data;
       if (error || !exp?.id) { console.error("[bet re-post] atomic save failed", error); setPostMsg("Couldn't update the winnings — the original posting is unchanged."); setBusy(false); return; }
-      await supabase.from("group_activity").insert({
+      await quiet(supabase.from("group_activity").insert({
         group_id: game.group_id, actor_user_id: user.id, action: "bet_reposted",
         summary: `re-posted corrected bet winnings — pot $${(post.amount_cents / 100).toFixed(0)}. Recorded payments stay in place; anyone who overpaid now shows as owed back in Money.`,
         meta: { game_id: game.id, expense_id: exp.id, old_nets: oldSnapshot, new_amount_cents: post.amount_cents },
-      });
+      }), "the club's activity list; the bet is re-posted");
       setPostedExpense({ id: exp.id, created_at: exp.created_at });
       setPostedNets(liveNetsCents);
       setConfirming(false);
@@ -1318,6 +1328,7 @@ export function BettingPanel({ players, playerPoints, playerHoles, ended, game, 
             Net = winnings minus your ${bet} ante. Payouts update live as scores come in; segments only pay once all 6 holes are entered.
           </div>
 
+          {ended && canPost && result.pot > 0 ? <LoadNotice state={{ failed: betLs.failed, at: null }} what="what is already posted to Money" onRetry={() => setBetAsk((n) => n + 1)} /> : null}
           {ended && canPost && result.pot > 0 && (
             <div style={{ marginTop: 14, borderTop: `1px solid ${C.borderGreen}`, paddingTop: 14 }}>
               {postedExpense ? (

@@ -24,9 +24,9 @@ domain = {
 context = {'favorites','profileIdx','groupRoster'}
 transient = {'flightHcpDraft','guestName','guestHcp','guestSponsor','guestIdxEdits','allowanceInput'}
 runtime = {'busy','err','draftAvailable','draftDismissed','pendingFavName','createSection',
-           'draftResuggested','visitedSteps'}   # 212.41: screen state — a note, and which steps you've been to
+           'draftResuggested','visitedSteps','again'}   # 212.41: screen state — a note, and which steps you've been to
 expected_state = domain | context | transient | runtime
-expected_refs = {'hydratedRef','resumedRef','guestsSeeded','latestDraftRef','doneRef',
+expected_refs = {'seededFor','hydratedRef','resumedRef','guestsSeeded','latestDraftRef','doneRef',
                  'draftIds',   # 212.41: the one-step draft's fixed player ids — saved with the teams (oneStepTeams.ids)
                  'lowdownApplied',   # 212.141: the Lowdown's allowance default has run once (a resumed draft keeps its allowance)
                  'alongSeeded'}   # 212.186: the Cup plan's plays-along players have been ticked once   # 212.141: the Lowdown's allowance default has run once (a resumed draft keeps its allowance)

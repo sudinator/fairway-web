@@ -1,4 +1,5 @@
 "use client";
+import { hit, quiet } from "@/lib/db-read";
 import { askConfirm } from "@/components/confirm";
 import { notifyError, notifyInfo } from "@/components/toast";
 
@@ -55,23 +56,24 @@ export function MoneyTab({ user, activeGroup, onChanged, initialTab }: { user: {
     // Full group roster via SECURITY DEFINER RPC (profiles RLS otherwise hides other members
     // from non-admins, collapsing the list to just yourself). Falls back to a direct query if
     // migration 0052 hasn't been run yet.
-    let profs: any[] = [];
+    let profs: any[] = [], rosterErr: unknown = null;
     const rpc = await rpcAll(supabase, "group_pay_roster", { p_group: gid }, "id");
     if (!rpc.error && rpc.data) {
       profs = rpc.data as any[];
     } else {
       // bounded: one club's active members (fallback path)
-      const { data: gm } = await supabase.from("group_members").select("user_id, status").eq("group_id", gid).eq("status", "active");
+      const { data: gm, error: gmErr } = await supabase.from("group_members").select("user_id, status").eq("group_id", gid).eq("status", "active");
       const ids = (gm || []).map((m: any) => m.user_id).filter(Boolean);
-      const { data: p2 } = ids.length
+      const { data: p2, error: p2Err } = ids.length
         // bounded: one club's members
         ? await supabase.from("profiles").select("id, display_name, avatar_url, venmo_handle, paypal_handle, zelle_handle, phone").in("id", ids)
-        : { data: [] as any[] };
-      profs = p2 || [];
+        : { data: [] as any[], error: null };
+      profs = p2 || []; rosterErr = gmErr || p2Err;
     }
     // 206.2 (follow-up 3): guests are balance-critical too — a share without its own sponsor is
     // charged to the guest's sponsor from this list, so a failed lookup would drop that debt.
     // 210.4: every row, paged — a request stops at 1,000 rows. A paging failure is a FAILED read (206.1 rule below).
+    // throws: caught right here
     const paged = async <T,>(read: () => Promise<T[]>): Promise<{ data: T[] | null; error: unknown }> => {
       try { return { data: await read(), error: null }; } catch (e) { return { data: null, error: e || "read failed" }; }
     };
@@ -86,7 +88,7 @@ export function MoneyTab({ user, activeGroup, onChanged, initialTab }: { user: {
     const { data: py, error: pyErr } = await paged<any>(() => fetchAllIn<any>(supabase, "expense_payers", "expense_id", expIds));
     const { data: setl, error: setlErr } = await paged<any>(() => fetchAll<any>((f, t) => supabase.from("settlements").select("*").eq("group_id", gid).order("id").range(f, t)));
     const { data: alloc, error: allocErr } = await paged<any>(() => fetchAll<any>((f, t) => supabase.from("settlement_allocations").select("id, settlement_id, expense_id, amount_cents").eq("group_id", gid).order("id").range(f, t)));
-    const balanceErr = guestErr || expErr || shErr || pyErr || setlErr || allocErr;
+    const balanceErr = rosterErr || guestErr || expErr || shErr || pyErr || setlErr || allocErr;
     if (balanceErr) {
       setLoadError("Couldn't refresh the money ledger — showing the last complete figures. Settling is paused until it refreshes.");
       setLoading(false);
@@ -106,6 +108,7 @@ export function MoneyTab({ user, activeGroup, onChanged, initialTab }: { user: {
     setAllocations((alloc || []) as any[]);
     setPayers((py || []) as PayerRow[]);
     // History panels: keep what is shown if their refresh failed.
+    if (actErr || audErr || evsErr || delErr) notifyError("Couldn't refresh the Money history. The balances are up to date.");
     if (!actErr) setActivity((act || []) as any[]);
     if (!audErr) setAuditRows((aud || []) as AuditRow[]);
     if (!evsErr) setEvents((evs || []) as EventRow[]);
@@ -169,7 +172,7 @@ export function MoneyTab({ user, activeGroup, onChanged, initialTab }: { user: {
   }, [pending, myPending.length]);
 
   const logActivity = useCallback(async (action: string, summary: string, meta: any = {}) => {
-    await supabase.from("group_activity").insert({ group_id: gid, actor_user_id: user.id, action, summary, meta });
+    await quiet(supabase.from("group_activity").insert({ group_id: gid, actor_user_id: user.id, action, summary, meta }), "the club's activity list; the money itself is saved");
   }, [gid, user.id]);
 
   const createEvent = async (name: string): Promise<string | null> => {
@@ -228,7 +231,7 @@ export function MoneyTab({ user, activeGroup, onChanged, initialTab }: { user: {
       const byTo: Record<string, number> = {};
       for (const s of myPending) byTo[s.to_user_id] = (byTo[s.to_user_id] || 0) + s.amount_cents;
       for (const to of Object.keys(byTo)) {
-        try { await supabase.rpc("create_notification", { p_recipient: to, p_message: `${nameOf(user.id)} settled ${fmtUSD(byTo[to])} with you.`, p_group_id: gid }); } catch { /* best-effort */ }
+        await quiet(supabase.rpc("create_notification", { p_recipient: to, p_message: `${nameOf(user.id)} settled ${fmtUSD(byTo[to])} with you.`, p_group_id: gid }), "telling somebody else; the payment is recorded");
       }
       await logActivity("settlement_added", "settled " + fmtUSD(Object.values(byTo).reduce((a, b) => a + b, 0)), { count: ids.length });
     }
@@ -240,8 +243,10 @@ export function MoneyTab({ user, activeGroup, onChanged, initialTab }: { user: {
   const discardPending = async () => {
     setBusy(true);
     const ids = myPending.map((s) => s.id);
-    if (ids.length) await supabase.from("settlements").delete().in("id", ids);
+    // zero rows: already gone
+    const { error: disErr } = ids.length ? await supabase.from("settlements").delete().in("id", ids) : { error: null };
     setBusy(false);
+    if (disErr) { notifyError(failureMessage("Couldn't discard those payments", disErr)); return; }
     setPending(null); setAskReturn(false); setPayChoose(null);
     await load();
   };
@@ -277,7 +282,7 @@ export function MoneyTab({ user, activeGroup, onChanged, initialTab }: { user: {
   const voidExpenseRow = async (d: ExpenseRow) => {
     if (!requireOnline()) return;
     setBusy(true);
-    const { error } = await supabase.from("expenses").update({ deleted_at: new Date().toISOString() }).eq("id", d.id);
+    const { error } = await hit(supabase.from("expenses").update({ deleted_at: new Date().toISOString() }, { count: "exact" }).eq("id", d.id));
     if (error) { setBusy(false); notifyError("Couldn't void this expense — please try again."); return; }
     await logActivity("expense_deleted", "voided \u201C" + (d.description || "expense") + "\u201D \u2014 " + fmtUSD(d.amount_cents), { expense_id: d.id, amount_cents: d.amount_cents });
     setBusy(false); await load();
@@ -285,7 +290,7 @@ export function MoneyTab({ user, activeGroup, onChanged, initialTab }: { user: {
   const restoreExpense = async (d: ExpenseRow) => {
     if (!requireOnline()) return;
     setBusy(true);
-    const { error } = await supabase.from("expenses").update({ deleted_at: null }).eq("id", d.id);
+    const { error } = await hit(supabase.from("expenses").update({ deleted_at: null }, { count: "exact" }).eq("id", d.id));
     if (error) { setBusy(false); notifyError("Couldn't restore this expense — please try again."); return; }
     await logActivity("expense_restored", "restored \u201C" + (d.description || "expense") + "\u201D \u2014 " + fmtUSD(d.amount_cents), { expense_id: d.id, amount_cents: d.amount_cents });
     setBusy(false); await load();
@@ -296,7 +301,7 @@ export function MoneyTab({ user, activeGroup, onChanged, initialTab }: { user: {
     if (ev && ev.status === "closed") { notifyError(`This payment is in a closed event ("${ev.name}"). Reopen the event first, then unmark it.`); return; }
     if (!(await askConfirm({ title: "Unmark this payment?", message: nameOf(s2.from_user_id) + " → " + nameOf(s2.to_user_id) + " " + fmtUSD(s2.amount_cents) + ". Balances will recompute.", confirmLabel: "Unmark", danger: true }))) return;
     setBusy(true);
-    const { error } = await supabase.from("settlements").delete().eq("id", s2.id);
+    const { error } = await hit(supabase.from("settlements").delete({ count: "exact" }).eq("id", s2.id));
     if (error) { setBusy(false); notifyError(failureMessage("Couldn't unmark", error)); return; }
     await logActivity("settlement_removed", "unmarked " + fmtUSD(s2.amount_cents) + " paid: " + nameOf(s2.from_user_id) + " → " + nameOf(s2.to_user_id), { from: s2.from_user_id, to: s2.to_user_id, amount_cents: s2.amount_cents });
     setBusy(false);
@@ -324,7 +329,7 @@ export function MoneyTab({ user, activeGroup, onChanged, initialTab }: { user: {
   async function retireGuest(guestId: string, becameMemberId: string | null) {
     if (!requireOnline()) return;
     setBusy(true);
-    const { error } = await supabase.from("group_guests").update({ archived: true, became_member_id: becameMemberId }).eq("id", guestId);
+    const { error } = await hit(supabase.from("group_guests").update({ archived: true, became_member_id: becameMemberId }, { count: "exact" }).eq("id", guestId));
     if (error) { setBusy(false); notifyError("Couldn't retire the guest — please try again."); return; }
     await logActivity("guest_retired", "retired guest " + (guestById[guestId]?.name || "") + (becameMemberId ? " (now a member: " + nameOf(becameMemberId) + ")" : ""), { guest_id: guestId });
     setBusy(false); await load();
@@ -332,7 +337,7 @@ export function MoneyTab({ user, activeGroup, onChanged, initialTab }: { user: {
   async function unretireGuest(guestId: string) {
     if (!requireOnline()) return;
     setBusy(true);
-    const { error } = await supabase.from("group_guests").update({ archived: false, became_member_id: null }).eq("id", guestId);
+    const { error } = await hit(supabase.from("group_guests").update({ archived: false, became_member_id: null }, { count: "exact" }).eq("id", guestId));
     if (error) { setBusy(false); notifyError("Couldn't restore the guest — please try again."); return; }
     await logActivity("guest_restored", "restored guest " + (guestById[guestId]?.name || ""), { guest_id: guestId });
     setBusy(false); await load();
@@ -386,7 +391,7 @@ export function MoneyTab({ user, activeGroup, onChanged, initialTab }: { user: {
           openEvents={events.filter((e) => e.status === "open")} onCreateEvent={createEvent} defaultEventId={generalBucketId}
           editing={editing} editShares={editing ? shares.filter((s) => s.expense_id === editing.id) : []} editPayers={editing ? payers.filter((p) => p.expense_id === editing.id) : []} editHistory={editing ? activity.filter((a) => a?.meta?.expense_id === editing.id && (a.action === "expense_created" || a.action === "expense_edited")) : []} onLog={logActivity}
           canDelete={!!editing && (editing.created_by === user.id || isAdmin)}
-          onDelete={async () => { if (!editing) return; const d = editing; setBusy(true); const { error } = await supabase.from("expenses").update({ deleted_at: new Date().toISOString() }).eq("id", d.id); if (error) { setBusy(false); notifyError("Couldn't void this expense — please try again."); return; } await logActivity("expense_deleted", "voided “" + (d.description || "expense") + "” — " + fmtUSD(d.amount_cents), { expense_id: d.id, amount_cents: d.amount_cents }); setBusy(false); setEditing(null); await load(); setScreen("balances"); }}
+          onDelete={async () => { if (!editing) return; const d = editing; setBusy(true); const { error } = await hit(supabase.from("expenses").update({ deleted_at: new Date().toISOString() }, { count: "exact" }).eq("id", d.id)); if (error) { setBusy(false); notifyError("Couldn't void this expense — please try again."); return; } await logActivity("expense_deleted", "voided “" + (d.description || "expense") + "” — " + fmtUSD(d.amount_cents), { expense_id: d.id, amount_cents: d.amount_cents }); setBusy(false); setEditing(null); await load(); setScreen("balances"); }}
           onAddGuest={async (name) => {
             if (!requireOnline()) return;
             const { data, error } = await supabase.from("group_guests").insert({ group_id: gid, name, archived: false, created_by: user.id }).select("id, name, sponsor_user_id, group_id, archived, became_member_id").single();

@@ -1,4 +1,6 @@
 "use client";
+import { LoadNotice, useLoad } from "@/components/load-notice";
+import { must, quiet } from "@/lib/db-read";
 import { askConfirm } from "@/components/confirm";
 import React, { useEffect, useMemo, useState } from "react";
 import { failureMessage } from "@/lib/errors";
@@ -45,18 +47,17 @@ export function ContestsSection({
   const par3s = useMemo(() => holesMeta.filter((h) => h.par === 3).map((h) => h.n), [holesMeta]);
   const allHoles = useMemo(() => holesMeta.map((h) => h.n), [holesMeta]);
 
+  const ls = useLoad();
   const load = async () => {
+    await ls.run(gameId, async () => {
     // bounded: one game's contests
-    const { data: cs, error: e1 } = await supabase.from("game_contests").select("*").eq("game_id", gameId);
-    if (e1) { setErr(failureMessage("Couldn't load that", e1)); setLoading(false); return; }
+    const cs = await must(supabase.from("game_contests").select("*").eq("game_id", gameId));
     const list = (cs || []) as Contest[];
     list.sort((a, b) => a.created_at! < b.created_at! ? -1 : 1);
-    setContests(list);
-    if (list.length) {
-      // bounded: one game's contest entries
-      const { data: es } = await supabase.from("game_contest_entries").select("*").in("contest_id", list.map((c) => c.id));
-      setEntries((es || []) as ContestEntry[]);
-    } else setEntries([]);
+    // bounded: one game's contest entries
+    const es = list.length ? await must(supabase.from("game_contest_entries").select("*").in("contest_id", list.map((c) => c.id))) : [];
+    return () => { setContests(list); setEntries((es || []) as ContestEntry[]); };
+    });
     setLoading(false);
   };
   useEffect(() => {
@@ -97,6 +98,7 @@ export function ContestsSection({
   // Nothing to show when there are no contests, UNLESS this is the place they are added.
   // Previously any organizer saw the whole panel — heading, prompt, Add button — on every
   // game during play, which reads as a side game running when none is.
+  if (ls.failed && !ls.at) return <LoadNotice state={ls} what="the side contests" onRetry={load} />;
   if (contests.length === 0 && !(isOrganizer && allowEmpty)) return null;
 
   return (
@@ -112,6 +114,7 @@ export function ContestsSection({
         )}
       </div>
 
+      <LoadNotice state={ls} what="the side contests" onRetry={load} />
       {err && <div style={{ color: C.overRedDark, fontSize: 12, marginTop: 8 }}>{err}</div>}
 
       {contests.length === 0 && isOrganizer && (
@@ -346,13 +349,16 @@ export function ContestHoleChip({ gameId, hole, players, userId, myName, canLogO
   const [openId, setOpenId] = useState<string | null>(null);
 
   const load = async () => {
+    const WHY = "the Side contests panel on the same page says it; this asks again on every hole";
     // bounded: one game's contests
-    const { data: cs } = await supabase.from("game_contests").select("*").eq("game_id", gameId);
-    const apply = ((cs || []) as Contest[]).filter((c) => c.holes.includes(hole));
+    const cs = (await quiet<any>(supabase.from("game_contests").select("*").eq("game_id", gameId), WHY))?.data as Contest[] | null;
+    if (!cs) return;
+    const apply = (cs as Contest[]).filter((c) => c.holes.includes(hole));
     if (!apply.length) { setRows([]); return; }
     // bounded: one game's contest entries
-    const { data: es } = await supabase.from("game_contest_entries").select("*").in("contest_id", apply.map((c) => c.id));
-    const all = (es || []) as ContestEntry[];
+    const es = (await quiet<any>(supabase.from("game_contest_entries").select("*").in("contest_id", apply.map((c) => c.id)), WHY))?.data as ContestEntry[] | null;
+    if (!es) return;
+    const all = es as ContestEntry[];
     setRows(apply.map((c) => ({ contest: c, entries: all.filter((e) => e.contest_id === c.id) })));
   };
   useEffect(() => { load(); }, [gameId, hole]);

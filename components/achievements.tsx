@@ -1,4 +1,6 @@
 "use client";
+import { LoadNotice, useLoad } from "@/components/load-notice";
+import { must, readOr } from "@/lib/db-read";
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase";
 import { C, Round, Hole } from "@/lib/golf";
@@ -55,37 +57,36 @@ export function AchievementsWall({ user, rounds, refreshKey = 0 }: { user: any; 
   const [roundsById, setRoundsById] = useState<Record<string, Round>>({});
   const [open, setOpen] = useState<string | null>(null);
 
+  const ls = useLoad(), runLoad = ls.run, [again, setAgain] = useState(0);
   useEffect(() => {
     let alive = true;
-    (async () => {
+    void runLoad(user.id, async () => {
       // Sync first so the round link is attached before anything renders — this is
       // why opening Profile always shows the earning round, with no stale first click.
       // 211.6: badges are awarded by the SERVER from this member's rounds (lib/member-stats-server).
-      if (rounds && rounds.length) { try { await fetch("/api/member-stats", { method: "POST" }); } catch {} }
-      if (!alive) return;
-      const { data } = await supabase
+      if (rounds && rounds.length) { try { await fetch("/api/member-stats", { method: "POST" }); } catch { /* quiet: the stored badges show, and catch up on the next open */ } }
+      const NOTHING = () => { /* left the page */ };
+      if (!alive) return NOTHING;
+      // bounded: one member's badges (a few dozen kinds at most)
+      const data = await must(supabase
         .from("member_badges")
         .select("badge_key,count,best_value,best_round_id,first_earned_at,last_earned_at")
-        .eq("user_id", user.id);
-      if (!alive) return;
+        .eq("user_id", user.id));
       const m: Record<string, Earned> = {};
       (data || []).forEach((r: any) => { m[r.badge_key] = r; });
-      setEarned(m);
-
+      const rm: Record<string, Round> = {};
       const ids = Array.from(new Set(Object.values(m).map((e) => e.best_round_id).filter(Boolean))) as string[];
       if (ids.length) {
-        const { data: rs } = await supabase
+        const rs = await must(supabase
           .from("rounds")
           .select("id,course,played_at,course_par,rating,slope,handicap_index,course_handicap,gross_score,holes(hole_number,par,stroke_index,strokes,putts,fairway,penalties,sand)")
-          .in("id", ids);
-        if (!alive) return;
-        const rm: Record<string, Round> = {};
+          .in("id", ids));
         (rs || []).forEach((r: any) => { rm[r.id] = { ...r, holes: (r.holes || []) as Hole[] }; });
-        setRoundsById(rm);
       }
-    })();
+      return () => { if (alive) { setEarned(m); if (ids.length) setRoundsById(rm); } };
+    });
     return () => { alive = false; };
-  }, [user.id, refreshKey, rounds]);
+  }, [user.id, refreshKey, rounds, again, runLoad]);
 
   const total = BADGES.length;
   const got = earned ? Object.keys(earned).length : 0;
@@ -97,6 +98,7 @@ export function AchievementsWall({ user, rounds, refreshKey = 0 }: { user: any; 
         <div style={{ fontSize: 12, fontWeight: 700, color: C.gold }}>{earned == null ? "…" : `${got} of ${total}`}</div>
       </div>
       <div style={{ fontSize: 11.5, color: C.sage, marginBottom: 12 }}>Tap a badge to see the round that earned it.</div>
+      <LoadNotice state={ls} what="your badges" onRetry={() => setAgain((n) => n + 1)} />
 
       {(() => {
         const rp = rounds?.length ?? 0;
@@ -214,8 +216,8 @@ export function AchievementsTeaser({ userId, onViewAll }: { userId: string; onVi
     let alive = true;
     (async () => {
       // bounded: one member's badges (a few dozen kinds at most)
-      const { data } = await supabase.from("member_badges").select("badge_key,last_earned_at").eq("user_id", userId);
-      if (alive) setEarned((data || []) as any);
+      const data = await readOr(supabase.from("member_badges").select("badge_key,last_earned_at").eq("user_id", userId), "Couldn't load your badges", null);
+      if (alive && data) setEarned(data as any);
     })();
     return () => { alive = false; };
   }, [userId]);

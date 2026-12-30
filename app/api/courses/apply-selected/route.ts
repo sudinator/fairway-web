@@ -28,11 +28,13 @@ export async function POST(req: Request) {
   if (!url || !key) return NextResponse.json({ error: "Server isn't configured for course updates." }, { status: 503 });
   const admin = createClient(url, key, { auth: { persistSession: false } });
 
-  const [{ data: fc }, { data: cf }, { data: last }] = await Promise.all([
+  const [{ data: fc, error: e1 }, { data: cf, error: e2 }, { data: last, error: e3 }] = await Promise.all([
     admin.from("favorite_courses").select("data").eq("id", body.courseId).maybeSingle(),
     admin.from("course_freshness").select("api_data, revision, declined, status, provider_baseline").eq("course_id", body.courseId).maybeSingle(),
     admin.from("course_versions").select("data").eq("course_id", body.courseId).in("source", ["provider_update", "initial", "created"]).order("version", { ascending: false }).limit(1).maybeSingle(),
   ]);
+  // 212.207: without the last applied version the comparison would be against the wrong data, so nothing is applied
+  if (e1 || e2 || e3) return NextResponse.json({ error: "Couldn't read this course's update. Please try again." }, { status: 502 });
   if (!fc?.data || !cf?.api_data) return NextResponse.json({ error: "There's no provider update to review for this course." }, { status: 404 });
   if (cf.revision !== body.revision) return NextResponse.json({ error: "The course was re-checked since you reviewed it — review the latest changes." }, { status: 409 });
   const stored = fc.data as Course, api = cf.api_data as Course;

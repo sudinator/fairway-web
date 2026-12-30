@@ -1,3 +1,4 @@
+import { quiet } from "@/lib/db-must";
 import { NextResponse } from "next/server";
 import { sanitizeForPrompt } from "@/lib/ai-sanitize";
 import { createRouteClient } from "@/lib/supabase-route";
@@ -190,7 +191,7 @@ Use realistic amateur-golf benchmarks for the stated handicap (e.g. a ~10 handic
           lastStatus = 502;
           continue;
         }
-        try { await supabase.rpc("record_feature_use", { p_feature: mode === "dashboard" ? "ai_dashboard" : "ai_round" }); } catch { /* feature observation is supplementary */ }
+        await quiet(supabase.rpc("record_feature_use", { p_feature: mode === "dashboard" ? "ai_dashboard" : "ai_round" }), "usage count");
         return NextResponse.json({ analysis: formatModelAnalysis(mode, structured) });
       }
       lastDetail = (await resp.text()).slice(0, 400);

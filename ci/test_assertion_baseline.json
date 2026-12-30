@@ -1,5 +1,5 @@
 {
-  "total": 448332,
+  "total": 448707,
   "suites": {
     "(unnamed suites)": 522,
     "add player blocked": 4,
@@ -48,6 +48,7 @@
     "draft games": 11,
     "explicit update banner and status": 76,
     "failure messages": 29,
+    "failures shown": 362,
     "finish-gaps": 18,
     "format picker": 29,
     "format rules": 34,
@@ -94,6 +95,7 @@
     "no split": 47,
     "odd field": 26,
     "one-step walkthrough": 156,
+    "out on the tee time": 13,
     "personal bests": 19,
     "phone diagnostic export": 26,
     "play order": 18,

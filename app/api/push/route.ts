@@ -88,7 +88,11 @@ export async function POST(req: NextRequest) {
 
   // 3) Resolve this recipient's delivery preference for this type.
   const type: string | null = rec.type ?? null;
-  const { data: prof } = await admin.from("profiles").select("push_prefs").eq("id", rec.user_id).maybeSingle();
+  const { data: prof, error: prefErr } = await admin.from("profiles").select("push_prefs").eq("id", rec.user_id).maybeSingle();
+  if (prefErr) {   // 212.207: unread settings used to count as the defaults, so a notification somebody turned off could buzz
+    await logPushDecision(admin, { notificationId: rec.id ?? null, userId: rec.user_id, type, delivery: "inapp", result: `not pushed: the member's settings couldn't be read (${prefErr.message})` });
+    return NextResponse.json({ error: "couldn't read the member's notification settings" }, { status: 503 });
+  }
   const prefs = (prof?.push_prefs as Record<string, string>) || {};
   const delivery = prefs[type ?? ""] ?? (type ? DEFAULT_DELIVERY[type] : undefined) ?? "inapp";
   if (delivery !== "push") {

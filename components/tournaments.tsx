@@ -1,4 +1,9 @@
 "use client";
+import { hit, must, quiet, readOr } from "@/lib/db-read";
+import { write } from "@/lib/db-write";
+import { announce } from "@/lib/announce";
+import { UnsentNotice } from "@/components/unsent-notice";
+import { LoadNotice, useLoad } from "@/components/load-notice";
 import { GameIcon } from "@/components/game/game-icon";
 import { puttsKeyedAsPenalties, movePenaltiesToPutts } from "@/lib/putts-as-penalties";   // 212.150
 import { useKeepAwake } from "@/lib/keep-awake";
@@ -110,7 +115,7 @@ export type { GameSeed } from "@/lib/game-types";
 import { teamAccent, teamColour, TEAM_COLOR_BY_NAME } from "@/lib/game-colors";
 import { TeamTag } from "@/components/game/team-tag";
 import type { ReplaceCandidate } from "@/components/game/replace-player";
-import { GroupTimesFor, useGroupTimes, groupTime } from "@/components/game/group-times";
+import { GroupTimesFor, useGroupTimes, groupTime, TeeOutLine } from "@/components/game/group-times";
 import { EarlyEndMatches } from "@/components/game/early-end-matches";
 import { opponentCards } from "@/lib/two-opponents";
 import { refreshBlocked, refreshedRow, type ClubIndexes } from "@/lib/handicap-refresh";
@@ -213,11 +218,14 @@ export default function Tournaments({
         if (snap?.game?.group_id === activeGroupId) setView({ gameId: g.gameId });
         return;
       }
-      const { data } = await supabase.from("games").select("group_id").eq("id", g.gameId).single();
+      // quiet: a failure resumes from this phone's own copy, below
+      const { data, error: gErr } = await supabase.from("games").select("group_id").eq("id", g.gameId).maybeSingle();
       if (cancelled) return;
       if (data) {
         if (data.group_id === activeGroupId) setView({ gameId: g.gameId });
         else clearActiveGame(); // game is in another group (or gone) — show this group's list
+      } else if (!gErr) {
+        clearActiveGame();   // 212.207: the server answered, and there is no such game for this member any more
       } else {
         // Offline / fetch failed: resume from the local snapshot's group instead of
         // clearing the pointer (a transient offline state must not drop the resume).
@@ -452,6 +460,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
   // again. A ref, not state: it has to hold for the CURRENT render pass, before any
   // re-render can fire the save effect above.
   const doneRef = React.useRef(false);
+  const seededFor = React.useRef<GameSeed | null>(null);   // 212.207: the tee time's players are ticked once
   const resumedRef = React.useRef(false);  // when true, skip the tee-time seed prefill (the draft already captured it)
 
   const addGuestPlayer = () => {
@@ -475,14 +484,14 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
     setErr(null);
   };
 
+  const coursesLs = useLoad(), runCourses = coursesLs.run, rosterLs = useLoad(), runRoster = rosterLs.run;
+  const [again, setAgain] = useState(0), [againCourses, setAgainCourses] = useState(0);
   useEffect(() => {
-    loadCoursesForGroup(supabase, (effectiveGroupId(activeGroupId) as string)).then((data) => {
-      setFavorites(data.map((f: any) => normalizeFavoriteCourse(f)));
-    }).catch(() => {
-      // Keep the last good library rather than turning a refresh failure into an empty picker.
-    });
+    void runCourses(activeGroupId, async () => { const data = await loadCoursesForGroup(supabase, (effectiveGroupId(activeGroupId) as string)); return () => setFavorites(data.map((f: any) => normalizeFavoriteCourse(f))); });
 
-    (async () => {
+  }, [activeGroupId, againCourses, runCourses]);
+  useEffect(() => {
+    void runRoster(activeGroupId, async () => {
       // Read the roster via a SECURITY DEFINER function so ANY member (not just
       // admins) can see every member's name, avatar and handicap. RLS otherwise
       // hides other members' profiles rows from non-admins, collapsing the picker
@@ -492,21 +501,22 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
       if (!rpc.error && Array.isArray(rpc.data)) {
         rosterRows = rpc.data;
       } else {
-        const { data: members } = await supabase
+        // bounded: one club's active members (fallback path)
+        const members = await must(supabase
           .from("group_members")
           .select("user_id, avatar_url")
           .eq("group_id", activeGroupId)
-          .eq("status", "active");
+          .eq("status", "active"));
         const ids = (members || []).map((m: any) => m.user_id).filter(Boolean);
         const avById: Record<string, string | null> = Object.fromEntries(
           (members || []).map((m: any) => [m.user_id, m.avatar_url ?? null]),
         );
-        const { data: profs } = ids.length
-          ? await supabase
+        const profs = ids.length
+          ? await must(supabase
               .from("profiles")
               .select("id, display_name, handicap_index")
-              .in("id", ids)
-          : ({ data: [] as any[] } as any);
+              .in("id", ids))
+          : [];
         rosterRows = (profs || []).map((p: any) => ({
           id: p.id,
           display_name: p.display_name,
@@ -522,6 +532,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
           handicap_index: p.handicap_index ?? null,
         }))
         .sort(byName);   // 212.48: the shared name rule (lib/names)
+      return () => {
       setGroupRoster(roster);
       const mine = roster.find((p) => p.id === user.id);
       if (mine && mine.handicap_index != null) {
@@ -535,8 +546,9 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
         });
         return next;
       });
-    })();
-  }, [activeGroupId, user.id]);
+      };
+    });
+  }, [activeGroupId, user.id, again, runRoster]);
 
   // P4 handoff: once favorites/roster have loaded, prefill the course (with the
   // default tee) and preselect the tee time's IN-list members. Runs once.
@@ -548,7 +560,8 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
   }, [seed, favorites, pickedFav, activeGroupId]);
   useEffect(() => {
     if (resumedRef.current) return;
-    if (!seed || groupRoster.length === 0) return;
+    if (!seed || groupRoster.length === 0 || seededFor.current === seed) return;   // once: a second read of the members keeps the organizer's own ticks
+    seededFor.current = seed;
     if (seed.competitionSession?.format === "trifecta") {
       setTeamScoreMode("best_ball");
     }
@@ -562,6 +575,12 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
       return next;
     });
   }, [seed, groupRoster]);
+  // 212.207 (owner, Dec 30: "if a player is marked out from the tee time … they dont appear as a selection in the game"): not in the
+  // list, nor kept from an unfinished setup saved before they went Out. The organizer too: they were always ticked.
+  const outIds = React.useMemo(() => new Set(seed?.outIds ?? []), [seed]);
+  useEffect(() => { if (outIds.size && Object.keys(selectedPlayers).some((id) => selectedPlayers[id] && outIds.has(id))) setSelectedPlayers((m) => Object.fromEntries(Object.entries(m).filter(([id]) => !outIds.has(id)))); }, [outIds, selectedPlayers]);
+  const creatorIn = seed?.competitionSession ? !!selectedPlayers[user.id] && seed.memberIds.includes(user.id) : !outIds.has(user.id);
+  const picked = (p: { id: string }) => (p.id === user.id ? creatorIn : !!selectedPlayers[p.id]);
   // Carry the tee time's guests into the field with a blank handicap for the
   // organizer to fill in during review (flagged in the guest list). Runs once.
   const guestsSeeded = React.useRef(false);
@@ -685,11 +704,11 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
   const idxVal = idxStr.trim() === "" ? null : parseFloat(idxStr);
   // The field's handicap indexes (creator + selected members + guests), for flight auto-split.
   const fieldIndexes = useMemo<(number | null)[]>(() => {
-    const arr: (number | null)[] = [idxVal];
+    const arr: (number | null)[] = creatorIn ? [idxVal] : [];
     groupRoster.forEach((p) => { if (selectedPlayers[p.id] && p.id !== user.id) arr.push(hcpOverrides[p.id] ?? p.handicap_index); });
     guestPlayers.forEach((g) => arr.push(g.handicap_index));
     return arr;
-  }, [idxVal, groupRoster, selectedPlayers, guestPlayers, user.id, hcpOverrides]);
+  }, [idxVal, creatorIn, groupRoster, selectedPlayers, guestPlayers, user.id, hcpOverrides]);
   const flightsSupported = gameType === "stroke" || gameType === "stableford";
   const flightBands = useMemo<FlightBand[] | null>(
     () => (flightMode === "oneoff" && flightsSupported ? autoSplitFlights(fieldIndexes, flightCount) : null),
@@ -701,7 +720,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
       ? groupRoster.filter((p) => selectedPlayers[p.id] && p.id !== user.id && (hcpOverrides[p.id] ?? p.handicap_index) == null)
       : []),
     [flightMode, flightsSupported, groupRoster, selectedPlayers, hcpOverrides, user.id]);
-  const flightBlocked = flightMode === "oneoff" && flightsSupported && (idxVal == null || flightNeedsHcp.length > 0);
+  const flightBlocked = flightMode === "oneoff" && flightsSupported && ((creatorIn && idxVal == null) || flightNeedsHcp.length > 0);
   const resolveDraftTee = useCallback((participantKey: string, handicapIndex: number | null) => {
     if (!pickedFav?.tees?.length) return null;
     return resolveCreateGameTee({
@@ -736,12 +755,12 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
         lowdown: GC.lowdownCreateSettings({ gameType, cupSize: cupLowdownSize, count: lowdownCount, mode: versusNow ? "match" : "stroke", rotation: lowdownRotation, teamSize: lowdownTeamSize }),   // 212.141; 212.142: versus
       });
   const buildCreateRows = (gameId: string, holesCount: number) => GC.buildPlayerRows({
-        gameId, userId: user.id, displayName, idxVal, selectedPlayers, groupRoster, guestPlayers,
+        gameId, userId: user.id, displayName, idxVal, selectedPlayers: { ...selectedPlayers, [user.id]: creatorIn }, groupRoster, guestPlayers,
         hcpOverrides, tee, tees: pickedFav!.tees, defaultTeeIdx: teeIdx, playerTeeOverrides: teeAssignments.player,
         flightTeeIdx: teeAssignments.flight, coursePar, holesCount, flightsSupported, flightMode, flightBands,
         tgcBettingEnabled: effectiveGroupId(activeGroupId) === TGC_GROUP_ID,
         sideContestsEnabled: !seed?.competitionSession,
-        includeCreator: seed?.competitionSession ? !!selectedPlayers[user.id] && seed.memberIds.includes(user.id) : true,
+        includeCreator: creatorIn,
       });
 
   // ── 212.41: ONE-STEP CREATION (phase 3, scramble first) ──────────────────────────────────────────────────────────
@@ -764,7 +783,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
   const idFor = (k: string) => (draftIds.current[k] ??= crypto.randomUUID());
   // 212.142: how many teams the field makes at the chosen size — the drafted teams once there are some. "Team v team" is
   // offered for exactly two (never a round robin); a Ryder Cup session is always team v team.
-  const fieldN = groupRoster.filter((p) => selectedPlayers[p.id] || p.id === user.id).length + guestPlayers.length;
+  const fieldN = groupRoster.filter(picked).length + guestPlayers.length;
   const scrambleSizeNow: 1 | 2 | 3 | 4 = scrambleTeamSize === 1 ? 1 : (scrambleSize ?? defaultScrambleSize(fieldN));
   const teamsNow = draftGroups && draftGroups.length
     ? draftGroups.reduce((n, g) => n + (g.a.length ? 1 : 0) + (g.b.length ? 1 : 0), 0)
@@ -820,7 +839,10 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
   // 212.186: the field — everyone but those playing along (who may be on no team)
   const draftFieldKeys = draft ? draft.players.filter((p: any) => !p.plays_along).map((p: any) => pkey(p)) : [];
   const draftAlongRows = draft ? draft.players.filter((p: any) => p.plays_along).map((p: any) => ({ key: pkey(p), name: p.display_name as string, along: true })) : [];
+  // 212.207 (cold review): a resumed setup's teams or matchups may still hold somebody who has since gone Out (or been unticked)
+  const ghosts = !draft ? false : [...((draft.game.foursomes ?? []) as { a?: string[]; b?: string[] }[]).flatMap((f) => [...(f.a ?? []), ...(f.b ?? [])]), ...((draft.game.pairings ?? []) as { a?: string; b?: string }[]).flatMap((m) => [m.a, m.b])].some((k) => !!k && !draftKeys.includes(k));
   const draftProblem: string | null = !oneStep ? null : !draft ? "Pick a course first."
+    : ghosts ? "Somebody in the teams or matchups isn't playing any more."
     : teamGroupOneStep ? teamGroupLineupProblem(lineupKind, draft.players as never, (draft.game.foursomes ?? []) as never)
     : matchOneStep ? matchLineupProblem(gameType as GC.GameTypeOpt, { teamMode, players: draft.players as never, pairings: (draft.game.pairings ?? []) as never, teams: (draft.game.teams ?? null) as never, keyOf: pkey as never })
     : !(draftGroups ?? []).length ? "Put the players into teams."
@@ -842,7 +864,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
     // 212.64 (owner, Oct 27, staging game 411862): SCRAMBLE only — this suggests scramble teams; when match play, skins,
     // Stableford and stroke play joined the one-step flow it ran for them too, and the save stored its "teams" as
     // foursomes, which the game room then drew as 2 v 2 match boxes on top of the real singles matchups.
-    if (createSection !== "teams" || !oneStep || teamGroupOneStep || matchOneStep || !draft) return;
+    if ((createSection !== "teams" && !ghosts) || !oneStep || teamGroupOneStep || matchOneStep || !draft) return;
     const keys = draftFieldKeys, placed = new Set((draftGroups ?? []).flatMap((g) => [...g.a, ...g.b]));   // 212.186: the field — plays-along players are placed nowhere
     const unplaced = keys.some((k) => !placed.has(k));
     if (!draftGroups || unplaced) {
@@ -859,7 +881,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
     } else if ([...placed].some((k) => !keys.includes(k))) {
       setDraftGroups(draftGroups.map((g) => ({ ...g, a: g.a.filter((k) => keys.includes(k)), b: g.b.filter((k) => keys.includes(k)) })).filter((g) => g.a.length + g.b.length > 0));
     }
-  }, [createSection, oneStep, draftFieldKeys.join("|"), scrambleTeamSize, scrambleModeNow, gameType === "lowdown" ? lowdownTeamSize : 0]);
+  }, [createSection, ghosts, oneStep, draftFieldKeys.join("|"), scrambleTeamSize, scrambleModeNow, gameType === "lowdown" ? lowdownTeamSize : 0]);
   // 212.142: a new size or scoring (one leaderboard ↔ team v team) chosen on Format re-suggests the scramble's teams
   const chooseScrambleSize = (n: 2 | 3 | 4) => { setScrambleSize(n); if (!session) setDraftGroups(null); };
   // 212.142 (cold review): a scramble's drafted teams must match how it's scored — match-shaped teams under one
@@ -1012,7 +1034,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
   // handicap"), then builds the groups (or taps "Build balanced matchups" / "Build even groups"). Choices already made
   // are kept when players are added or removed; a new player simply has no team yet.
   useEffect(() => {
-    if (createSection !== "teams" || !(teamGroupOneStep || matchOneStep) || !draft) return;
+    if ((createSection !== "teams" && !ghosts) || !(teamGroupOneStep || matchOneStep) || !draft) return;
     const ids = draft.players.map((x: any) => x.id);
     const known = draftLineup ? Object.keys(draftLineup.team) : [];
     const cupSide = (x: any): string | null => (session && x.user_id ? (seed?.participantTeams?.[x.user_id] ?? null) : null);   // 212.68: the Cup set the sides
@@ -1027,7 +1049,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
       const pairings = planned.pairs.map((p) => ({ a: rowOf.get(p.a), b: rowOf.get(p.b) })).filter((p): p is { a: string; b: string } => !!p.a && !!p.b);
       if (pairings.length) setDraftLineup((l) => ({ team: l?.team ?? {}, group: l?.group ?? {}, foursomes: l?.foursomes ?? [], pairings }));
     }
-  }, [createSection, teamGroupOneStep, draftKeys.join("|")]);
+  }, [createSection, ghosts, teamGroupOneStep, draftKeys.join("|")]);
   // 212.184/185/186: the matches the line-up makes for a Cup session — one rule for Review and for Create (which sets the
   // session to this when it's short). Singles: filled pairings. Colosseum: every player on one side v every player on
   // the other (A × B). Scramble / Lowdown: team-v-team groups. Four-ball family: every group with players on both
@@ -1094,6 +1116,21 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
       { ok: !flightBlocked, label: "Flights", value: flightMode === "oneoff" ? `${flightCount} flights ready` : "Off" },
     ];
   };
+  /** The index a member typed for themselves becomes their profile's; one an organizer typed for somebody else does too, when the
+   *  security rules let it (only that member or a system admin may change a profile: 212.207 says so instead of dropping it). */
+  const saveProfileIndexes = async () => {
+    const all = [...(idxVal != null && idxVal !== profileIdx ? [[user.id, idxVal] as const] : []), ...Object.entries(hcpOverrides).filter(([uid, hi]) => uid !== user.id && hi != null)];
+    const missed: string[] = [], failed: string[] = []; let own = false;
+    for (const [uid, hi] of all) {
+      const { error } = await hit(supabase.from("profiles").update({ handicap_index: hi }, { count: "exact" }).eq("id", uid));
+      if (error) { if (uid === user.id) own = true; else ((error as { code?: string }).code === "PGRST116" ? missed : failed).push(groupRoster.find((x) => x.id === uid)?.display_name || "A player"); }
+    }
+    if (own) notifyError("The game was created, but your new handicap index couldn't be saved to your profile. Set it in Profile.");
+    if (failed.length) notifyError(`The game was created, but the handicap you entered couldn't be saved to the profile of ${failed.join(", ")}.`);
+    if (missed.length) notifyInfo(`This game uses the handicap you entered for ${missed.join(", ")}. Their own profile wasn't changed: only they or a system admin can do that.`);
+  };
+  /** The tee time and its game know about each other only through this. */
+  const linkTeeTime = (teeTimeId: string, gameId: string) => write(supabase.rpc("link_tee_time_game", { p_tee_time_id: teeTimeId, p_game_id: gameId }), "The game was created, but its tee time doesn't show it");
   const createOneStep = async (announce: boolean) => {
     if (!pickedFav || !tee || !draft) { setErr("Pick a course (from your favorites)."); return; }
     if (announce && draftProblem) { setErr(draftProblem); return; }
@@ -1123,8 +1160,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
       });
       if (error) throw error;
       // the same follow-ups as today's Create (create() below)
-      if (idxVal != null && idxVal !== profileIdx) { try { await supabase.from("profiles").update({ handicap_index: idxVal }).eq("id", user.id); } catch {} }
-      for (const [uid, hi] of Object.entries(hcpOverrides)) { if (uid !== user.id && hi != null) { try { await supabase.from("profiles").update({ handicap_index: hi }).eq("id", uid); } catch {} } }
+      await saveProfileIndexes();
       // the club's activity feed hears about a draft only when it is sent (Manage Game → Send to players)
       if (announce) await logActivity(supabase, { actor_id: user.id, actor_name: displayName, action: "game_created", group_id: activeGroupId, summary: `Created the game "${payload.name}" at ${pickedFav.name}` });
       // 212.68: a Ryder Cup session — link the game to its session, only if the session is still unlinked (v1.0's rule);
@@ -1133,8 +1169,8 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
         const { data: linkedSession, error: linkErr } = await supabase.from("competition_sessions").update({ game_id: gameId })
           .eq("id", session.sessionId).eq("competition_id", session.competitionId).is("game_id", null).select("id").maybeSingle();
         if (linkErr || !linkedSession) {
-          try { await supabase.rpc("delete_game", { p_game: gameId, p_delete_rounds: true }); } catch {}
-          throw new Error(`The game was not linked to the Ryder Cup session: ${linkErr?.message || "the session was already linked or no longer exists"}`);
+          const { error: undoErr } = await supabase.rpc("delete_game", { p_game: gameId, p_delete_rounds: true });
+          throw new Error(`The game was not linked to the Ryder Cup session: ${linkErr?.message || "the session was already linked or no longer exists"}.${undoErr ? ` A spare copy named "${payload.name}" is still in Games. Delete it there.` : ""}`);
         }
         // 212.200 (owner, Dec 28): the session's count follows what was made, up or down, logged with who and why
         const made = sessionMatchesMade();
@@ -1146,10 +1182,9 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
         }
       }
       if (seed?.teeTimeId) {
-        try {
-          await supabase.rpc("link_tee_time_game", { p_tee_time_id: seed.teeTimeId, p_game_id: gameId });
-          await supabase.from("group_activity").insert({ group_id: activeGroupId, actor_user_id: user.id, action: "tt_game_linked", summary: `created a game from this tee time ("${payload.name}")`, meta: { tee_time_id: seed.teeTimeId, game_id: gameId } });
-        } catch { /* linking never blocks game creation */ }
+        if (await linkTeeTime(seed.teeTimeId, gameId)) {
+          await quiet(supabase.from("group_activity").insert({ group_id: activeGroupId, actor_user_id: user.id, action: "tt_game_linked", summary: `created a game from this tee time ("${payload.name}")`, meta: { tee_time_id: seed.teeTimeId, game_id: gameId } }), "the tee time's activity list");
+        }
       }
       doneRef.current = true;
       clearSetupDraft(activeGroupId, draftSourceId);
@@ -1194,7 +1229,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
     }
     // Validate the full setup before the first database write. A rejected setup must never
     // leave an orphan games row behind.
-    const skinsFieldCount = groupRoster.filter((p) => selectedPlayers[p.id] || p.id === user.id).length + guestPlayers.length;
+    const skinsFieldCount = groupRoster.filter(picked).length + guestPlayers.length;
     if (GC.splitSkinsTooBig(gameType, teamMode, skinsMode, skinsFieldCount)) {
       setErr("Split skins is best for up to 4 players. For a bigger group, use Team skins or 1:1 matchups, or switch Skins to carryover.");
       return;
@@ -1212,16 +1247,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
       if (error || !game) throw error || new Error("Could not create game");
       // Remember the creator's handicap: if they overrode the prefilled value,
       // save it back to their profile so it persists as the new default.
-      if (idxVal != null && idxVal !== profileIdx) {
-        try { await supabase.from("profiles").update({ handicap_index: idxVal }).eq("id", user.id); } catch {}
-      }
-      // Persist any handicaps the organizer entered for flighted members (Amit's call: it
-      // becomes their handicap going forward, not just this event).
-      for (const [uid, hi] of Object.entries(hcpOverrides)) {
-        if (uid !== user.id && hi != null) {
-          try { await supabase.from("profiles").update({ handicap_index: hi }).eq("id", uid); } catch {}
-        }
-      }
+      await saveProfileIndexes();
       // Add creator plus any selected group members immediately, so group games do not require join codes.
       const rows = buildCreateRows(game.id, holesMeta.length);   // 212.41: one builder for both Create flows
       const seededRows = seed?.participantTeams
@@ -1233,18 +1259,17 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
       // P4 handoff: link this game back to the originating tee time and record it
       // in the tee-time activity trail (tt_ actions are kept out of the Money log).
       if (seed?.teeTimeId) {
-        try {
-          await supabase.rpc("link_tee_time_game", { p_tee_time_id: seed.teeTimeId, p_game_id: game.id });
-          await supabase.from("group_activity").insert({ group_id: activeGroupId, actor_user_id: user.id, action: "tt_game_linked", summary: `created a game from this tee time ("${game.name}")`, meta: { tee_time_id: seed.teeTimeId, game_id: game.id } });
-        } catch { /* linking never blocks game creation */ }
+        if (await linkTeeTime(seed.teeTimeId, game.id)) {
+          await quiet(supabase.from("group_activity").insert({ group_id: activeGroupId, actor_user_id: user.id, action: "tt_game_linked", summary: `created a game from this tee time ("${game.name}")`, meta: { tee_time_id: seed.teeTimeId, game_id: game.id } }), "the tee time's activity list");
+        }
       }
       if (seed?.competitionSession) {
         const cs = seed.competitionSession;
         const { data: linkedSession, error: linkErr } = await supabase.from("competition_sessions").update({ game_id: game.id })
           .eq("id", cs.sessionId).eq("competition_id", cs.competitionId).is("game_id", null).select("id").maybeSingle();
         if (linkErr || !linkedSession) {
-          try { await supabase.from("games").delete().eq("id", game.id).eq("created_by", user.id); } catch {}
-          throw new Error(`The game was not linked to the Ryder Cup session: ${linkErr?.message || "the session was already linked or no longer exists"}`);
+          const { error: undoErr } = await hit(supabase.from("games").delete({ count: "exact" }).eq("id", game.id).eq("created_by", user.id));
+          throw new Error(`The game was not linked to the Ryder Cup session: ${linkErr?.message || "the session was already linked or no longer exists"}.${undoErr ? ` A spare copy named "${game.name}" is still in Games. Delete it there.` : ""}`);
         }
       }
       // Each seeded player is told by the database trigger notify_game_added (0165), which names
@@ -1294,12 +1319,15 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
           </div>
         </div>
       )}
+      {/* 212.207: on every step, so it is seen before anybody looks for a course or a player that isn't there */}
+      <LoadNotice state={favorites.length ? coursesLs : { failed: coursesLs.failed, at: null }} what="your club’s courses" onRetry={() => setAgainCourses((n) => n + 1)} />
+      <LoadNotice state={groupRoster.length ? rosterLs : { failed: rosterLs.failed, at: null }} what="your club’s members" onRetry={() => setAgain((n) => n + 1)} />
       <CreateGameWorkspace
         activeSection={createSection}
         onSectionChange={setCreateSection}
         sections={createSteps.map((k) => ({ key: k, label: k === "teams" ? teamsStepLabel(gameType as GC.GameTypeOpt, teamMode) : SECTION_LABEL[k], done: visitedSteps.has(k) && k !== createSection && (
           k === "game" ? !!pickedFav && !!tee
-          : k === "players" ? (groupRoster.filter((p) => selectedPlayers[p.id] || p.id === user.id).length + guestPlayers.length) > 0
+          : k === "players" ? (groupRoster.filter(picked).length + guestPlayers.length) > 0
           : k === "format" ? !!gameType
           : k === "teams" ? !draftProblem
           : !!pickedFav && !!tee && !flightBlocked && (!oneStep || !draftProblem)) }))}   // 212.41: Format before Players; one-step formats add Teams
@@ -1311,7 +1339,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
         <label style={{ color: C.sage, fontSize: 12 }}>
           Course (from your favorites — so par &amp; stroke index are correct)
         </label>
-        {favorites.length === 0 && (
+        {favorites.length === 0 && coursesLs.at && !coursesLs.failed && (
           <div
             style={{
               color: C.sage,
@@ -1391,14 +1419,14 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
         {createSection === "players" && (
           <div>
       {/* 212.41: what this many players can make in the chosen format (scramble first) */}
-      <PlayerCountHint hint={oneStep ? (session ? cupSessionHint(session.format, session.scrambleTeamSize, groupRoster.filter((p) => (selectedPlayers[p.id] || p.id === user.id) && !(draft?.players ?? []).some((x: any) => x.user_id === p.id && x.plays_along)).map((p) => seed?.participantTeams?.[p.id] ?? null), team1, team2) : playerCountHint(lineupKind, { players: groupRoster.filter((p) => selectedPlayers[p.id] || p.id === user.id).length + guestPlayers.length, captains: scrambleTeamSize === 1, scrambleMode: versusNow ? "match" : "field", teamMode })) : null} />
+      <PlayerCountHint hint={oneStep ? (session ? cupSessionHint(session.format, session.scrambleTeamSize, groupRoster.filter((p) => (picked(p)) && !(draft?.players ?? []).some((x: any) => x.user_id === p.id && x.plays_along)).map((p) => seed?.participantTeams?.[p.id] ?? null), team1, team2) : playerCountHint(lineupKind, { players: groupRoster.filter(picked).length + guestPlayers.length, captains: scrambleTeamSize === 1, scrambleMode: versusNow ? "match" : "field", teamMode })) : null} />
       <div style={{ marginTop: 14 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <label style={{ color: C.sage, fontSize: 12, flex: 1 }}>
             Players from this group
           </label>
           {(() => {
-            const n = groupRoster.filter((p) => selectedPlayers[p.id] || p.id === user.id).length + guestPlayers.length;
+            const n = groupRoster.filter(picked).length + guestPlayers.length;
             return <span style={{ color: C.gold, fontSize: 12, fontWeight: 800 }}>{n} player{n === 1 ? "" : "s"} selected</span>;
           })()}
         </div>
@@ -1420,9 +1448,9 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
             </div>
           )}
           {/* 212.181: a Cup session lists the Cup's roster only (owner: players who didn't RSVP can still be added — from the roster, never the whole club) */}
-          {groupRoster.filter((p) => !seed?.competitionSession || (seed.rosterIds ?? seed.memberIds).includes(p.id) || p.id === user.id).map((p) => {
+          {groupRoster.filter((p) => !outIds.has(p.id) && (!seed?.competitionSession || (seed.rosterIds ?? seed.memberIds).includes(p.id) || p.id === user.id)).map((p) => {
             const isMe = p.id === user.id;
-            const checked = !!selectedPlayers[p.id] || isMe;
+            const checked = picked(p);
             const playerIndex = isMe ? idxVal : (hcpOverrides[p.id] ?? p.handicap_index);
             const resolved = checked ? resolveDraftTee(p.id, playerIndex) : null;
             const overrideIdx = teeAssignments.player[p.id];
@@ -1484,6 +1512,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
             );
           })}
         </div>
+        <TeeOutLine names={groupRoster.filter((p) => outIds.has(p.id)).map((p) => p.display_name)} />
       </div>
 
       <div style={{ marginTop: 14 }}>
@@ -1774,7 +1803,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
           </div>
         )}
         {fmtFamily === "stroke" && gameType === "skins" && !teamMode && (() => {
-          const fieldCount = groupRoster.filter((p) => selectedPlayers[p.id] || p.id === user.id).length + guestPlayers.length;
+          const fieldCount = groupRoster.filter(picked).length + guestPlayers.length;
           const tooMany = skinsMode === "split" && fieldCount > 4;
           return (
             <div style={{ background: C.greenLight, borderRadius: 12, padding: 12, marginTop: 10 }}>
@@ -2063,7 +2092,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
               {[
                 [!!pickedFav, "Course", pickedFav?.name || "Select a course"],
                 [!!tee, "Default tee", tee?.name || "Select a tee"],
-                [(groupRoster.filter((p) => selectedPlayers[p.id] || p.id === user.id).length + guestPlayers.length) > 0, "Players", `${groupRoster.filter((p) => selectedPlayers[p.id] || p.id === user.id).length + guestPlayers.length} selected`],
+                [(groupRoster.filter(picked).length + guestPlayers.length) > 0, "Players", `${groupRoster.filter(picked).length + guestPlayers.length} selected`],
                 [!!gameType, "Format", formatReviewLabel({ gameType, teamMode, skinsTeamStyle, teamScoreMode, strokeBasis, skinsMode })],
                 [!flightBlocked, "Flights", flightMode === "oneoff" ? `${flightCount} flights ready` : "Off"],
               ].map(([ok, label, value], i) => (
@@ -2142,7 +2171,7 @@ function GameRoom({
   const [me, setMe] = useState<Player | null>(null);
   const [loading, setLoading] = useState(true);
   const [postedRoundCount, setPostedRoundCount] = useState(0);
-  const [competitionLink, setCompetitionLink] = useState<{ competition_id: string; name: string; session_id?: string; planned_match_count?: number } | null>(null);
+  const [competitionLink, setCompetitionLink] = useState<{ competition_id: string; name: string; session_id?: string; planned_match_count?: number; final?: boolean } | null>(null);
   const [savingHole, setSavingHole] = useState<number | null>(null);
   const [syncState, setSyncState] = useState<"idle" | "saving" | "retry" | "synced" | "error">("idle");
   const scoreRevisionRef = React.useRef(0);
@@ -2169,16 +2198,21 @@ function GameRoom({
   // across devices without the server, and allowing them would break the single-
   // writer-per-row invariant the group model depends on.
   const [offline, setOffline] = useState(false);
+  const [cupUnknown, setCupUnknown] = useState(false), [cupAsk, setCupAsk] = useState(0), [loadFailed, setLoadFailed] = useState(false);
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const { data } = await supabase.from("competition_sessions").select("id, competition_id, planned_match_count, competitions(name)").eq("game_id", gameId).maybeSingle();
-      if (cancelled || !data) return;
+      const { data, error } = await supabase.from("competition_sessions").select("id, competition_id, planned_match_count, competitions(name, status)").eq("game_id", gameId).maybeSingle();
+      if (cancelled) return;
+      // 212.207: deleting or ending a Cup's game works differently, so not knowing is said, and asked again on the next open
+      const unknown = !!error && !(typeof navigator !== "undefined" && navigator.onLine === false);
+      setCupUnknown(unknown); if (unknown) notifyError("Couldn't check whether this game is part of a Ryder Cup. Pull down to refresh.");
+      if (!data) return;
       const joined = Array.isArray((data as any).competitions) ? (data as any).competitions[0] : (data as any).competitions;
-      setCompetitionLink({ competition_id: String((data as any).competition_id), name: joined?.name || "Ryder Cup", session_id: String((data as any).id), planned_match_count: Number((data as any).planned_match_count || 0) });
+      setCompetitionLink({ competition_id: String((data as any).competition_id), name: joined?.name || "Ryder Cup", session_id: String((data as any).id), planned_match_count: Number((data as any).planned_match_count || 0), final: joined?.status === "complete" });
     })();
     return () => { cancelled = true; };
-  }, [gameId]);
+  }, [gameId, cupAsk]);
   useEffect(() => {
     const upd = () => {
       const off = typeof navigator !== "undefined" && navigator.onLine === false;
@@ -2240,11 +2274,9 @@ function GameRoom({
     const organizerId = game.created_by;
     const editorName = players.find((p) => p.user_id === user.id)?.display_name || "Someone";
     (async () => {
-      try {
-        await supabase.from("group_activity").insert({ group_id: game.group_id, actor_user_id: user.id, action: "bet_stale", summary: `a score change means the posted bet winnings for "${game.name || game.course || "the game"}" need re-posting`, meta: { game_id: game.id } });
-      } catch { /* log is best-effort */ }
+        await quiet(supabase.from("group_activity").insert({ group_id: game.group_id, actor_user_id: user.id, action: "bet_stale", summary: `a score change means the posted bet winnings for "${game.name || game.course || "the game"}" need re-posting`, meta: { game_id: game.id } }), "the club's activity list; the game itself shows the warning");
       if (organizerId && organizerId !== user.id) {
-        try { await supabase.rpc("create_notification", { p_recipient: organizerId, p_message: `${editorName} changed a score in "${game.name || game.course || "a game"}" after the bets were posted — re-post the winnings.`, p_detail: betStaleDetail || null, p_group_id: game.group_id }); } catch { /* best-effort */ }
+        await quiet(supabase.rpc("create_notification", { p_recipient: organizerId, p_message: `${editorName} changed a score in "${game.name || game.course || "a game"}" after the bets were posted — re-post the winnings.`, p_detail: betStaleDetail || null, p_group_id: game.group_id }), "telling the organizer; the game itself shows the warning");
       }
     })();
   }, [betStale, betStaleDetail, game, players, user.id]);
@@ -2324,15 +2356,15 @@ function GameRoom({
     setCardView(true);
     setPlayers((ps) => ps.map((p) => (p.tee_group === myRow.tee_group ? { ...p, is_marker: p.id === myRow.id } : p))); // optimistic
     lastEditRef.current = Date.now();
-    await supabase.rpc("claim_group_marker", { p_game: game.id });
-    load();
+    await write(supabase.rpc("claim_group_marker", { p_game: game.id }), "You're not keeping score for the group yet");
+    load();   // the real scorer, either way
   };
   const releaseGroupMarker = async () => {
     if (!isPrimaryScoringDevice()) { notifyError("Make this device primary to manage scoring."); return; }
     if (!game || !myRow) return;
     if (!requireOnline("You're offline. Changing who keeps score needs a connection — reconnect at the clubhouse first. Keep playing; scores are saved on this phone.")) return;
     setPlayers((ps) => ps.map((p) => (p.id === myRow.id ? { ...p, is_marker: false } : p))); // optimistic
-    await supabase.rpc("release_group_marker", { p_game: game.id });
+    await write(supabase.rpc("release_group_marker", { p_game: game.id }), "You're still keeping score for the group");
     load();
   };
   const altShotConflictHoles = (teeGroup?: number): number[] => {
@@ -2422,7 +2454,7 @@ function GameRoom({
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
       recoveryReadyRef.current = false;
       if (bootFromSnapshot()) return;
-      setLoading(false);
+      setLoadFailed(true); setLoading(false);
       return;
     }
     try {
@@ -2441,10 +2473,12 @@ function GameRoom({
       // see. Only the server can tell them apart (game_exists is SECURITY DEFINER, membership-blind). A deleted game's
       // local copy is archived and cleared here — otherwise the phone shows it forever as FINAL + "not synced"
       // (owner, Nov 27: game 610175 deleted by system admin, still bootable from Profile three hours later).
+      let unsure = false;
       if (gameError?.code === "PGRST116" && !playersError) {
         const { data: exists, error: existsError } = await supabase.rpc("game_exists", { p_game: gameId });
         if (request !== loadRequestRef.current) return;
-        if (!existsError && exists === false) {
+        unsure = !!existsError;
+        if (!existsError && exists === false) {   // quiet: not known to be deleted, so it is a failed load like any other (below)
           try { archiveScoringBackups(); } catch { /* archive is best-effort; the server has no game to lose scores for */ }
           clearAllGameScores(gameId); clearMemBackups();
           clearActiveGame();
@@ -2455,7 +2489,7 @@ function GameRoom({
       }
       recoveryReadyRef.current = false;
       if (!gameRef.current) bootFromSnapshot();
-      setSyncState("error");
+      setSyncState("error"); setLoadFailed(unsure || !(gameError?.code === "PGRST116" && !playersError));
       setLoading(false);
       return;
     }
@@ -2464,7 +2498,7 @@ function GameRoom({
       .select("id", { count: "exact", head: true })
       .eq("game_id", gameId)
       .is("deleted_at", null);
-    if (!postedError) setPostedRoundCount(postedRounds || 0);
+    if (!postedError) setPostedRoundCount(postedRounds || 0);   // quiet: the last count stays, and deleting asks the server again
     const { data: altRows, error: altError } = await supabase
       .from("game_alt_shot_scores")
       .select("game_id,foursome_id,side,hole_index,strokes,drive_key,updated_at,updated_by")
@@ -2476,7 +2510,9 @@ function GameRoom({
       if (((d.scoringVersion ?? 0) !== (g.scoring_version ?? 0)) || (altResetAt && d.at < altResetAt)) { clearAltShotDraft(gameId, d.foursomeId, d.side, d.holeIndex); continue; }
       loadedAlt = upsertAltShotScoreLocal(loadedAlt, gameId, d.foursomeId, d.side, d.holeIndex, d.strokes, d.driveKey);
     }
-    if (!altError) setAltShotScores(loadedAlt);
+    // 212.207: a scramble's or alternate-shot game's team scores ARE its scores: without them this is a failed load, not a blank card
+    if (altError && keepsSideScores((g as any).game_type)) throw altError;
+    if (!altError) setAltShotScores(loadedAlt);   // quiet: no other format uses them
     // Defensively normalize: a freshly created or legacy game may have null
     // pairings/teams/holes_meta, which would crash the match views downstream.
     const safeGame = g
@@ -2519,7 +2555,7 @@ function GameRoom({
       saveSyncedWatermark(gameId, p.id, confirmed);
       reconciled.push({ ...p, ...merged });
     }
-    gameRef.current = safeGame as any;
+    gameRef.current = safeGame as any; setLoadFailed(false);
     playersRef.current = reconciled;
     let mine = reconciled.find((p: any) => p.user_id === user.id) || null;
     setPlayers(reconciled);
@@ -2534,7 +2570,7 @@ function GameRoom({
     } catch {
       recoveryReadyRef.current = false;
       if (!gameRef.current) bootFromSnapshot();
-      setSyncState("error");
+      setSyncState("error"); setLoadFailed(true);
       setLoading(false);
     }
   }, [gameId, user.id, deviceState]);
@@ -2605,6 +2641,7 @@ function GameRoom({
             .eq("deleted", false)
             .eq("name", courseName)
             .limit(10);
+          if (globalError && alive) notifyError(failureMessage("Couldn't load this course's tees", globalError));
           if (!globalError) {
             const globalCourses = (globalRows || []).map((r: any) => normalizeFavoriteCourse(r));
             found = globalCourses.find((c: any) => c.name === courseName || courseLabel(c) === courseName);
@@ -2627,9 +2664,10 @@ function GameRoom({
         const snap = loadGameSnapshot(gameId);
         setCourseTees(snap?.courseTees && snap.courseTees.length ? (snap.courseTees as any) : []);
         setCourseHoles(snap?.courseHoles && snap.courseHoles.length ? (snap.courseHoles as any) : []);
-      } catch {
+      } catch (e) {
         if (!alive) return;
         const snap = loadGameSnapshot(gameId);
+        if (!snap?.courseTees?.length) notifyError(failureMessage("Couldn't load this course's tees", e as Error));
         if (snap?.courseTees?.length) setCourseTees(snap.courseTees as any);
         if (snap?.courseHoles?.length) setCourseHoles(snap.courseHoles as any);
       }
@@ -3097,14 +3135,14 @@ function GameRoom({
     if (!requireOnline("You're offline. Changing who keeps score needs a connection — reconnect at the clubhouse first. Keep playing; scores are saved on this phone.")) return;
     setGame({ ...game, marker_user_id: user.id }); // optimistic
     setCardView(true);
-    await supabase.rpc("claim_marker", { p_game_id: game.id });
+    if (!(await write(supabase.rpc("claim_marker", { p_game_id: game.id }), "You're not keeping score yet"))) load();
   };
   const releaseScoring = async () => {
     if (!isPrimaryScoringDevice()) { notifyError("Make this device primary to manage scoring."); return; }
     if (!game) return;
     if (!requireOnline("You're offline. Changing who keeps score needs a connection — reconnect at the clubhouse first. Keep playing; scores are saved on this phone.")) return;
     setGame({ ...game, marker_user_id: null });
-    await supabase.rpc("release_marker", { p_game_id: game.id });
+    if (!(await write(supabase.rpc("release_marker", { p_game_id: game.id }), "You're still keeping score"))) load();
   };
 
   // "Everyone scores their own" — disband group scoring so every player gets their
@@ -3125,15 +3163,16 @@ function GameRoom({
     // don't already hold it. A marker exists continuously until the final release,
     // so individual cards stay hidden the whole time and no two devices ever write
     // the same row.
+    const STILL = "Scoring wasn't handed back, so one person still keeps it";   // 212.207: stop at the first refusal and show who really has it
     if (game.marker_user_id) {
-      if (game.marker_user_id !== user.id) await supabase.rpc("claim_marker", { p_game_id: game.id });
-      await supabase.rpc("release_marker", { p_game_id: game.id });
+      if (game.marker_user_id !== user.id && !(await write(supabase.rpc("claim_marker", { p_game_id: game.id }), STILL))) { load(); return; }
+      if (!(await write(supabase.rpc("release_marker", { p_game_id: game.id }), STILL))) { load(); return; }
       setGame({ ...game, marker_user_id: null }); // optimistic
     }
     const grpMarker = players.find((p) => p.tee_group != null && p.tee_group === myRow?.tee_group && p.is_marker);
     if (grpMarker) {
-      if (grpMarker.id !== myRow?.id) await supabase.rpc("claim_group_marker", { p_game: game.id });
-      await supabase.rpc("release_group_marker", { p_game: game.id });
+      if (grpMarker.id !== myRow?.id && !(await write(supabase.rpc("claim_group_marker", { p_game: game.id }), STILL))) { load(); return; }
+      if (!(await write(supabase.rpc("release_group_marker", { p_game: game.id }), STILL))) { load(); return; }
       setPlayers((ps) => ps.map((p) => (p.tee_group === myRow?.tee_group ? { ...p, is_marker: false } : p))); // optimistic
     }
     setCardView(false);
@@ -3156,7 +3195,7 @@ function GameRoom({
       game.course_par != null
         ? courseHandicap(idxVal, slope, rating, game.course_par)
         : null;
-    const { error: setupErr } = await supabase
+    const { error: setupErr } = await hit(supabase
       .from("game_players")
       .update({
         handicap_index: idxVal,
@@ -3164,8 +3203,8 @@ function GameRoom({
         slope,
         tee_name: ref?.tee_name ?? me.tee_name ?? null,
         course_handicap: ch,
-      })
-      .eq("id", me.id);
+      }, { count: "exact" })
+      .eq("id", me.id));
     if (!saved(setupErr, "save your handicap")) return;
     setNeedsSetup(false);
     await load();
@@ -3204,22 +3243,20 @@ function GameRoom({
       game.course_par != null
         ? courseHandicap(idxVal, slope, rating, game.course_par)
         : null;
-    const { error: hcpErr } = await supabase
+    const { error: hcpErr } = await hit(supabase
       .from("game_players")
       .update({
         handicap_index: idxVal,
         course_handicap: ch,
-      })
-      .eq("id", p.id);
+      }, { count: "exact" })
+      .eq("id", p.id));
     if (!saved(hcpErr, `save ${p.display_name}'s handicap`, `${p.display_name}'s handicap saved${idxVal != null ? ` (index ${idxVal}${ch != null ? `, course handicap ${ch}` : ""})` : ""}.`)) { await load(); return; }
     // Notify the player their game handicap was set by the organizer (if it's not the organizer themselves).
     if (p.user_id && p.user_id !== user.id) {
-      try {
-        await supabase.rpc("create_notification", {
+        await quiet(supabase.rpc("create_notification", {
           p_recipient: p.user_id,
           p_message: `${players.find((x) => x.user_id === user.id)?.display_name || "The organizer"} set your handicap for "${game.name}" to ${idxVal ?? "—"} (course handicap ${ch ?? "—"}${p.course_handicap != null && p.course_handicap !== ch ? `, was ${p.course_handicap}` : ""}).`,
-        });
-      } catch {}
+        }), "telling somebody else; the change itself is saved");
     }
     await load();
   };
@@ -3232,7 +3269,7 @@ function GameRoom({
     if (!ids.length) { setClubIndexes({}); return {}; }
     // bounded: one game's players
     const { data, error } = await supabase.from("profiles").select("id, handicap_index").in("id", ids);
-    if (error || !data) return null;
+    if (error || !data) return null;   // quiet: the callers say it (the button's message); the reminder line just waits
     const next = Object.fromEntries((data as { id: string; handicap_index: number | string | null }[]).map((r) => [r.id, r.handicap_index == null ? null : Number(r.handicap_index)]));
     setClubIndexes(next); return next;
   };
@@ -3256,10 +3293,8 @@ function GameRoom({
       if (error || !hit?.length) { failed.push(p.display_name); continue; }
       done.push(p);
       if (p.user_id && p.user_id !== user.id && !isDraftGame(game)) {   // a draft is the organizer's own until it's sent
-        try {
-          await supabase.rpc("create_notification", { p_recipient: p.user_id,
-            p_message: `${players.find((x) => x.user_id === user.id)?.display_name || "The organizer"} set your handicap for "${game.name}" to ${c.to} (course handicap ${row.course_handicap ?? "—"}${p.course_handicap != null && p.course_handicap !== row.course_handicap ? `, was ${p.course_handicap}` : ""}).` });
-        } catch { /* the handicap is saved either way */ }
+          await quiet(supabase.rpc("create_notification", { p_recipient: p.user_id,
+            p_message: `${players.find((x) => x.user_id === user.id)?.display_name || "The organizer"} set your handicap for "${game.name}" to ${c.to} (course handicap ${row.course_handicap ?? "—"}${p.course_handicap != null && p.course_handicap !== row.course_handicap ? `, was ${p.course_handicap}` : ""}).` }), "telling somebody else; the change itself is saved");
       }
     }
     if (failed.length) notifyError(`Couldn't update ${failed.join(", ")} — please try again.${done.length ? ` ${done.length} ${done.length === 1 ? "other was" : "others were"} updated.` : ""}`);
@@ -3272,7 +3307,7 @@ function GameRoom({
     if (!game) return;
     const next = SO.teamPlayFoursomesAfter(game, nextPlayers);   // 212.39: moved verbatim to lib/structure-ops
     if (!next) return;
-    const { error } = await supabase.from("games").update({ foursomes: next }).eq("id", game.id);
+    const { error } = await hit(supabase.from("games").update({ foursomes: next }, { count: "exact" }).eq("id", game.id));
     if (error) { notifyError("Couldn't save the groups — please try again."); return; }
     setGame({ ...game, foursomes: next });
   };
@@ -3281,7 +3316,7 @@ function GameRoom({
     if (!game || game.game_type !== "alt_shot" || !Array.isArray(game.foursomes)) return;
     if (!(await allowSetupChange({ type: "set_foursomes" }))) return;
     const next = SO.altShotFirstDriverFoursomes(game.foursomes, foursomeId, side, playerKey);   // 212.39: lib/structure-ops
-    const { error } = await supabase.from("games").update({ foursomes: next }).eq("id", game.id);
+    const { error } = await hit(supabase.from("games").update({ foursomes: next }, { count: "exact" }).eq("id", game.id));
     if (error) { notifyError("Couldn't save the starting player — please try again."); return; }
     setGame({ ...game, foursomes: next });
   };
@@ -3290,7 +3325,7 @@ function GameRoom({
     if (!game || game.game_type !== "trifecta" || !Array.isArray(game.foursomes)) return;
     if (!(await allowSetupChange({ type: "set_foursomes" }))) return;
     const next = SO.trifectaSwapFoursomes(game.foursomes, foursomeId, cross);   // 212.39: lib/structure-ops
-    const { error } = await supabase.from("games").update({ foursomes: next }).eq("id", game.id);
+    const { error } = await hit(supabase.from("games").update({ foursomes: next }, { count: "exact" }).eq("id", game.id));
     if (error) { notifyError("Couldn't save the Singles matchups — please try again."); return; }
     setGame({ ...game, foursomes: next });
   };
@@ -3300,7 +3335,7 @@ function GameRoom({
   const setTeamColours = async (colors: [string | null, string | null]) => {
     if (!game || !Array.isArray(game.teams) || game.teams.length < 2) return;
     const next = game.teams.map((t, i) => (i < 2 ? { ...t, color: colors[i] } : t));
-    const { error } = await supabase.from("games").update({ teams: next }).eq("id", game.id);
+    const { error } = await hit(supabase.from("games").update({ teams: next }, { count: "exact" }).eq("id", game.id));
     if (error) { notifyError("Couldn't save the team colours — please try again."); return; }
     setGame({ ...game, teams: next });
   };
@@ -3308,7 +3343,7 @@ function GameRoom({
   const renameTeams = async (names: [string, string]) => {
     if (!game || !Array.isArray(game.teams) || game.teams.length < 2) return;
     const next = game.teams.map((t, i) => i < 2 ? { ...t, name: names[i] } : t);
-    const { error } = await supabase.from("games").update({ teams: next }).eq("id", game.id);
+    const { error } = await hit(supabase.from("games").update({ teams: next }, { count: "exact" }).eq("id", game.id));
     if (error) { notifyError("Couldn't save team names — please try again."); throw new Error(error.message); }
     setGame({ ...game, teams: next });
   };
@@ -3427,14 +3462,14 @@ function GameRoom({
   const setLowdownSettings = async (patch: { lowdown_count?: number; lowdown_rotation?: boolean; lowdown_team_size?: number; allowance_pct?: number; lowdown_mode?: "stroke" | "match" }) => {
     if (!game || game.game_type !== "lowdown") return;
     if (players.some((p) => (p.scores || []).some((x) => x != null))) { notifyError("The Lowdown's settings can't change once scoring has started."); return; }
-    const { error } = await supabase.from("games").update(patch).eq("id", game.id);
+    const { error } = await hit(supabase.from("games").update(patch, { count: "exact" }).eq("id", game.id));
     if (error) { notifyError("Couldn't save the Lowdown settings — please try again."); return; }
     await load();
   };
   const setScrambleSettings = async (patch: ScramblePatch, clearTeams: boolean) => {
     if (!game || game.game_type !== "scramble") return;
     if (players.some((p) => (p.scores || []).some((x) => x != null)) || game.alt_shot_scoring_started_at) { notifyError("Scramble settings can't change once scoring has started."); return; }
-    const { error } = await supabase.from("games").update({ ...patch, ...(clearTeams ? { foursomes: [] } : {}) }).eq("id", game.id);
+    const { error } = await hit(supabase.from("games").update({ ...patch, ...(clearTeams ? { foursomes: [] } : {}) }, { count: "exact" }).eq("id", game.id));
     if (error) { notifyError("Couldn't save the scramble settings — please try again."); return; }
     if (clearTeams) { const { error: clrErr } = await supabase.rpc("set_tee_groups", { p_game: game.id, p_assignments: players.map((p) => ({ player: p.id, group: null })) }); saved(clrErr, "clear the scramble groups"); }
     await load();
@@ -3445,7 +3480,7 @@ function GameRoom({
   const setScrambleTeams = async (groups: ScrambleGroup[]) => {
     if (!game || (game.game_type !== "scramble" && game.game_type !== "lowdown")) return;   // 212.141: + the Lowdown's teams
     if (players.some((p) => (p.scores || []).some((x) => x != null)) || game.alt_shot_scoring_started_at) { notifyError("Teams can't change once scoring has started."); return; }
-    const { error } = await supabase.from("games").update({ foursomes: groups }).eq("id", game.id);
+    const { error } = await hit(supabase.from("games").update({ foursomes: groups }, { count: "exact" }).eq("id", game.id));
     if (error) { notifyError("Couldn't save the teams — please try again."); return; }
     // 212.34: teams that play together share a tee group (one card, one scorer) — lib/scramble-teams scrambleTeeGroups
     // 212.188: a Lowdown's groups are set apart from its teams (Groups tab) — a team edit only groups players who have
@@ -3635,25 +3670,38 @@ function GameRoom({
 
   // --- Add players / guests after the game has started (forgot someone, a walk-up, etc.) ---
   // Group members in this game's group who aren't in the field yet.
+  const [teeOut, setTeeOut] = useState<Set<string>>(new Set());
   const [eligibleMembers, setEligibleMembers] = useState<{ id: string; display_name: string; handicap_index: number | null }[]>([]);
+  // 212.207 (cold review): only while Manage Game is open, and only when WHO is in the game changes — never on a score
+  const adding = roomTab === "setup";
   useEffect(() => {
     const gid = game?.group_id;
     if (!gid) { setEligibleMembers([]); return; }
+    if (!adding || (typeof navigator !== "undefined" && navigator.onLine === false)) return;
     let cancelled = false;
     (async () => {
+      const FAIL = "Couldn't load the members you can add";
       // bounded: one club's active members
-      const { data: mem } = await supabase.from("group_members").select("user_id").eq("group_id", gid).eq("status", "active");
+      const mem = await readOr(supabase.from("group_members").select("user_id").eq("group_id", gid).eq("status", "active"), FAIL, null);
+      if (!mem) return;
       const ids = (mem || []).map((r: any) => r.user_id).filter(Boolean);
       if (!ids.length) { if (!cancelled) setEligibleMembers([]); return; }
       // bounded: one club's members
-      const { data: profs } = await supabase.from("profiles").select("id, display_name, handicap_index").in("id", ids);
+      const profs = await readOr(supabase.from("profiles").select("id, display_name, handicap_index").in("id", ids), FAIL, null);
+      if (!profs) return;
+      // 212.207: whoever said Out on the game's tee time isn't offered here (Replace still lists them, last and marked)
+      const NOOUT = "Couldn't check who is Out on the tee time";
+      const tt = game?.id ? await readOr(supabase.from("tee_times").select("id").eq("game_id", game.id).limit(1), NOOUT, null) : null;
+      // bounded: one tee time's answers
+      const outs = tt?.[0] ? await readOr(supabase.from("tee_time_rsvps").select("user_id").eq("tee_time_id", tt[0].id).eq("choice", "out"), NOOUT, []) : [];
+      if (!cancelled) setTeeOut(new Set((outs as { user_id: string }[]).map((r) => r.user_id)));
       const inGame = new Set(players.map((p) => p.user_id).filter(Boolean) as string[]);
       if (!cancelled) setEligibleMembers((profs || [])
         .filter((p: any) => !inGame.has(p.id))
         .map((p: any) => ({ id: p.id, display_name: p.display_name || "Player", handicap_index: p.handicap_index ?? null })));
     })();
     return () => { cancelled = true; };
-  }, [game?.group_id, players]);
+  }, [game?.id, game?.group_id, playerIds, adding]);
 
   // New players inherit the tee already in use (mirrors how a code-join borrows the tee).
   const refTee = () => GU.refTee(players);
@@ -3701,7 +3749,7 @@ function GameRoom({
     if (!(await allowSetupChange({ type: "set_manual_handicap", playerName: p.display_name, value, holes }))) return;
     // 212.75 (owner, Oct 30, game 947286): clearing an override puts the DERIVED figure back in the row (lib/manual-handicap)
     const patch = manualHandicapPatch(p, game.course_par, value, user?.id ?? null);
-    const { error: manErr } = await supabase.from("game_players").update(patch).eq("id", p.id);
+    const { error: manErr } = await hit(supabase.from("game_players").update(patch, { count: "exact" }).eq("id", p.id));
     saved(manErr, `save ${p.display_name}'s course handicap`, `${p.display_name}'s course handicap ${value == null ? "cleared" : "saved"}.`);
     await load();
   };
@@ -3720,15 +3768,15 @@ function GameRoom({
       game.course_par != null
         ? courseHandicap(p.handicap_index, tee.slope, tee.rating, game.course_par)
         : null;
-    const { error: teeErr } = await supabase
+    const { error: teeErr } = await hit(supabase
       .from("game_players")
       .update({
         rating: tee.rating,
         slope: tee.slope,
         tee_name: tee.name,
         course_handicap: ch,
-      })
-      .eq("id", p.id);
+      }, { count: "exact" })
+      .eq("id", p.id));
     saved(teeErr, `change ${p.display_name}'s tee`, `${p.display_name} now plays the ${tee.name} tees.`);
     await load();
   };
@@ -3763,7 +3811,7 @@ function GameRoom({
     if (!game) return;
     const next = !p.no_show;
     if (!(await allowSetupChange({ type: "toggle_no_show", player: p, next }))) return;
-    const { error: nsErr } = await supabase.from("game_players").update({ no_show: next }).eq("id", p.id);
+    const { error: nsErr } = await hit(supabase.from("game_players").update({ no_show: next }, { count: "exact" }).eq("id", p.id));
     saved(nsErr, next ? `mark ${p.display_name} out` : `return ${p.display_name} to play`);
     await load();
   };
@@ -3805,10 +3853,10 @@ function GameRoom({
       updates.foursomes = game.foursomes.map((f) => ({ ...f, a: (f.a || []).filter((uid) => uid !== k), b: (f.b || []).filter((uid) => uid !== k), a_first: f.a_first === k ? null : f.a_first, b_first: f.b_first === k ? null : f.b_first }));
     }
     const ids = [p.id, ...newlyAlong.map((x) => x.id)];
-    const { error: paErr } = await supabase.from("game_players").update({ plays_along: next }).in("id", ids);
+    const { error: paErr } = await hit(supabase.from("game_players").update({ plays_along: next }, { count: "exact" }).in("id", ids));
     if (!saved(paErr, next ? `mark ${p.display_name} as playing along` : `count ${p.display_name} again`)) return;
     if (Object.keys(updates).length) {   // the flag first: a refused structure edit leaves them playing along, which every engine already honours
-      const { error: stErr } = await supabase.from("games").update(updates).eq("id", game.id);
+      const { error: stErr } = await hit(supabase.from("games").update(updates, { count: "exact" }).eq("id", game.id));
       if (!saved(stErr, "drop the match")) { await load(); return; }
     }
     // a Cup session: the planned matches follow what's left, logged with who and why
@@ -3833,17 +3881,18 @@ function GameRoom({
     if (competitionLink) {
       // bounded: one Cup's roster
       const { data, error } = await supabase.from("competition_players").select("user_id, display_name").eq("competition_id", competitionLink.competition_id).eq("team_key", p.team ?? "");
-      if (error || !data) return null;
+      if (error || !data) return null;   // quiet: the sheet says it couldn't load the players
       const ids = data.map((x: any) => x.user_id as string).filter((id: string) => !inGame.has(id)); if (!ids.length) return [];
       // bounded: one Cup team
       const { data: profs, error: e2 } = await supabase.from("profiles").select("id, display_name, handicap_index").in("id", ids);
-      if (e2 || !profs) return null;
+      if (e2 || !profs) return null;   // quiet: as above
       pool = profs.map((x: any) => ({ id: x.id, display_name: x.display_name || "Player", handicap_index: x.handicap_index == null ? null : Number(x.handicap_index) }));
     } else pool = eligibleMembers.filter((m) => !inGame.has(m.id)).map((m) => ({ ...m, handicap_index: m.handicap_index == null ? null : Number(m.handicap_index) }));
     const answers = new Map<string, string>();
-    const { data: tt } = await supabase.from("tee_times").select("id").eq("game_id", game.id).limit(1);
+    const NOANS = "Couldn't read who signed up, so this list isn't in sign-up order";
+    const tt = await readOr(supabase.from("tee_times").select("id").eq("game_id", game.id).limit(1), NOANS, null);
     // bounded: one tee time's answers
-    if (tt?.[0]) { const { data: rs } = await supabase.from("tee_time_rsvps").select("user_id, choice").eq("tee_time_id", tt[0].id); (rs ?? []).forEach((r: any) => answers.set(r.user_id, r.choice)); }
+    if (tt?.[0]) (await readOr(supabase.from("tee_time_rsvps").select("user_id, choice").eq("tee_time_id", tt[0].id), NOANS, [])).forEach((r: any) => answers.set(r.user_id, r.choice));
     const rank = { in: 0, maybe: 1, none: 2, out: 3 } as Record<string, number>;
     return pool.map((m) => ({ ...m, choice: (answers.get(m.id) ?? null) as ReplaceCandidate["choice"] })).sort((a, b) => rank[a.choice ?? "none"] - rank[b.choice ?? "none"] || byName(a, b));
   };
@@ -3871,20 +3920,18 @@ function GameRoom({
       }));
     }
     if (Object.keys(updates).length) {
-      const { error: rmStructErr } = await supabase.from("games").update(updates).eq("id", game.id);
+      const { error: rmStructErr } = await hit(supabase.from("games").update(updates, { count: "exact" }).eq("id", game.id));
       if (!saved(rmStructErr, `remove ${p.display_name}`)) { await load(); return; }
     }
     // Notify BEFORE removing the row, so the organizer<->player relationship the
     // create_notification check relies on still exists at insert time.
     if (p.user_id && p.user_id !== user.id) {
-      try {
-        await supabase.rpc("create_notification", {
+        await quiet(supabase.rpc("create_notification", {
           p_recipient: p.user_id,
           p_message: `${players.find((x) => x.user_id === user.id)?.display_name || "The organizer"} removed you from the game "${game.name}"${game.course ? ` (${game.course})` : ""}.`,
-        });
-      } catch {}
+        }), "telling somebody else; the change itself is saved");
     }
-    const { error: rmErr } = await supabase.from("game_players").delete().eq("id", p.id);
+    const { error: rmErr } = await hit(supabase.from("game_players").delete({ count: "exact" }).eq("id", p.id));
     if (!saved(rmErr, `remove ${p.display_name}`)) { await load(); return; }
     await load();
   };
@@ -3892,10 +3939,10 @@ function GameRoom({
   // Organizer: rename the game.
   const renameGame = async (newName: string) => {
     if (!game || !newName.trim() || !(await allowSetupChange({ type: "rename_game" }))) return;
-    const { error: nameErr } = await supabase
+    const { error: nameErr } = await hit(supabase
       .from("games")
-      .update({ name: newName.trim() })
-      .eq("id", game.id);
+      .update({ name: newName.trim() }, { count: "exact" })
+      .eq("id", game.id));
     saved(nameErr, "rename the game");
     await load();
   };
@@ -3915,7 +3962,7 @@ function GameRoom({
     clearAllGameScores(game.id); clearMemBackups();
     setCourseTees(Array.isArray(course.tees) ? course.tees : []);
     // 208.5: an automatic "Format / Course / Date" name follows the new course (a typed name is kept).
-    { const nextName = GC.refreshedAutoName(game as any, { course: course.name }); if (nextName) await supabase.from("games").update({ name: nextName }).eq("id", game.id); }
+    { const nextName = GC.refreshedAutoName(game as any, { course: course.name }); if (nextName) await write(hit(supabase.from("games").update({ name: nextName }, { count: "exact" }).eq("id", game.id)), "The course changed, but the game's name still has the old one"); }
     await load();
     setSetupTab("players");
   };
@@ -3931,7 +3978,7 @@ function GameRoom({
     if (error) { notifyError(failureMessage("Couldn't change the date", error)); return; }
     // 208.5: an automatic "Format / Course / Date" name follows the new date (a typed name is kept).
     const nextName = GC.refreshedAutoName(game as any, { date: newDate });
-    if (nextName) { const { error: renErr } = await supabase.from("games").update({ name: nextName }).eq("id", game.id); saved(renErr, "update the game's name to the new date"); }
+    if (nextName) { const { error: renErr } = await hit(supabase.from("games").update({ name: nextName }, { count: "exact" }).eq("id", game.id)); saved(renErr, "update the game's name to the new date"); }
     await load();
   };
 
@@ -3941,7 +3988,7 @@ function GameRoom({
     if (!game) return;
     const v = Math.max(0, Math.min(100, Math.round(pct)));
     if ((game.allowance_pct ?? 100) === v || !(await allowSetupChange({ type: "set_allowance", pct: v }))) return;
-    const { error: allowErr } = await supabase.from("games").update({ allowance_pct: v }).eq("id", game.id);
+    const { error: allowErr } = await hit(supabase.from("games").update({ allowance_pct: v }, { count: "exact" }).eq("id", game.id));
     saved(allowErr, "change the handicap allowance", `Handicap allowance set to ${v}%.`);
     await load();
   };
@@ -3961,7 +4008,7 @@ function GameRoom({
     // format. A player's setup work is preserved so switching back restores it;
     // formats that don't use a given structure simply ignore it (see the
     // game_type guards in StrokesSummary and the setup tab steps).
-    const { error } = await supabase.from("games").update(patch).eq("id", game.id);
+    const { error } = await hit(supabase.from("games").update(patch, { count: "exact" }).eq("id", game.id));
     if (error) { notifyError(failureMessage("Couldn't change the format", error)); return; }
     await load();
   };
@@ -3982,20 +4029,20 @@ function GameRoom({
 
   const setTeamScoreMode = async (mode: "best_ball" | "aggregate") => {
     if (!game || (game.team_score_mode ?? "best_ball") === mode || !(await allowSetupChange({ type: "set_team_score_mode", mode }))) return;
-    const { error } = await supabase.from("games").update({ team_score_mode: mode }).eq("id", game.id);
+    const { error } = await hit(supabase.from("games").update({ team_score_mode: mode }, { count: "exact" }).eq("id", game.id));
     if (error) { notifyError(failureMessage("Couldn't change the team scoring", error)); return; }
     await load();
   };
 
   const setLegConfig = async (cfg: LegConfig) => {
     if (!game || !(await allowSetupChange({ type: "set_leg_config" }))) return;
-    const { error } = await supabase.from("games").update({ leg_config: cfg }).eq("id", game.id);
+    const { error } = await hit(supabase.from("games").update({ leg_config: cfg }, { count: "exact" }).eq("id", game.id));
     if (error) { notifyError(failureMessage("Couldn't save the leg settings", error)); return; }
     await load();
   };
   const updateSkinsMode = async (mode: "carryover" | "split") => {
     if (!game || (game.skins_mode ?? "carryover") === mode || !(await allowSetupChange({ type: "set_skins_mode", mode }))) return;
-    const { error } = await supabase.from("games").update({ skins_mode: mode }).eq("id", game.id);
+    const { error } = await hit(supabase.from("games").update({ skins_mode: mode }, { count: "exact" }).eq("id", game.id));
     if (error) { notifyError(failureMessage("Couldn't change the tie handling", error)); return; }
     await load();
   };
@@ -4009,7 +4056,7 @@ function GameRoom({
       players.filter((p) => !p.no_show).length,
       style,
     );
-    const { error } = await supabase.from("games").update(patch).eq("id", game.id);
+    const { error } = await hit(supabase.from("games").update(patch, { count: "exact" }).eq("id", game.id));
     if (error) { notifyError(failureMessage("Couldn't change the skins style", error)); return; }
     await load();
     if (flippedSplit) notifyError("Halved (split) skins is best for up to 4 players — with a bigger field, individual skins is set to carry over instead.");
@@ -4019,7 +4066,7 @@ function GameRoom({
   const setMatchTeam = async (on: boolean) => {
     if (!game || shapeOf(game).usesTeams === on || !(await allowSetupChange({ type: "set_match_team", on }))) return;
     const patch = buildMatchTeamPatch(game, on);
-    const { error } = await supabase.from("games").update(patch).eq("id", game.id);
+    const { error } = await hit(supabase.from("games").update(patch, { count: "exact" }).eq("id", game.id));
     if (error) { notifyError(failureMessage("Couldn't change the match type", error)); return; }
     await load();
   };
@@ -4042,9 +4089,10 @@ function GameRoom({
     // If round posting fails, the game remains active rather than entering a split-brain "ended but not posted" state.
     const { error: finErr } = await supabase.rpc("finish_game_and_post_rounds", { p_game: game.id });
     if (finErr) { notifyError(failureMessage("Couldn't end the game", finErr)); return; }
-    // 207.2: announce the result (built on the server from the shared results functions). Best effort:
-    // the game is ended either way; a failed announcement can be retried by ending again.
-    try { await fetch(`/api/games/${game.id}/completed`, { method: "POST" }); } catch { /* announcement only */ }
+    // 207.2: announce the result (built on the server from the shared results functions). The game is ended either way;
+    // 212.207: a failure shows on this page with Send again (components/unsent-notice).
+    await announce("game", game.id);
+    if (competitionLink) setCupAsk((n) => n + 1);   // the last session's game may have ended the Ryder Cup
     await logActivity(supabase, { actor_id: user.id, actor_name: displayName, action: "game_ended", group_id: (game as any).group_id || null, summary: `Ended the game "${game.name}"` });
     await load();
   };
@@ -4092,7 +4140,7 @@ function GameRoom({
   // Organizer: reopen an ended game if it was ended by mistake.
   const reopenGame = async () => {
     if (!game) return;
-    const { error: reopenErr } = await supabase.from("games").update({ status: "active" }).eq("id", game.id);
+    const { error: reopenErr } = await hit(supabase.from("games").update({ status: "active" }, { count: "exact" }).eq("id", game.id));
     saved(reopenErr, "reopen the game", "Game reopened.");
     await load();
   };
@@ -4103,11 +4151,19 @@ function GameRoom({
   const setShare = async (on: boolean) => {
     if (!game || !(await allowSetupChange({ type: "share_live" }))) return;
     const { data, error } = await supabase.rpc("set_game_share", { p_game: game.id, p_on: on });
-    if (error) return;
+    if (error) {
+      // 212.207: the answer can be lost after the change landed, so ask what is really there before saying it failed.
+      const { data: real, error: readErr } = await supabase.from("games").select("share_token, lineup_slug").eq("id", game.id).maybeSingle();
+      const now = real as { share_token: string | null; lineup_slug: string | null } | null;
+      if (readErr || !now) throw new Error(on ? "Couldn't turn the link on. Check your connection and try again." : "Couldn't confirm the link is off, so anyone who has it may still open it. Check your connection and try again.");
+      setGame({ ...game, share_token: now.share_token ?? null, lineup_slug: now.lineup_slug ?? null });
+      if (!!now.share_token !== on) throw new Error(on ? "The link is still off. Try again." : "The link is still on, and anyone who has it can open it. Try again.");
+      return;
+    }
     // The slug (0177) is minted server-side with the token; read it back so the line-up link control
     // can show the readable URL immediately.
     let slug: string | null = null;
-    if (on) { const { data: g2 } = await supabase.from("games").select("lineup_slug").eq("id", game.id).maybeSingle(); slug = (g2 as any)?.lineup_slug ?? null; }
+    if (on) { const g2 = await quiet(supabase.from("games").select("lineup_slug").eq("id", game.id).maybeSingle(), "the short link; the long one works"); slug = (g2?.data as any)?.lineup_slug ?? null; }
     setGame({ ...game, share_token: (data as string | null) ?? null, lineup_slug: slug });
     if (data && !game.share_token) void recordFeatureUse(supabase, "live_share", game.id);
   };
@@ -4176,6 +4232,7 @@ function GameRoom({
       : sameDay
       ? `Delete "${game.name}"? It was created today, so any scorecards already posted to players' Rounds tabs will ALSO be deleted. This can't be undone.`
       : `Delete "${game.name}"? It's removed for everyone, but each player's posted round stays in their own Rounds history. This can't be undone.`;
+    if (cupUnknown) { setCupAsk((n) => n + 1); notifyError("Couldn't check whether this game belongs to a Ryder Cup. Give it a moment and try again."); return; }
     if (!(await askConfirm(msg))) return;
     const result = competitionLink
       ? await supabase.rpc("delete_competition_session_game", { p_game: game.id })
@@ -4194,6 +4251,8 @@ function GameRoom({
 
   if (loading)
     return <div style={{ color: C.sage, padding: 20 }}>Loading game…</div>;
+  if (!game && loadFailed)   // 212.207: "Game not found" is only for a game the server says isn't there
+    return <div style={{ padding: 20 }}><button style={btn(false)} onClick={onBack}>‹ Back</button><LoadNotice state={{ failed: true, at: null }} what="this game" onRetry={() => load()} /></div>;
   if (!game)
     return (
       <div style={{ color: C.sage, padding: 20 }}>
@@ -4474,6 +4533,9 @@ function GameRoom({
         </div>
       )}
 
+      {/* 212.207 (mockups 14 and 15): the result is saved, but the players weren't told */}
+      {isEnded ? <UnsentNotice kind="game" id={game.id} /> : null}
+      {isEnded && competitionLink?.final ? <UnsentNotice kind="cup" id={competitionLink.competition_id} /> : null}
       {/* 212.26: the phone couldn't store a backup — say so where it can be seen (the bottom bar can be hidden) */}
       {(backupWriteFailed || storageWriteFailed()) && roomTab === "play" ? (
         <div data-backup-warning style={{ background: C.gold, color: C.green, borderRadius: 10, padding: "8px 12px", margin: "8px 0", fontSize: 13, fontWeight: 700 }}>
@@ -4553,7 +4615,7 @@ function GameRoom({
             if (!(await askConfirm("Re-post every player's round for this game from the corrected scores?"))) return;
             const { error } = await supabase.rpc("repost_game_rounds", { p_game: game.id });
             saved(error, "re-post the rounds", "Rounds re-posted from the corrected scores.");
-            if (!error && competitionLink) try { await fetch(`/api/cups/${competitionLink.competition_id}/final`, { method: "POST" }); } catch { /* the notice only */ }   // 212.199: a corrected result of a finished Cup
+            if (!error && competitionLink) await announce("cup", competitionLink.competition_id);   // 212.199: a corrected result of a finished Cup
             await load();
           }} style={{ ...btn(true), marginTop: 10, fontSize: 13 }}>Re-post rounds</button>
         </div>
@@ -4640,7 +4702,7 @@ function GameRoom({
           onRename: renameGame, onDelete: deleteGame, onSetTeamColours: setTeamColours,
           canDelete: !completedGame, deleteRestriction: "Only a system admin can delete a completed game. Posted own-ball rounds remain in player history; Alternate Shot rounds are removed.",
           onEnd: requestEndGame, onReopen: reopenGame, onReset: resetScores, onShare: setShare,
-          eligibleMembers, onAddMember: addMemberToGame, onAddGuest: addGuestToGame,
+          eligibleMembers: eligibleMembers.filter((m) => !teeOut.has(m.id)), teeOutNames: eligibleMembers.filter((m) => teeOut.has(m.id)).map((m) => m.display_name), onAddMember: addMemberToGame, onAddGuest: addGuestToGame,
           onSetAllowance: setAllowance, onSetFormat: setFormat, onSetScrambleSettings: setScrambleSettings, onSetLowdownSettings: setLowdownSettings, courseHoles, onSetMatchLength: setMatchLength, onSetTeamScoreMode: setTeamScoreMode, onSetSkinsMode: updateSkinsMode, onSetSkinsStyle: setSkinsStyle, onSetMatchTeam: setMatchTeam, anyScores,
         } satisfies OrganizerPanelProps;
         const workspaceProps = {

@@ -25,13 +25,13 @@ export function CourseChangePicker({ courseId, courseName, onDone }: {
   useEffect(() => {
     let live = true;
     (async () => {
-      const [{ data: d, error: e1 }, { data: u }] = await Promise.all([
+      const [{ data: d, error: e1 }, { data: u, error: e2 }] = await Promise.all([
         supabase.rpc("course_review_detail", { p_course_id: courseId }),
         // bounded: one row per tee of one course
         supabase.rpc("course_tee_usage", { p_course_id: courseId, p_year: new Date().getFullYear() }),
       ]);
       if (!live) return;
-      if (e1 || !d) { setErr(e1?.message || "Couldn't load this update."); return; }
+      if (e1 || e2 || !d) { setErr(e1?.message || e2?.message || "Couldn't load this update."); return; }
       setDetail(d as Detail);
       setUsage(Object.fromEntries(((u || []) as { tee_name: string; rounds: number; players: number }[]).map((r) => [r.tee_name.trim().toLowerCase(), { rounds: Number(r.rounds), players: Number(r.players) }])));
     })();

@@ -1,4 +1,6 @@
 "use client";
+import { write } from "@/lib/db-write";
+import { hit } from "@/lib/db-read";
 import { noSplit } from "@/lib/no-split";
 import { penaltyHoles, penaltyRate } from "@/lib/round-penalties";
 import { AnalyticsFilterSheet } from "@/components/analytics-filters";
@@ -555,7 +557,7 @@ function DashboardCoach({ aggregate, roundsUsed, userEmail, userId, saved, onSav
       const payload = { text: d.analysis || "", date: new Date().toISOString(), rounds: roundsUsed, scopeLabel };
       setData(payload); setState("idle");
       if (userId) {
-        supabase.from("profiles").update({ dashboard_ai: payload }).eq("id", userId).then(() => { onSaved && onSaved(); });
+        if (await write(hit(supabase.from("profiles").update({ dashboard_ai: payload }, { count: "exact" }).eq("id", userId)), "This summary couldn't be saved, so it won't be here next time")) onSaved?.();
       }
     } catch {
       setErr("Couldn't reach the analysis service. Check your connection and try again.");

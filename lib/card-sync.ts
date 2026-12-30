@@ -8,7 +8,8 @@ type MinimalClient = { from: (t: string) => any };
 
 export async function syncPlayerCard(supabase: MinimalClient, userId: string, rounds: Round[]): Promise<{ changed: boolean }> {
   const s = computeCardStats(rounds);
-  const { data: cur } = await supabase.from("player_cards").select("idx,idx_trend,form,rounds").eq("user_id", userId).maybeSingle();
+  const { data: cur, error: curErr } = await supabase.from("player_cards").select("idx,idx_trend,form,rounds").eq("user_id", userId).maybeSingle();
+  if (curErr) throw new Error(`player card not read: ${curErr.message}`);
   const same =
     cur &&
     (cur.idx == null ? null : Number(cur.idx)) === s.idx &&
@@ -20,5 +21,6 @@ export async function syncPlayerCard(supabase: MinimalClient, userId: string, ro
     { user_id: userId, idx: s.idx, idx_trend: s.idx_trend, form: s.form, rounds: s.rounds, updated_at: new Date().toISOString() },
     { onConflict: "user_id" },
   );
-  return { changed: !error };
+  if (error) throw new Error(`player card not saved: ${error.message}`);
+  return { changed: true };
 }

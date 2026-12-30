@@ -28,6 +28,7 @@ export async function checkCourseFreshness(
   opts: { courseId: string; externalId?: string; stored?: Course; force?: boolean },
 ): Promise<FreshnessResult> {
   try {
+    // quiet: every answer, "failed" included, goes back to the caller, which shows it
     const res = await fetch("/api/courses/freshness", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ courseId: opts.courseId, force: !!opts.force }),

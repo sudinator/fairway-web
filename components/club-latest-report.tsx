@@ -30,7 +30,7 @@ export function ClubLatestReport({ groupId, showEmpty = false }: { groupId: stri
     })();
     return () => { live = false; };
   }, [supabase, groupId, attempt]);
-  if (!r) return !showEmpty ? null : <div data-club-report-state style={{ color: C.sage, background: C.greenLight, padding: 16, borderRadius: 12, marginTop: 14, fontSize: 13 }}>
+  if (!r) return !showEmpty && !error ? null : <div data-club-report-state style={{ color: C.sage, background: C.greenLight, padding: 16, borderRadius: 12, marginTop: 14, fontSize: 13 }}>
     {loading ? "Loading club report…" : error || "No published club report is available for this club yet."}
     {error && <button type="button" style={{ ...btn(false), marginTop: 10, fontSize: 12 }} onClick={() => setAttempt((a) => a + 1)}>Retry</button>}
   </div>;

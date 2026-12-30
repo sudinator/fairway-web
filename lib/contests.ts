@@ -126,9 +126,11 @@ export function ftInToInches(feet: number, inches: number): number {
 export async function loadContestLines(db: { from: (t: string) => any }, gameId: string): Promise<{ label: string; hole: number; name: string; value: string }[]> {
   // bounded: one game's contests
   const { data: cs, error } = await db.from("game_contests").select("*").eq("game_id", gameId);
-  if (error || !cs?.length) return [];
+  if (error) throw new Error(error.message);   // 212.207: not "no side contests"
+  if (!cs?.length) return [];
   // bounded: one game's contest entries
-  const { data: es } = await db.from("game_contest_entries").select("*").in("contest_id", cs.map((c: Contest) => c.id));
+  const { data: es, error: esErr } = await db.from("game_contest_entries").select("*").in("contest_id", cs.map((c: Contest) => c.id));
+  if (esErr) throw new Error(esErr.message);
   const out: { label: string; hole: number; name: string; value: string }[] = [];
   (cs as Contest[]).forEach((c) => contestLeaderboard(c, ((es || []) as ContestEntry[]).filter((e) => e.contest_id === c.id && !e.voided))
     .forEach((w) => { if (w.best) out.push({ label: c.label, hole: w.hole, name: w.best.player_name, value: fmtContestValue(c.unit, w.best.value) }); }));

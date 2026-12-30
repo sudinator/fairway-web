@@ -1,5 +1,6 @@
 "use client";
 
+import { hit, quiet, readOr } from "@/lib/db-read";
 import { TeeKindsEditor } from "@/components/tee-kinds-editor";
 import { askConfirm } from "@/components/confirm";
 import { ClubPendingSignups } from "@/components/club-pending-signups";
@@ -84,8 +85,8 @@ export function GroupsPanel({ user, groups, activeGroupId, onGroupsChanged, onAc
   const [myRequests, setMyRequests] = useState<{ id: string; name: string; status: string }[]>([]);
   const loadMyRequests = useCallback(async () => {
     // bounded: one member's own club requests (a handful)
-    const { data } = await supabase.from("groups").select("id, name, status").eq("created_by", user.id).in("status", ["pending", "declined"]).order("created_at", { ascending: false });
-    setMyRequests((data || []) as { id: string; name: string; status: string }[]);
+    const data = await readOr(supabase.from("groups").select("id, name, status").eq("created_by", user.id).in("status", ["pending", "declined"]).order("created_at", { ascending: false }), "Couldn't load your club requests", null);
+    if (data) setMyRequests(data as { id: string; name: string; status: string }[]);
   }, [supabase, user.id]);
   useEffect(() => { void loadMyRequests(); }, [loadMyRequests]);
   const [renameText, setRenameText] = useState("");
@@ -133,19 +134,18 @@ export function GroupsPanel({ user, groups, activeGroupId, onGroupsChanged, onAc
       });
       if (mErr) throw mErr;
       // Notify every app admin that a request is waiting.
+      const TELL = "telling the app's admin; the request itself is saved and listed in Admin";
       // bounded: system admins (a handful)
-      const { data: admins } = await supabase.from("profiles").select("id").eq("is_admin", true);
-      const { data: meProf } = await supabase.from("profiles").select("display_name").eq("id", user.id).maybeSingle();
+      const admins = (await quiet(supabase.from("profiles").select("id").eq("is_admin", true), TELL))?.data;
+      const meProf = (await quiet(supabase.from("profiles").select("display_name").eq("id", user.id).maybeSingle(), TELL))?.data;
       const requester = (meProf?.display_name || "").trim() || (user.email || "").split("@")[0] || "A member";
       for (const a of admins || []) {
-        try {
-          await supabase.rpc("create_notification", {
+          await quiet(supabase.rpc("create_notification", {
             p_recipient: a.id,
             p_message: `Club request: "${name}" from ${requester} (${user.email}). Approve or decline it in Admin.`,
             p_detail: newNote.trim() ? `Their note: ${newNote.trim()}` : null,
             p_link: "/?tab=admin",
-          });
-        } catch {}
+          }), TELL);
       }
       await logActivity(supabase, { actor_id: user.id, actor_name: user.email || "A member", action: "group_requested", summary: `Requested a new club "${name}"` });
       setNewGroup(""); setNewNote("");
@@ -162,7 +162,7 @@ export function GroupsPanel({ user, groups, activeGroupId, onGroupsChanged, onAc
     if (!name) { setMsg("Club name cannot be blank."); return; }
     setBusy(true); setMsg(null);
     try {
-      const { error } = await supabase.from("groups").update({ name }).eq("id", active.id);
+      const { error } = await hit(supabase.from("groups").update({ name }, { count: "exact" }).eq("id", active.id));
       if (error) throw error;
       setRenaming(false);
       await onGroupsChanged();
@@ -257,7 +257,7 @@ export function GroupsPanel({ user, groups, activeGroupId, onGroupsChanged, onAc
     }
     setBusy(true); setMsg(null);
     try {
-      const { error } = await supabase.from("group_members").update(patch).eq("id", m.id);
+      const { error } = await hit(supabase.from("group_members").update(patch, { count: "exact" }).eq("id", m.id));
       if (error) throw error;
       const who = m.profiles?.display_name || m.email;
       if (patch.status === "removed") {

@@ -4,6 +4,7 @@
 // a scorecard-shaped review where every cell can be changed → Save hands a Course to the caller once the checks pass
 // (lib/scorecard-scan: 18 pars + stroke index, a rated tee, printed totals matching). Photos are shrunk on the phone
 // before upload and never stored.
+import { quiet } from "@/lib/db-read";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase";
 import { C } from "@/lib/golf";
@@ -45,8 +46,8 @@ export function ScorecardScan({ by: byIn, onCourse, onCancel }: { by?: string | 
   useEffect(() => {   // "checked by Amit" on the saved course
     if (byIn) return;
     let live = true;
-    (async () => { try { const { data: { user } } = await supabase.auth.getUser(); if (!user) return; const { data } = await supabase.from("profiles").select("display_name").eq("id", user.id).maybeSingle();   // bounded: one row
-      if (live && data?.display_name) setBy(String(data.display_name)); } catch { /* name is cosmetic */ } })();
+    (async () => { try { const { data: { user } } = await supabase.auth.getUser(); if (!user) return; const r = await quiet(supabase.from("profiles").select("display_name").eq("id", user.id).maybeSingle(), "the name beside \"checked by\"");   // bounded: one row
+      if (live && r?.data?.display_name) setBy(String(r.data.display_name)); } catch { /* quiet: the name beside "checked by" */ } })();
     return () => { live = false; };
   }, [supabase, byIn]);
   const [files, setFiles] = useState<Picked[]>([]);

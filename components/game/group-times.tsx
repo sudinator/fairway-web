@@ -2,6 +2,7 @@
 // 212.198 (owner, Dec 27): "the posted tee times should match the groups assigned, ie group 1 gets the first tee time, group
 // 2 the second, and so on". The tee time a game was made from holds the times, in the order they were entered; group n
 // plays the nth. One provider reads them; every screen that names a group asks here (0264 applies the same rule in notices).
+import { readOr } from "@/lib/db-read";
 import React, { createContext, useContext, useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase";
 import { C } from "@/lib/golf";
@@ -23,7 +24,7 @@ export function GroupTimesFor({ teeTimeId, gameId, children }: { teeTimeId?: str
     void (async () => {
       // bounded: one tee time
       const q = supabase.from("tee_times").select("tee_off_times");
-      const { data } = await (teeTimeId ? q.eq("id", teeTimeId) : q.eq("game_id", gameId!)).limit(1);
+      const data = await readOr((teeTimeId ? q.eq("id", teeTimeId) : q.eq("game_id", gameId!)).limit(1), "Couldn't load the groups' tee times", null);
       const t = (data as { tee_off_times: string[] | null }[] | null)?.[0]?.tee_off_times?.filter((x) => x.trim());
       if (!off && t?.length) setTimes(t);
     })();
@@ -53,11 +54,12 @@ export function TeeTimeGroups({ gameId, times }: { gameId: string; times: string
   useEffect(() => {
     let off = false;
     void (async () => {
-      const { data: g } = await supabase.from("games").select("players_notified_at").eq("id", gameId).maybeSingle();
+      const FAIL = "Couldn't load the groups";
+      const g = await readOr(supabase.from("games").select("players_notified_at").eq("id", gameId).maybeSingle(), FAIL, null);
       if (!(g as { players_notified_at: string | null } | null)?.players_notified_at) return;
       // bounded: one game's players
-      const { data } = await supabase.from("game_players").select("display_name, tee_group, no_show").eq("game_id", gameId);
-      if (!off) setRows((data ?? []) as typeof rows);
+      const data = await readOr(supabase.from("game_players").select("display_name, tee_group, no_show").eq("game_id", gameId), FAIL, null);
+      if (!off && data) setRows(data as typeof rows);
     })();
     return () => { off = true; };
   }, [gameId]);
@@ -74,4 +76,10 @@ export function TeeTimeGroups({ gameId, times }: { gameId: string; times: string
       ))}
     </div>
   );
+}
+
+/** 212.207 (owner, Dec 30): under a list of players to pick from — who isn't in it, and how to change that. */
+export function TeeOutLine({ names }: { names: string[] }) {
+  if (!names.length) return null;
+  return <div data-tee-out style={{ color: C.sage, fontSize: 12, lineHeight: 1.45, padding: "8px 0" }}>Out on the tee time: {[...names].sort((a, b) => a.localeCompare(b)).join(", ")}. To add one, mark them In there first.</div>;
 }

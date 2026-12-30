@@ -59,7 +59,7 @@ assertEqual(r.attention, true);
 r = describeCourseApiFreshness(row({ last_status: "ok", last_success_at: "2026-09-10T12:00:00Z", last_checked_at: "2026-09-10T12:00:00Z", last_http_status: 200 }), now);
 assert(r.text.includes("3 weeks ago"), r.text);
 
-// Loader: dedupes, drops blanks, never throws.
+// Loader: dedupes, drops blanks; 212.207: a failed read throws, so it is never told as "not yet verified".
 (async () => {
   const calls: unknown[] = [];
   const ok = { rpc: async (_n: string, a: Record<string, unknown>) => { calls.push(a); return { data: [row({ provider_id: "a", last_status: "ok" })], error: null }; } };
@@ -69,8 +69,8 @@ assert(r.text.includes("3 weeks ago"), r.text);
   const empty = await loadCourseApiStatus(ok, [null, ""]);
   assertEqual(empty.size, 0); assertEqual(calls.length, 1);
   const broken = { rpc: async () => { throw new Error("network"); } };
-  assertEqual((await loadCourseApiStatus(broken, ["a"])).size, 0);
+  assertEqual(await loadCourseApiStatus(broken, ["a"]).then(() => "read", (e) => (e as Error).message), "network");
   const denied = { rpc: async () => ({ data: null, error: { message: "permission denied" } }) };
-  assertEqual((await loadCourseApiStatus(denied, ["a"])).size, 0);
+  assertEqual(await loadCourseApiStatus(denied, ["a"]).then(() => "read", (e) => (e as Error).message), "permission denied");
   console.log("course-api-status tests passed");
 })().catch((e) => { console.error(e); process.exit(1); });

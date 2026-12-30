@@ -1,4 +1,5 @@
 "use client";
+import { readOr } from "@/lib/db-read";
 import { notifyError } from "@/components/toast";
 import { askConfirm } from "@/components/confirm";
 // "1 sign-up waiting" for a club's admins (208.0). Only possible duplicates who came through THIS club's
@@ -18,8 +19,8 @@ export function ClubPendingSignups({ groupId, groupName }: { groupId: string; gr
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const load = useCallback(async () => {
-    const { data } = await rpcAll(supabase, "club_pending_signups", { p_group: groupId }, "id");
-    setRows((data || []) as Held[]);
+    const data = await readOr(rpcAll<any>(supabase, "club_pending_signups", { p_group: groupId }, "id"), "Couldn't check for new sign-ups", null);
+    if (data) setRows(data as Held[]);
   }, [supabase, groupId]);
   useEffect(() => { void load(); }, [load]);
   if (!rows.length) return null;

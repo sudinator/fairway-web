@@ -1,4 +1,7 @@
 "use client";
+import { failureMessage } from "@/lib/errors";
+import { LoadNotice, useLoad } from "@/components/load-notice";
+import { hit, must, mustAll, quiet, readOr } from "@/lib/db-read";
 import { notifyError } from "@/components/toast";
 import { inOrder, spotsOf, teeField, waitingInMatches, waitingSentence } from "@/lib/tee-field";
 import { TeeTimeGroups } from "@/components/game/group-times";
@@ -116,70 +119,60 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
   const [dlDone, setDlDone] = useState(false);
   const [actionErr, setActionErr] = useState<string | null>(null);
 
+  // 212.207 (owner, Dec 29): everything is read before anything on screen changes. Each read used to turn a failure into an empty list:
+  // "Nothing here yet", everybody "not responded" — and an organizer's In tapped then saved the member without their guests.
+  const ls = useLoad();
+  const runLoad = ls.run;
   const load = useCallback(async () => {
     setLoading(true);
-    // 210.4: paged — a club's tee times and RSVPs grow every week.
-    let tt: any[] = [];
-    try { tt = await fetchAll<any>((f, t) => supabase.from("tee_times").select("*").eq("group_id", activeGroupId).order("play_date", { ascending: false }).order("id").range(f, t)); } catch { tt = []; }
-    const list = tt as TeeTime[];
-    setTees(list);
-    // A tee time linked to a FINISHED game is done regardless of its date — a finalized game supersedes.
-    const gameIds = Array.from(new Set(list.map((t) => t.game_id).filter(Boolean))) as string[];
-    if (gameIds.length) {
-      let gs: any[] = [];
-      try { gs = (await fetchAllIn<any>(supabase, "games", "id", gameIds)).filter((g: any) => g.status === "ended"); } catch { gs = []; }
-      setEndedGameIds(new Set(gs.map((g) => g.id)));
-      setEndedGames(Object.fromEntries(gs.map((g) => [g.id, { name: String(g.name || ""), game_type: String(g.game_type || "") }])));
-    } else { setEndedGameIds(new Set()); setEndedGames({}); }
-    const ids = list.map((t) => t.id);
-    if (ids.length) {
-      let rs: any[] = [];
-      try { rs = await fetchAllIn<any>(supabase, "tee_time_rsvps", "tee_time_id", ids); } catch { rs = []; }
-      setRsvps(rs as Rsvp[]);
-      // 212.177: the Cup a tee time is for, and the session it feeds
-      try { setCupSessions((await fetchAllIn<any>(supabase, "competition_sessions", "tee_time_id", ids)) as CupSessionLite[]); } catch { setCupSessions([]); }
-      // 212.179: who is invited to the invite-only ones
-      const invIds = list.filter((t) => t.invite_only).map((t) => t.id);
-      try {
-        const rows = invIds.length ? (await fetchAllIn<any>(supabase, "tee_time_invites", "tee_time_id", invIds)) as { tee_time_id: string; user_id: string }[] : [];
-        const m: Record<string, string[]> = {};
-        for (const r of rows) (m[r.tee_time_id] ||= []).push(r.user_id);
-        setInvites(m);
-      } catch { setInvites({}); }
-    } else { setRsvps([]); setCupSessions([]); setInvites({}); }
-    try {
-      const { data: g } = await supabase.from("groups").select("tee_kinds").eq("id", activeGroupId).maybeSingle();
-      const k = kindsFor((g as { tee_kinds?: unknown } | null)?.tee_kinds); clubKinds = k; setKinds(k);
-    } catch { clubKinds = DEFAULT_KINDS; setKinds(DEFAULT_KINDS); }
-    try {
-      // bounded: one club's Cups
-      const { data: cs } = await supabase.from("competitions").select("id, name, status, created_by").eq("group_id", activeGroupId);
-      setCupNames(Object.fromEntries(((cs || []) as CupLite[]).map((c) => [c.id, c.name])));
-      setCupOwners(Object.fromEntries(((cs || []) as CupLite[]).map((c) => [c.id, c.created_by ?? null])));
-      const ids = ((cs || []) as CupLite[]).map((c) => c.id);
-      const { data: cp } = ids.length ? await supabase.from("competition_players").select("competition_id, user_id").in("competition_id", ids) : { data: [] as any[] };   // bounded: a club's Cup rosters
-      const rs: Record<string, Set<string>> = {};
-      for (const r of (cp || []) as { competition_id: string; user_id: string }[]) (rs[r.competition_id] ||= new Set()).add(r.user_id);
-      setCupRosters(rs);
-    } catch { setCupNames({}); }
-    const rpc = await rpcAll(supabase, "group_roster", { p_group: activeGroupId }, "id");
-    setMembers(((rpc.data as any[]) || []).map((m) => ({ id: m.id, display_name: m.display_name, avatar_url: m.avatar_url, handicap_index: m.handicap_index })));
-    // bounded: one club's course library
-    const { data: fc } = await supabase.from("favorite_courses").select("name, data").eq("group_id", effectiveGroupId(activeGroupId));
-    const cmap: Record<string, { slope: number; rating: number; par: number }> = {};
-    (fc || []).forEach((row: any) => {
-      const d = row?.data || {};
-      let holes = d.holes; const tees = Array.isArray(d.tees) ? d.tees : [];
-      if ((!holes || !holes.length) && tees.length) { const t = tees.find((x: any) => x.holes && x.holes.length); if (t) holes = t.holes; }
-      const tee = tees[0];
-      const par = Array.isArray(holes) ? holes.reduce((sum: number, h: any) => sum + (h.par || 0), 0) : (d.par || null);
-      if (tee && tee.rating != null && tee.slope != null && par) cmap[row.name] = { slope: Number(tee.slope), rating: Number(tee.rating), par: Number(par) };
+    await runLoad(activeGroupId, async () => {
+      // 210.4: paged — a club's tee times and RSVPs grow every week.
+      const list = await fetchAll<any>((f, t) => supabase.from("tee_times").select("*").eq("group_id", activeGroupId).order("play_date", { ascending: false }).order("id").range(f, t)) as TeeTime[];
+      const ids = list.map((t) => t.id), gameIds = Array.from(new Set(list.map((t) => t.game_id).filter(Boolean))) as string[], invIds = list.filter((t) => t.invite_only).map((t) => t.id);
+      const inIds = <T,>(table: string, col: string, of: string[]): Promise<T[]> => (of.length ? fetchAllIn<T>(supabase, table, col, of) : Promise.resolve([]));
+      const [games, rs, sessions, invited, club, cs, roster, fc, act] = await Promise.all([
+        inIds<any>("games", "id", gameIds), inIds<Rsvp>("tee_time_rsvps", "tee_time_id", ids),
+        inIds<CupSessionLite>("competition_sessions", "tee_time_id", ids),   // 212.177: the Cup a tee time is for, and the session it feeds
+        inIds<{ tee_time_id: string; user_id: string }>("tee_time_invites", "tee_time_id", invIds),   // 212.179: who is invited to the invite-only ones
+        must(supabase.from("groups").select("tee_kinds").eq("id", activeGroupId).maybeSingle()),
+        must(supabase.from("competitions").select("id, name, status, created_by").eq("group_id", activeGroupId)),   // bounded: one club's Cups
+        must(rpcAll<any>(supabase, "group_roster", { p_group: activeGroupId }, "id")),
+        // these two don't decide who is playing: without them the course handicaps or the history wait, and sign-ups still work
+        readOr(supabase.from("favorite_courses").select("name, data").eq("group_id", effectiveGroupId(activeGroupId)), "Couldn't load the course handicaps", null),   // bounded: one club's course library
+        readOr(supabase.from("group_activity").select("*").eq("group_id", activeGroupId).like("action", "tt%").order("created_at", { ascending: false }).limit(300), "Couldn't load the sign-up history", null),
+      ]);
+      const cups = (cs || []) as CupLite[], cupIds = cups.map((c) => c.id);
+      const cp = cupIds.length ? await must(supabase.from("competition_players").select("competition_id, user_id").in("competition_id", cupIds)) : [];   // bounded: a club's Cup rosters
+      const rosters: Record<string, Set<string>> = {};
+      for (const r of (cp || []) as { competition_id: string; user_id: string }[]) (rosters[r.competition_id] ||= new Set()).add(r.user_id);
+      const inv: Record<string, string[]> = {};
+      for (const r of invited) (inv[r.tee_time_id] ||= []).push(r.user_id);
+      const cmap: Record<string, { slope: number; rating: number; par: number }> = {};
+      (fc || []).forEach((row: any) => {
+        const d = row?.data || {};
+        let holes = d.holes; const tees = Array.isArray(d.tees) ? d.tees : [];
+        if ((!holes || !holes.length) && tees.length) { const t = tees.find((x: any) => x.holes && x.holes.length); if (t) holes = t.holes; }
+        const tee = tees[0];
+        const par = Array.isArray(holes) ? holes.reduce((sum: number, h: any) => sum + (h.par || 0), 0) : (d.par || null);
+        if (tee && tee.rating != null && tee.slope != null && par) cmap[row.name] = { slope: Number(tee.slope), rating: Number(tee.rating), par: Number(par) };
+      });
+      return () => {
+        const ended = games.filter((g: any) => g.status === "ended");   // a tee time linked to a FINISHED game is done regardless of its date
+        clubKinds = kindsFor((club as { tee_kinds?: unknown } | null)?.tee_kinds); setKinds(clubKinds);
+        setTees(list); setRsvps(rs); setCupSessions(sessions); setInvites(inv);
+        setEndedGameIds(new Set(ended.map((g: any) => g.id)));
+        setEndedGames(Object.fromEntries(ended.map((g: any) => [g.id, { name: String(g.name || ""), game_type: String(g.game_type || "") }])));
+        setCupNames(Object.fromEntries(cups.map((c) => [c.id, c.name]))); setCupOwners(Object.fromEntries(cups.map((c) => [c.id, c.created_by ?? null]))); setCupRosters(rosters);
+        setMembers(((roster || []) as any[]).map((m) => ({ id: m.id, display_name: m.display_name, avatar_url: m.avatar_url, handicap_index: m.handicap_index })));
+        if (fc) setCourseData(cmap); if (act) setActivity(act as any[]);
+      };
     });
-    setCourseData(cmap);
-    const { data: act } = await supabase.from("group_activity").select("*").eq("group_id", activeGroupId).like("action", "tt%").order("created_at", { ascending: false }).limit(300);
-    setActivity((act || []) as any[]);
     setLoading(false);
-  }, [activeGroupId]);
+  }, [activeGroupId, runLoad]);
+  // another club's list never stands in for this one's
+  useEffect(() => { setTees([]); setRsvps([]); setMembers([]); setInvites({}); setCupSessions([]); }, [activeGroupId]);
+  /** While the last read failed, nothing that depends on who has answered may be changed (mockup 12). */
+  const locked = (): boolean => { if (!ls.failed) return false; notifyError("The sign-ups couldn't be refreshed. Tap Try again first."); return true; };
   useEffect(() => { load(); }, [load]);
 
   // Real-time: reflect other people's changes (new tee times, RSVPs, waitlist, cancellations, reordering)
@@ -228,6 +221,7 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
   // filtered out of the Money log so they don't bleed into it.
   // 212.179: invite more / open to the club (the poster or an admin; the RPCs check)
   const inviteMore = async (tt: TeeTime, ids: string[]) => {
+    if (locked()) return;
     if (!ids.length) { setInviteMoreOpen(false); return; }
     setBusy(true); setActionErr(null);
     const { data, error } = await supabase.rpc("invite_tee_time_members", { p_tee: tt.id, p_ids: ids });
@@ -237,6 +231,7 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
     setInviteMoreOpen(false); setInviteMorePicked(new Set()); await load();
   };
   const openToClub = async (tt: TeeTime) => {
+    if (locked()) return;
     if (!(await askConfirm("Open this tee time to the whole club? Everyone in the club will see it and get the notice; the responses so far stay."))) return;
     setBusy(true); setActionErr(null);
     const { error } = await supabase.rpc("open_tee_time_to_club", { p_tee: tt.id });
@@ -247,10 +242,11 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
   };
 
   async function logTee(action: string, summary: string, meta: Record<string, any>) {
-    try { await supabase.from("group_activity").insert({ group_id: activeGroupId, actor_user_id: user.id, action, summary, meta }); } catch { /* logging never blocks the action */ }
+    await quiet(supabase.from("group_activity").insert({ group_id: activeGroupId, actor_user_id: user.id, action, summary, meta }), "tee time log");
   }
 
   async function submitRsvp(tt: TeeTime, choice: "in" | "out" | "maybe", guestNames: string[]) {
+    if (locked()) return;
     setBusy(true); setActionErr(null);
     const { error } = await supabase.rpc("upsert_tee_time_rsvp", {
       p_tee_time: tt.id, p_user: user.id, p_choice: choice, p_guest_names: choice === "in" ? guestNames : [],
@@ -261,6 +257,7 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
     setBusy(false); setRsvpOpen(false); await load();
   }
   async function orgSetRsvp(tt: TeeTime, memberId: string, choice: "in" | "out" | "maybe") {
+    if (locked()) return;
     setBusy(true); setActionErr(null);
     const existing = rsvpsFor(tt.id).find((r) => r.user_id === memberId);
     // Server assigns a collision-safe signup order for first-time RSVPs; edits retain the original order.
@@ -272,13 +269,15 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
     setBusy(false); await load();
   }
   async function cancelTeeTime(tt: TeeTime) {
+    if (locked()) return;
     setBusy(true); setActionErr(null);
-    const { error } = await supabase.from("tee_times").update({ status: "cancelled" }).eq("id", tt.id);
+    const { error } = await hit(supabase.from("tee_times").update({ status: "cancelled" }, { count: "exact" }).eq("id", tt.id));
     if (error) { setBusy(false); setActionErr("Couldn't cancel this tee time — please try again."); return; }
     await logTee("tt_cancelled", `cancelled tee time #${tt.seq ?? "?"} (${teeName(tt)})`, { tee_time_id: tt.id, seq: tt.seq });
     setBusy(false); setScreen("list"); await load();
   }
   async function setCaptain(tt: TeeTime, memberId: string | null) {
+    if (locked()) return;
     setBusy(true); setActionErr(null);
     const { error } = await supabase.rpc("set_tee_time_captain", { p_tee_time_id: tt.id, p_new_captain: memberId });
     if (error) { setBusy(false); setActionErr(error.message?.includes("In for this round") ? "That player needs to RSVP \u201cIn\u201d before they can be captain." : error.message?.includes("Not authorized") ? "Only an admin, the tee-time creator, or the current captain can set the captain." : "Couldn't update the captain — please try again."); return; }
@@ -286,10 +285,11 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
     setBusy(false); setCaptainPickerOpen(false); await load();
   }
   async function promote(tt: TeeTime, memberId: string) {
+    if (locked()) return;
     const list = inList(tt.id);
     const minOrder = Math.min(...list.map((r) => r.signup_order || 0));
     setBusy(true); setActionErr(null);
-    const { error } = await supabase.from("tee_time_rsvps").update({ signup_order: minOrder - 1 }).eq("tee_time_id", tt.id).eq("user_id", memberId);
+    const { error } = await hit(supabase.from("tee_time_rsvps").update({ signup_order: minOrder - 1 }, { count: "exact" }).eq("tee_time_id", tt.id).eq("user_id", memberId));
     if (error) { setBusy(false); setActionErr("Couldn't move that member up — please try again."); return; }
     await logTee("tt_promote", `moved ${shortName(memberOf(memberId)?.display_name || "a member")} up from the waitlist for tee time #${tt.seq ?? "?"}`, { tee_time_id: tt.id, seq: tt.seq, target_user_id: memberId });
     setBusy(false); await load();
@@ -299,6 +299,7 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
   // spot. The field/waitlist split recomputes by signup order on reload, so the
   // next waitlisted member moves into the field automatically.
   async function dropGuest(tt: TeeTime, memberId: string, guestIdx: number) {
+    if (locked()) return;
     const r = rsvpsFor(tt.id).find((x) => x.user_id === memberId);
     if (!r || !r.guest_names || guestIdx < 0 || guestIdx >= r.guest_names.length) return;
     const gname = r.guest_names[guestIdx] || "Guest";
@@ -306,16 +307,17 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
     if (typeof window !== "undefined" && !(await askConfirm(`Remove guest "${gname}" from ${hostName}'s signup? This frees a spot for the waitlist.`))) return;
     const next = r.guest_names.filter((_, i) => i !== guestIdx);
     setBusy(true); setActionErr(null);
-    const { error } = await supabase.from("tee_time_rsvps").update({ guest_names: next }).eq("tee_time_id", tt.id).eq("user_id", memberId);
+    const { error } = await hit(supabase.from("tee_time_rsvps").update({ guest_names: next }, { count: "exact" }).eq("tee_time_id", tt.id).eq("user_id", memberId));
     if (error) { setBusy(false); setActionErr("Couldn't remove that guest — please try again."); return; }
     await logTee("tt_guest_removed", `removed ${shortName(hostName)}'s guest "${gname}" from tee time #${tt.seq ?? "?"}`, { tee_time_id: tt.id, seq: tt.seq, target_user_id: memberId, guest_name: gname });
     if (memberId !== user.id) {
-      try { await supabase.rpc("create_notification", { p_recipient: memberId, p_message: `An organizer removed your guest "${gname}" from tee time #${tt.seq ?? "?"} (${teeName(tt)}) to free a spot.`, p_group_id: activeGroupId }); } catch { /* notification is best-effort */ }
+      await quiet(supabase.rpc("create_notification", { p_recipient: memberId, p_message: `An organizer removed your guest "${gname}" from tee time #${tt.seq ?? "?"} (${teeName(tt)}) to free a spot.`, p_group_id: activeGroupId }), "telling the member");
     }
     setBusy(false); await load();
   }
-  const copyExport = async (tt: TeeTime) => { try { await navigator.clipboard.writeText(teeExport(tt, inList(tt.id), memberOf, courseData, activeGroupName)); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { /* clipboard unavailable */ } };
+  const copyExport = async (tt: TeeTime) => { if (locked()) return; try { await navigator.clipboard.writeText(teeExport(tt, inList(tt.id), memberOf, courseData, activeGroupName)); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { /* clipboard unavailable */ } };
   const copyReminder = async (tt: TeeTime) => {
+    if (locked()) return;
     const respondedIds = new Set(rsvpsFor(tt.id).map((r) => r.user_id));
     const notResponded = fieldFor(tt).filter((m) => !respondedIds.has(m.id)).length;
     try { await navigator.clipboard.writeText(teeReminderExport(tt, inList(tt.id), notResponded, activeGroupName)); setRemindCopied(true); setTimeout(() => setRemindCopied(false), 2000); } catch { /* clipboard unavailable */ }
@@ -329,12 +331,12 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
       const { data: code, error } = await supabase.rpc("create_group_invite_multi", {
         invite_group: activeGroupId, invite_role: "member", hours: 336, uses: null,
       });
-      if (error || !code) { setBusy(false); return; }
+      if (error || !code) { setBusy(false); notifyError(failureMessage("Couldn't make the invite link", error)); return; }
       const origin = (typeof window !== "undefined" && window.location?.origin) ? window.location.origin : "https://birdienumnum.vercel.app";
       const link = `${origin}/join/${code}?tt=${tt.id}`;
       await navigator.clipboard.writeText(teeSignupExport(tt, link, activeGroupName));
       setSignupCopied(true); setTimeout(() => setSignupCopied(false), 2000);
-    } catch { /* clipboard/rpc unavailable */ }
+    } catch (e) { notifyError(failureMessage("Couldn't copy the invite", e as Error)); }
     setBusy(false);
   };
 
@@ -345,7 +347,7 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
   // once tee times have loaded, jump straight to that tee time and open its RSVP
   // window (unless it's cancelled or already in the past). Fires only once.
   useEffect(() => {
-    if (loading || dlDone || !initialTeeId) return;
+    if (loading || !ls.at || ls.failed || dlDone || !initialTeeId) return;   // 212.207: a failed load keeps the link waiting for Try again
     const t = tees.find((x) => x.id === initialTeeId);
     if (t) {
       setSelId(t.id); setDetailTab("info"); setScreen("detail");
@@ -353,7 +355,7 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
     }
     setDlDone(true);
     onConsumedDeepLink?.();
-  }, [loading, dlDone, initialTeeId, tees]);
+  }, [loading, ls.at, ls.failed, dlDone, initialTeeId, tees]);
 
   // ---------------- CREATE ----------------
   if (screen === "create") return <CreateForm user={user} groupId={activeGroupId} members={members} kinds={kinds} invited={editId ? invites[editId] || [] : []} lockedToCup={!!editId && cupSessions.some((x) => x.tee_time_id === editId)} editing={editId ? tees.find((t) => t.id === editId) || null : null} existingSeqs={tees.map((t) => t.seq).filter((n): n is number => n != null)} onCancel={() => { setEditId(null); setScreen("list"); }} onCreated={async () => { setEditId(null); setScreen("list"); await load(); }} />;
@@ -383,17 +385,18 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
     // and responses forward to build a game for the Ryder Cup session, with the teams recognized"): the sign-ups are the
     // field, the Cup's roster gives the teams, the captains' pairings (if set) the groups, the session its format and name.
     const spawnCupGame = async () => {
+    if (locked()) return;
       const session = cupSessions.find((x) => x.tee_time_id === sel.id);
       if (!session) return;
       setBusy(true); setActionErr(null);
       try {
-        const [{ data: comp }, { data: full }, { data: rosterRows }, { data: planRow }] = await Promise.all([
+        const [comp, full, rosterRows, planRow] = await mustAll([   // 212.207: a plan that failed to load made the game without the captains' matchups
           supabase.from("competitions").select("id, name, team_a_name, team_b_name, schedule_status").eq("id", session.competition_id).maybeSingle(),
           supabase.from("competition_sessions").select("*").eq("id", session.id).maybeSingle(),
           supabase.from("competition_players").select("user_id, team_key, display_name").eq("competition_id", session.competition_id),   // bounded: one Cup's roster
           supabase.from("competition_session_pairings").select("matches, play_along, a_confirmed_at, b_confirmed_at").eq("session_id", session.id).maybeSingle(),
         ]);
-        if (!comp || !full) throw new Error("Couldn't load the Cup session.");
+        if (!comp || !full) { setActionErr("This Ryder Cup session no longer exists."); return; }
         if (full.game_id) { onOpenGame?.(full.game_id); return; }   // already set up — open it
         const rr = (rosterRows || []) as { user_id: string; team_key: "A" | "B"; display_name: string | null }[];
         const teamOf: Record<string, "A" | "B"> = Object.fromEntries(rr.map((p) => [p.user_id, p.team_key]));
@@ -420,16 +423,16 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
         const participantTeams: Record<string, "A" | "B"> = { ...teamOf };   // every roster member has a team, so anyone added later scores on the right side
         onSpawnGame?.({
           teeTimeId: sel.id, lineup: lineup ?? undefined,
-          playDate: full.play_date || sel.play_date, course: sel.course, memberIds: members, rosterIds: rr.map((p) => p.user_id), guests: [],
+          playDate: full.play_date || sel.play_date, course: sel.course, memberIds: members, rosterIds: rr.map((p) => p.user_id), outIds: outs.map((r) => r.user_id), guests: [],
           name: `${comp.name} · ${full.name}`, gameType: full.format,
           teamNames: { A: comp.team_a_name, B: comp.team_b_name }, participantTeams,
           competitionSession: { sessionId: full.id, competitionId: comp.id, name: full.name, sessionOrder: full.session_order, format: full.format,
             scrambleTeamSize: full.format === "scramble" || full.format === "lowdown" ? (full.scramble_team_size ?? 2) : undefined, lowdownCount: full.format === "lowdown" ? (full.lowdown_count ?? 1) : undefined,
             playDate: full.play_date, pointsPerMatch: Number(full.points_per_match), plannedMatchCount: Number(full.planned_match_count || 0) },
         });
-      } catch (e) { setActionErr(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
+      } catch (e) { setActionErr(failureMessage("Couldn't create the game", e as Error)); } finally { setBusy(false); }
     };
-    const spawnGame = () => onSpawnGame?.({ teeTimeId: sel.id, course: sel.course, playDate: sel.play_date, memberIds: fieldIns.map((r) => r.user_id), guests: fieldIns.flatMap((r) => (r.guest_names || []).map((name) => ({ name, sponsorUserId: r.user_id }))) });
+    const spawnGame = () => { if (locked()) return; onSpawnGame?.({ teeTimeId: sel.id, course: sel.course, playDate: sel.play_date, memberIds: fieldIns.map((r) => r.user_id), outIds: outs.map((r) => r.user_id), guests: fieldIns.flatMap((r) => (r.guest_names || []).map((name) => ({ name, sponsorUserId: r.user_id }))) }); };
 
     const memberRow = (r: Rsvp, showOrg: boolean, wait?: boolean) => {
       const m = memberOf(r.user_id);
@@ -484,6 +487,7 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
           {sel.status === "cancelled" ? <div style={{ marginTop: 8, display: "inline-block", background: "rgba(184,58,46,0.3)", borderRadius: 6, padding: "2px 8px", fontSize: 11, fontWeight: 800 }}>CANCELLED</div> : null}
         </div>
 
+        <LoadNotice state={ls} what="tee times" extra="You can’t change sign-ups until it reloads." onRetry={load} />
         {actionErr && (
           <div onClick={() => setActionErr(null)} style={{ background: "rgba(184,58,46,0.18)", border: `1px solid ${C.birdie}`, color: "#ffd9cf", borderRadius: 10, padding: "10px 12px", margin: "10px 0", fontSize: 12.5, cursor: "pointer" }}>
             {actionErr} <span style={{ opacity: 0.7 }}>(tap to dismiss)</span>
@@ -699,7 +703,8 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
         ))}
       </div>
 
-      {loading ? <div style={{ color: C.sage, textAlign: "center", padding: 40 }}>Loading tee times…</div> : (
+      <LoadNotice state={ls} what="tee times" extra="You can’t change sign-ups until it reloads." onRetry={load} />
+      {!ls.at ? (ls.failed ? null : <div style={{ color: C.sage, textAlign: "center", padding: 40 }}>Loading tee times…</div>) : (
         <>
           {filter === "upcoming" && pending.length > 0 && (
             <>
@@ -841,7 +846,7 @@ function CreateForm({ user, groupId, editing, existingSeqs, members, kinds, invi
     let live = true;
     void (async () => {
       // bounded: one club's Cups that aren't finished
-      const { data } = await supabase.from("competitions").select("id, name, status").eq("group_id", groupId).neq("status", "complete").order("start_date", { ascending: false });
+      const data = await readOr(supabase.from("competitions").select("id, name, status").eq("group_id", groupId).neq("status", "complete").order("start_date", { ascending: false }), "Couldn't load the Ryder Cups", []);
       if (live) setCups(((data || []) as CupLite[]));
     })();
     return () => { live = false; };
@@ -855,7 +860,7 @@ function CreateForm({ user, groupId, editing, existingSeqs, members, kinds, invi
   useEffect(() => {
     (async () => {
       // bounded: one club's course library
-      const { data } = await supabase.from("favorite_courses").select("name").eq("group_id", effectiveGroupId(groupId));
+      const data = await readOr(supabase.from("favorite_courses").select("name").eq("group_id", effectiveGroupId(groupId)), "Couldn't load the club's courses", []);
       const names = Array.from(new Set(((data as any[]) || []).map((c) => c.name).filter(Boolean)));
       setCourses(names);
     })();
@@ -936,7 +941,7 @@ function CreateForm({ user, groupId, editing, existingSeqs, members, kinds, invi
       // 212.179: the audience changes go through the RPCs — switching TO invite-only inserts the invites before the flag
       // flips (so the trigger keeps the invited members' RSVPs); switching back to the club tells the rest of the club.
       const wasInvite = !!editing.invite_only;
-      const { error } = await supabase.from("tee_times").update({ ...(wasInvite === inviteOnly ? { invite_only: inviteOnly } : {}), competition_id: cupId, kind, title: title.trim() || null, course: course || null, play_date: date, tee_off_times: parsedTimes, signup_deadline: deadline ? new Date(deadline + "T23:59:59.999").toISOString() : null, max_spots: cap, notes: notes.trim() || null, updated_at: new Date().toISOString() }).eq("id", editing.id);
+      const { error } = await hit(supabase.from("tee_times").update({ ...(wasInvite === inviteOnly ? { invite_only: inviteOnly } : {}), competition_id: cupId, kind, title: title.trim() || null, course: course || null, play_date: date, tee_off_times: parsedTimes, signup_deadline: deadline ? new Date(deadline + "T23:59:59.999").toISOString() : null, max_spots: cap, notes: notes.trim() || null, updated_at: new Date().toISOString() }, { count: "exact" }).eq("id", editing.id));
       if (!error && inviteOnly && (newInvites.length || !wasInvite)) {
         const r = await supabase.rpc("invite_tee_time_members", { p_tee: editing.id, p_ids: newInvites, p_make_invite_only: !wasInvite });
         if (r.error) { setBusy(false); setErr(r.error.message); return; }
@@ -976,7 +981,7 @@ function CreateForm({ user, groupId, editing, existingSeqs, members, kinds, invi
     setBusy(false);
     const assignedSeq = (created as any)?.seq ?? seq; // DB-assigned number is authoritative
     const nm = (title.trim() || [kindOf(kind).label, shortCourse(course || null), shortDate(date)].filter(Boolean).join(" \u00b7 "));
-    try { await supabase.from("group_activity").insert({ group_id: groupId, actor_user_id: user.id, action: "tt_posted", summary: `posted tee time #${assignedSeq} (${nm})`, meta: { tee_time_id: (created as any)?.id, seq: assignedSeq } }); } catch { /* logging never blocks the post */ }
+    await quiet(supabase.from("group_activity").insert({ group_id: groupId, actor_user_id: user.id, action: "tt_posted", summary: `posted tee time #${assignedSeq} (${nm})`, meta: { tee_time_id: (created as any)?.id, seq: assignedSeq } }), "tee time log");
     clearFormDraft(teeDraftKey); // posted — drop the local draft
     onCreated();
   }

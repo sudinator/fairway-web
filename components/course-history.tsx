@@ -1,4 +1,5 @@
 "use client";
+import { quiet } from "@/lib/db-read";
 import { notifyError } from "@/components/toast";
 import { askConfirm } from "@/components/confirm";
 // Course history and restore (207.0). Every version of a shared course (course_versions, 0186), newest
@@ -39,7 +40,7 @@ export function CourseHistory({ courseId, clubs, canRestore, onRestored }: { cou
     const ids = Array.from(new Set((data || []).map((r: any) => r.actor).filter(Boolean)));
     if (ids.length) {
       // bounded: the people named in one course's history
-      const { data: ps } = await supabase.from("profiles").select("id, display_name").in("id", ids);
+      const ps = (await quiet(supabase.from("profiles").select("id, display_name").in("id", ids), "names beside the versions"))?.data;
       setNames(Object.fromEntries((ps || []).map((p: any) => [p.id, p.display_name])));
     }
   }, [supabase, courseId]);
