@@ -40,7 +40,7 @@ const rpc = (name: string, args: any) => {
   const run = async () => {
     const req: Req = { label: `rpc ${name}`, kind: "rpc", table: name }; db.log.push(req); const fault = db.fault?.(req);
     if (fault === "dropped") return DEAD(); if (fault === "refused") return { data: null, error: { code: "XX000", message: "the server said no" } };
-    const d = db.rpcs[name]?.(args); return { data: Array.isArray(d) ? d.slice(from, to + 1) : d ?? null, error: null };
+    let d: any; try { d = await db.rpcs[name]?.(args); } catch (e) { return { data: null, error: { code: (e as { code?: string })?.code || "XX000", message: String((e as Error)?.message || e) } }; } return { data: Array.isArray(d) ? d.slice(from, to + 1) : d ?? null, error: null };
   };
   const q: any = { range: (a: number, b: number) => { from = a; to = b; return q; }, maybeSingle: () => q, single: () => q, then: (a: any, b: any) => run().then(a, b), catch: (b: any) => run().catch(b) }; return q;
 };

@@ -44,7 +44,7 @@ for needle, what in [('if (isLateScoreRefusal(error)) { endedRejectedRef.current
                      ('lateScoreHold({ refused: endedRejectedRef.current, status: game.status }).resume', "reopening the game resumes sending"),
                      ('notifyError(lateScoreNotice(holes));', "the message comes from lib/late-scores")]:   # 212.124: the app's toast, not alert()
     if needle not in t: bad.append(f"late scores: {what} (components/tournaments.tsx)")
-if t.count('if (isLateScoreRefusal(error))') < 3: bad.append("late scores: player scores AND both team-score routes (scramble, alternate shot) must handle the refusal")
+if t.count('if (isLateScoreRefusal(error))') < 2: bad.append("late scores: the players' save line AND the team save line (scramble, alternate shot: one line since 212.209) must handle the refusal")
 # 212.52 (owner, Oct 26: "Organizer + system admins only (match the app)") — WHO: the app shows Manage Game to the game's
 # creator only; the server's side of who-can-do-what is ci/assert-game-permissions.sql (every game function classified)
 for needle, what in [('const isOrganizer = game.created_by === user.id;', "the organizer is the game's creator"),
@@ -59,11 +59,13 @@ for needle, what in [('const correctingScores = gameEnded && game?.created_by ==
                      ('supabase.rpc("repost_game_rounds", { p_game: game.id })', "the re-post goes through repost_game_rounds")]:
     if needle not in t: bad.append(f"organizer corrections: {what} (components/tournaments.tsx)")
 # 212.55 (owner, Oct 27): the organizer takes over any group's scoring, and hands it back (0226); 212.150: or a system admin (0248)
-for needle, what in [('if (row.tee_group != null && (gameRef.current?.organizer_scoring_groups ?? []).includes(row.tee_group)) return (gameRef.current?.organizer_scoring_holders?.[String(row.tee_group)] ?? gameRef.current?.created_by) !== user.id;', "a held group's scores belong to its HOLDER — organizer or admin (212.150, 0248 guard_score_owner)"),
+for needle, what in [('return scoreKeptElsewhere(row, playersRef.current, gameRef.current, user.id);', "a held group's scores belong to its HOLDER — organizer or admin (212.150, 0248 guard_score_owner)"),
                      ('supabase.rpc("organizer_take_group_scoring", { p_game: game.id, p_group: viewGroup })', "Take over scoring calls the server"),
                      ('supabase.rpc("organizer_release_group_scoring", { p_game: game.id, p_group: viewGroup })', "Hand back scoring calls the server"),
                      ('&& myRow.tee_group === viewGroup && !organizerHolds(viewGroup);', "nobody in a held group is offered 'I'll keep score'")]:
     if needle not in t: bad.append(f"organizer takes over scoring: {what} (components/tournaments.tsx)")
+if "(game?.organizer_scoring_holders?.[String(row.tee_group)] ?? game?.created_by) !== userId;" not in (R / "lib/score-owner.ts").read_text(encoding="utf-8"):   # 212.209: the rule moved there
+    bad.append("organizer takes over scoring: a held group's scores belong to its HOLDER (lib/score-owner.ts)")
 if len(blocking) < 10: bad.append(f"only {len(blocking)} blocking actions found in lib/game-setup-policy — the parser needs updating")
 if bad: print("SETUP RULES ↔ SERVER: FAIL\n  " + "\n  ".join(bad)); sys.exit(1)
 print(f"setup rules ↔ server: PASS ({len(blocking)} blocking app rules, each with a server test)")

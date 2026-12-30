@@ -18,6 +18,7 @@
  *      (ci: lib/sign-out.test.ts; ci/check_sign_out_contract.py keeps both buttons on this path).
  * 212.132: the four corrections above came from the independent review of 212.130 (docs/REVIEW_BRIEF.md).
  */
+import { clearScoringMemory } from "./scoring-memory";
 import { rowPendingHoles, pendingHoleNumbers, draftHasScores, personalRoundFingerprint } from "./draft";
 import { archiveScoringBackups, isScoreKey, SCORING_ARCHIVE_KEY, SCORING_OWNER_KEY } from "./scoring-device";
 import { resetPhoneDiagnostics } from "./phone-diagnostics";
@@ -200,7 +201,7 @@ export async function signOutSafely(userId: string, deps: Deps): Promise<boolean
   // Signed out: clear, scoped to this identity. When the archive could not be written the member's own outbox AND the
   // device-owner marker stay, so the next online sign-in on this phone presents the old token and resumes the outbox
   // (lib/scoring-device resumeBackups) — the scores reappear in their scorecards rather than sitting unreachable.
-  resetPhoneDiagnostics();
+  resetPhoneDiagnostics(); clearScoringMemory();
   clearLocalStateForSignOut(userId, storage, { keepOwnOutbox: !archived });
   return true;
 }

@@ -77,6 +77,7 @@ export function AchievementsWall({ user, rounds, refreshKey = 0 }: { user: any; 
       const rm: Record<string, Round> = {};
       const ids = Array.from(new Set(Object.values(m).map((e) => e.best_round_id).filter(Boolean))) as string[];
       if (ids.length) {
+        // bounded: one round per badge
         const rs = await must(supabase
           .from("rounds")
           .select("id,course,played_at,course_par,rating,slope,handicap_index,course_handicap,gross_score,holes(hole_number,par,stroke_index,strokes,putts,fairway,penalties,sand)")

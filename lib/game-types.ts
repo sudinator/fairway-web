@@ -78,6 +78,8 @@ export type Player = {
    * correctly used chBasis — the exact opposite of what you would expect.
    */
   course_handicap_source?: "derived" | "manual" | null;
+  /** 0268: the index was typed for this game on purpose, so it need not match the club's */
+  handicap_set_for_game?: boolean | null;
   scores: (number | null)[]; // strokes per hole
   putts: (number | null)[]; // putts per hole
   fairways: ("hit" | "miss" | "left" | "right" | null)[]; // fairway result per hole (par 4/5)

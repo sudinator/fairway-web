@@ -205,6 +205,7 @@ export function CoursesLibrary({ user, activeGroupId }: { user: any; activeGroup
     const admin = !!prof?.is_admin;
     let waiting: CourseEditRequest[] = [];
     if (admin) {
+      // bounded: edits waiting for an admin
       const edits = await must(supabase
         .from("course_change_requests")
         .select("id, course_id, group_id, submitted_by, proposed_name, proposed_location, proposed_data, reason, change_summary, status, created_at")

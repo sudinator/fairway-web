@@ -1,3 +1,4 @@
+import { typedForGame } from "./typed-for-game";
 import { courseHandicap } from "./golf";
 import { GAME_TYPES, type GameType } from "./game-shape";
 import { flightForIndex, type FlightBand } from "./flights";
@@ -312,6 +313,9 @@ export function buildPlayerRows(o: PlayerRowsOpts) {
   });
   });
   const rows = [...rosterRows, ...guestRows];
+  // 0268: an index typed here for another member is for this game. On every row or on none: a list with gaps saves the gaps as null.
+  const typed = new Set(o.groupRoster.filter((p) => p.id !== o.userId && typedForGame(o.hcpOverrides[p.id] ?? null, p.handicap_index)).map((p) => p.id));
+  if (rows.some((r) => r.user_id && typed.has(r.user_id))) rows.forEach((r) => { (r as any).handicap_set_for_game = !!r.user_id && typed.has(r.user_id); });
   // 4 or fewer players tee off together — default everyone to one group (organizer
   // can still split them manually). Bigger rosters start ungrouped for assignment.
   if (rows.length <= 4) rows.forEach((r) => { (r as any).tee_group = 1; });

@@ -99,6 +99,7 @@ export async function loadCoursesForGroup(supabase: any, groupId: string): Promi
   // Group-specific course corrections override the global course record inside
   // that group only. This lets one group fix tees/pars/stroke indexes immediately
   // without changing what every other group sees until an app admin approves it.
+  // bounded: one club's courses
   const { data: overrides, error: overridesError } = await supabase
     .from("group_course_overrides")
     .select("course_id, name, location, data, updated_at")

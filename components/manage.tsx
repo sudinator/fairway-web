@@ -1,4 +1,6 @@
 "use client";
+import { parseIndex, typingIndex } from "@/lib/typed-for-game";
+import { indexText } from "@/lib/handicap-refresh";
 import { hit, must, mustAll, quiet, readOr } from "@/lib/db-read";
 import { LoadNotice, useLoad } from "@/components/load-notice";
 import { notifyError, notifyInfo } from "@/components/toast";
@@ -2175,6 +2177,7 @@ function AdminScoreEditor({ admin, player, onBack }: { admin: any; player: any; 
     setSaving(true); setMsg(null);
     try {
       for (const h of holes) {
+        // score save: a posted round, one Save at a time, each hole awaited
         const { error } = await hit(supabase.from("holes")
           .update({ strokes: h.strokes, putts: h.putts, fairway: h.fairway, penalties: h.penalties }, { count: "exact" })
           .eq("round_id", editing.id).eq("hole_number", h.hole_number));
@@ -2355,20 +2358,24 @@ export function PlayersTab({ user, activeGroupId, isGroupAdmin, onChanged, direc
   useEffect(() => { onSummary?.(summary); }, [onSummary, summary]);
   const visible = directoryTools && players ? filterClubDirectory(players, query, filter) : players;
 
-  // Group admin: set a member's handicap index (updates their profile; notifies them).
+  // Club admin: a member's club handicap (212.209, owner: "not the organizer, but the club admin yes"). The database changes that one
+  // number, tells the member and writes the log (0268 set_member_handicap), all or nothing.
   const saveHandicap = async (row: any) => {
-    const raw = edits[row.id];
-    if (!isGroupAdmin || raw === undefined || !row.user_id) return;
-    const idx = raw.trim() === "" ? null : parseFloat(raw);
+    const raw = (edits[row.id] ?? "").trim();
+    if (!isGroupAdmin || edits[row.id] === undefined || !row.user_id) return;
+    const idx = parseIndex(raw);
+    const was = row.profiles?.handicap_index == null ? null : Number(row.profiles.handicap_index), self = row.user_id === user.id, name = row.profiles?.display_name || row.email;
+    if (idx != null && (Number.isNaN(idx) || idx < -10 || idx > 54)) { setMsg("A handicap index is between +10 and 54."); return; }
+    if (idx === was) { setMsg(`${self ? "Your" : `${name}'s`} handicap is already ${indexText(idx)}.`); return; }
+    if (!(await askConfirm({ title: `Change ${self ? "your" : `${name}’s`} club handicap?`, change: { from: indexText(was), to: indexText(idx) }, confirmLabel: "Change handicap",
+      message: `${self ? "This changes your profile, so it applies in every club you’re in." : "This changes their profile, so it applies in every club they’re in. They’ll be told that you changed it."}\n\nGames already set up keep the handicap they have.` }))) return;
     setBusyId(row.id); setMsg(null);
-    const { error } = await hit(supabase.from("profiles").update({ handicap_index: idx }, { count: "exact" }).eq("id", row.user_id));
-    // Raw provider text ("TypeError: Load failed" on Safari) says nothing a user can act on.
-    if (error) { setMsg((error as { code?: string }).code === "PGRST116" ? "Only that member or a system admin can change this handicap. Nothing was saved." : failureMessage("Couldn't save this handicap", error)); setBusyId(null); return; }
-    if (row.user_id !== user.id) await notify(row.user_id, `Your handicap index was set to ${idx ?? "—"} by a group admin.`);
-    await logActivity(supabase, { actor_id: user.id, actor_name: user.email || "Group admin", action: "handicap_changed", group_id: activeGroupId, target_user_id: row.user_id, summary: `Set ${row.profiles?.display_name || row.email}'s handicap to ${idx ?? "—"}` });
+    const { error } = await supabase.rpc("set_member_handicap", { p_group: activeGroupId, p_member: row.user_id, p_index: idx, p_was: was });
     setBusyId(null);
+    if (error) { setMsg(/^(P0001|P0002|22023|42501)$/.test(error.code || "") ? `${error.message}${/[.!?]$/.test(error.message) ? "" : "."} Nothing was saved.` : failureMessage("Couldn't save this handicap", error)); if (error.code === "P0001") await load(); return; }
+    setEdits((m) => { const next = { ...m }; delete next[row.id]; return next; });
     await load();
-    setMsg("Handicap updated.");
+    setMsg(`${self ? "Your" : `${name}'s`} handicap is now ${indexText(idx)}.${self ? "" : " They've been told."}`);
   };
 
   // Group admin: promote/demote within the group.
@@ -2430,7 +2437,7 @@ export function PlayersTab({ user, activeGroupId, isGroupAdmin, onChanged, direc
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ color: C.cream, fontWeight: 700, fontSize: 15 }}>{p.display_name || row.email}{self ? " (you)" : ""}{row.role === "admin" ? " · admin" : ""}</div>
                   <div style={{ color: C.sage, fontSize: 12 }}>
-                    {p.handicap_index != null ? `Handicap ${p.handicap_index}` : row.status === "invited" ? "Invited" : "No handicap set"}
+                    {p.handicap_index != null ? `Handicap ${indexText(Number(p.handicap_index))}` : row.status === "invited" ? "Invited" : "No handicap set"}
                     {p.ghin_number ? ` · GHIN ${p.ghin_number}` : ""}
                   </div>
                 </div>
@@ -2445,10 +2452,10 @@ export function PlayersTab({ user, activeGroupId, isGroupAdmin, onChanged, direc
             {isGroupAdmin && row.user_id && (
               <div style={{ display: "flex", gap: 8, marginTop: 10, alignItems: "flex-end", flexWrap: "wrap", borderTop: `1px solid ${C.borderCard}`, paddingTop: 10 }}>
                 <div>
-                  <label style={{ color: C.sage, fontSize: 11 }}>Handicap index</label>
+                  <label htmlFor={`club-hcp-${row.id}`} style={{ color: C.sage, fontSize: 11 }}>Club handicap</label>
                   <div style={{ display: "flex", gap: 6, marginTop: 2 }}>
-                    <input inputMode="decimal" defaultValue={p.handicap_index != null ? String(p.handicap_index) : ""}
-                      onChange={(e) => { const v = e.target.value; if (v === "" || /^\d*\.?\d*$/.test(v)) setEdits((m) => ({ ...m, [row.id]: v })); }}
+                    <input id={`club-hcp-${row.id}`} inputMode="decimal" value={edits[row.id] ?? (p.handicap_index != null ? indexText(Number(p.handicap_index)) : "")}
+                      onChange={(e) => { const v = e.target.value; if (typingIndex.test(v)) setEdits((m) => ({ ...m, [row.id]: v })); }}
                       style={{ ...inputStyle, padding: "6px 8px", width: 78, textAlign: "center" }} />
                     <button style={{ ...btn(true), padding: "6px 10px", fontSize: 12, opacity: busyId === row.id ? 0.62 : 1 }} disabled={busyId === row.id} onClick={() => saveHandicap(row)}>Set</button>
                   </div>

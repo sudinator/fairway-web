@@ -1,5 +1,7 @@
 "use client";
 
+import { YearSection } from "@/components/year-section";
+import { byYear, openAtFirst, LIST_PAGE } from "@/lib/by-year";
 import React, { useEffect, useState, useCallback } from "react";
 import {
   C, Round, Hole, courseHandicap, strokesReceived, allocateStrokes, stablefordPts, validateStrokeIndexes,
@@ -19,7 +21,20 @@ export function RoundsList({ rounds, onOpen }: { rounds: Round[]; onOpen: (r: Ro
         <div style={{ fontSize: 13, lineHeight: 1.5 }}>Tap <b style={{ color: C.cream }}>＋ New round</b> at the top to log your first one — go hole-by-hole for full stats, or enter a quick total for a past round. Games you finish show up here automatically too.</div>
       </div>
     );
-  return <div>{[...rounds].sort((a, b) => +new Date(b.played_at) - +new Date(a.played_at)).map((r) => <RoundRow key={r.id} r={r} onOpen={onOpen} />)}</div>;
+  return <RoundsByYear rounds={rounds} onOpen={onOpen} />;
+}
+
+/** 212.209 (owner, Dec 30; mockup 23): under the year they were played, newest first; the newest year open, 20 at a time. An unfinished round is
+ *  above the tabs already (RoundRecovery), with Resume, so it isn't listed twice. */
+function RoundsByYear({ rounds, onOpen }: { rounds: Round[]; onOpen: (r: Round) => void }) {
+  const years = React.useMemo(() => byYear(rounds, (r) => r.played_at), [rounds]);
+  const [openYears, setOpenYears] = React.useState<Set<number> | null>(null), [shown, setShown] = React.useState<Record<number, number>>({});
+  const open = openYears ?? openAtFirst(years);
+  return <div>{years.map((y) => { const limit = shown[y.year] ?? LIST_PAGE; return (
+    <YearSection key={y.year} year={y.year} noun="round" count={y.items.length} open={open.has(y.year)} shown={Math.min(limit, y.items.length)}
+      onToggle={() => { const next = new Set(open); if (next.has(y.year)) next.delete(y.year); else next.add(y.year); setOpenYears(next); }} onMore={() => setShown((m) => ({ ...m, [y.year]: limit + LIST_PAGE }))}>
+      {y.items.slice(0, limit).map((r) => <RoundRow key={r.id} r={r} onOpen={onOpen} />)}
+    </YearSection>); })}</div>;
 }
 
 export function RoundRow({ r, onOpen }: { r: Round; onOpen: (r: Round) => void }) {

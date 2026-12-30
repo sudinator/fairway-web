@@ -285,7 +285,7 @@ export function ClubStoryModal({ report, groupId, year, livePreview, onClose }: 
   return (
     <BottomSheet onClose={onClose} panelStyle={{ height: "92vh", maxHeight: 760, padding: 0, background: C.green }} bodyStyle={{ padding: 0, height: "100%" }}>
       <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
-        <button type="button" aria-label="Close" onClick={onClose} style={{ position: "absolute", top: 6, right: 8, zIndex: 2, background: "transparent", border: "none", color: C.cream, fontSize: 22, padding: 6 }}>×</button>
+        {/* 212.209: the sheet draws the ×; this one was drawn over it */}
         {!story && !err && <div style={{ color: C.sage, textAlign: "center", marginTop: "30vh" }}>Putting the club&apos;s year together…</div>}
         {err && <div style={{ color: C.gold, textAlign: "center", marginTop: "30vh", padding: 16 }}>{err}</div>}
         {liveNote}

@@ -1,5 +1,5 @@
 {
-  "total": 448707,
+  "total": 448823,
   "suites": {
     "(unnamed suites)": 522,
     "add player blocked": 4,
@@ -23,6 +23,7 @@
     "club activity periods and scores": 151,
     "club engagement": 43,
     "club engagement route": 45,
+    "club handicap and game handicap": 27,
     "club net scoring": 334,
     "club report view": 11,
     "club story": 57,
@@ -48,7 +49,7 @@
     "draft games": 11,
     "explicit update banner and status": 76,
     "failure messages": 29,
-    "failures shown": 362,
+    "failures shown": 364,
     "finish-gaps": 18,
     "format picker": 29,
     "format rules": 34,
@@ -111,6 +112,7 @@
     "saved score verification": 36,
     "score correction links": 24,
     "scorecard scan": 24,
+    "scores in order": 87,
     "scoring matrix": 3698,
     "scramble groups": 30,
     "scramble no-shows": 16,

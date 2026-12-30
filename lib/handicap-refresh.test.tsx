@@ -31,7 +31,7 @@ const flush = async () => { for (let i = 0; i < 5; i++) await act(async () => { 
   const fl = handicapRefresh({ ...game, flight_mode: "oneoff", flights: bands } as unknown as Game, [P("A", 12, { flight: "A" })], { "u-A": 12.8 }).changes[0].flight;
   ok(fl?.now === "A" && fl.would === "B", `crossing a flight line is said (${JSON.stringify(fl)})`);
   ok(refreshBlocked(game, players) === null && !!refreshBlocked(game, [P("A", 1, { scores: [null, 4] })]) && !!refreshBlocked({ ...game, status: "ended" } as Game, players) && !!refreshBlocked({ ...game, alt_shot_scoring_started_at: "2026-12-27" } as Game, players), "off once anyone has a score, a one-ball side has started, or the game has ended");
-  ok(refreshStatus(r) === "4 handicaps are different from the club's" && refreshStatus({ changes: [], same: 3, notChecked: [] }) === "Every handicap matches the club's", "the status line");
+  ok(refreshStatus(r) === "3 handicaps are out of date" && refreshStatus({ changes: [], same: 3, notChecked: [] }) === "Every handicap matches the club's", "the status line");
 
   // the screen
   const saved: { id: string; to: number }[][] = []; let loads = 0;

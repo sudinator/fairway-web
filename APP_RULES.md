@@ -92,7 +92,13 @@ Three figures, three sources, deliberately kept apart. GHIN is the source of tru
 their number; the running index exists to converge with it over time.
 
 - **Handicap index.** The player's profile holds the number they entered (GHIN). A game copies it onto the player's
-  row when the game is created or the player joins; the organizer can change it for that game. Every game screen,
+  row when the game is created or the player joins; the organizer can change it for that game. **Who decides (212.209,
+  owner Dec 30):** the CLUB handicap (the profile) is changed by the member, a club admin of a club they are active in
+  (Clubs → member list, `set_member_handicap`: the member is told, and it applies in all their clubs), or a system admin.
+  The GAME handicap is the organizer's: what they type for somebody else stays in that game (`handicap_set_for_game`) and
+  never reaches a profile, even when the organizer is also a club admin. "Refresh handicaps from the club" ticks what is
+  out of date and lists what was set for this game apart, unticked. Changing a club handicap never changes a game that is
+  already set up. Every game screen,
   the line-up page, the recap and the emails read the ROW, never the profile — the handicap for a game is the one at
   the time it was set up, as modified. The dashboard's running index is computed from rounds and is never used by a game.
 - **Course handicap.** ONE accessor for a live player: `courseHandicapOf` / `hasCourseHandicap` (lib/game-shape),
@@ -340,6 +346,11 @@ run any new migration manually in the Supabase SQL editor (see MIGRATIONS.md).
 
 22. **Assertion-count baseline changes are deliberate.** When a release intentionally adds or removes test assertions, update `ci/test_assertion_baseline.json` in the same release only after reconciling the counts against the actual test report; never weaken or bypass the ratchet. — CI (`ci/check_test_assertions.py`)
 ## Alternate Shot scoring surface (178.14)
+- **Every save of a score waits its turn and is numbered (212.209, owner Dec 30: "ensure this doesn't happen again").** One line per
+  player's card (lib/game-score-sync) and per team hole (lib/team-score-sync): the next save goes when the last is answered and sends
+  the newest entry; the phone's copy goes only when the answer is for exactly what it holds. Each save carries a number
+  (lib/save-numbers) and the database ignores an older one from the same scoring device (0268 `score_save_is_late`), solo rounds
+  included. A new format saves through one of these lines, never by itself: ci/check_score_saves.cjs fails the build otherwise.
 - Alternate Shot is **one ball per side**. User-facing scorecards must render a side/team as the scoring entity, never duplicated partner rows as separate player scores.
 - The score-entry title must use the team/side identity and the canonical side playing handicap; per-hole net uses the side's relative match strokes.
 - Alternate Shot has no individual personal scorecard and no individual six-hole/low-net/Stableford side-game leaderboard. Database fan-out to both partner rows is persistence only and must remain invisible as individual scoring.

@@ -1,3 +1,36 @@
+## 212.209.261230 — A score correction can't be undone; club handicap and game handicap (owner, Dec 30)
+**One migration: 0268_scores_in_order_and_club_handicaps.sql**, before the app (after 0267). Contains 212.205 to 212.208. Staging first;
+production when the owner says, not Dec 29–31.
+- **Scores in order.** Scramble and alternate shot sent every tap at once and the database kept whichever landed last, so a 4 could replace the
+  5 that corrected it (or the drive tapped right after the score); the answer to the 4 also deleted the phone's copy of the 5. They now wait
+  in line like the players' cards. In every format, and in solo rounds, a save is numbered and an older one that turns up late is ignored.
+  An unanswered save is given up after 25 seconds so the ones behind it can go. An app that hasn't updated yet still saves, as before.
+- **Also closed, found by the independent review:** tapping 5 and then back to a confirmed 4 is sent even if the 5's answer was lost (before, the 5
+  could come back); a full phone sends the new score instead of keeping quiet with the old one; the round's end time is sent until it
+  lands; a game reopened within seconds of being ended resumes sending; a team score the database can never take says why at Finish and can
+  be removed.
+- **Limit:** the numbers compare saves from one phone. Two teammates correcting the same hole from two phones: the last to arrive wins.
+- **Games and Rounds by year** (owner, Dec 30; mockups 21-23). Games: unfinished ones first, outlined in gold, each with what it is waiting for;
+  then finished ones by year, newest first. The newest year is open; earlier years are one line with a count, 20 rows at a time. Rounds the same;
+  an unfinished round stays in its own box above the tabs. Start a game and Join with a code are two buttons. An organizer who isn't
+  playing now sees the game too.
+- **No 1,000-row limit on the Games list.** It asked for every player of every game in one request, which stops at 1,000 rows, so past about 125
+  games of 8 some would have been missing. It now reads the club's games in batches and the details only for the rows on show. The guard
+  that looks for this read one line at a time and missed it; it now reads the whole statement.
+- **"Not synced yet" and Sync now** cover team scores too. Before, a scramble's unsent holes weren't counted, and Finish the group let them go.
+- **Who decides a handicap.** The club handicap: the member, a club admin (Clubs, member list: asks first, shows old and new, tells the member) or
+  a system admin. A game's handicap: the organizer, for that game only; it never touches a profile. Refresh handicaps ticks what is out of date
+  and lists "Set for this game" apart, unticked. Handicaps typed before this release weren't marked, so they still count as out of date.
+- **Ryder Cup share link:** a failed turn-off asks the server what is really there and says so in plain words.
+- **Club story:** one × at the top right; two were drawn over each other.
+Guard: ci/check_score_saves.cjs. Tests: ci/assert-scores-in-order.sql, lib/scores-in-order.test.tsx, lib/club-handicap.test.tsx.
+
+## 212.208.261230 — The red check on 212.207 (Dec 30)
+**No migration.** The app is 212.207 unchanged, except for its number.
+- ci/test-game-score-recovery.cjs runs the game room's real loading code with stand-ins for what it uses. 212.207 added one (the notice that a game
+  couldn't be loaded) and the test didn't have it, so the application check stopped with "setLoadFailed is not defined". The stand-in is added.
+- It was missed because the release run covered `npm test` and the guards, not the other steps of `ci:app`. The release run now covers all of them.
+
 ## 212.207.261230 — A failed request is always made known (owner, Dec 29–30)
 **No migration.** Contains 212.205 and 212.206 (whose migration, 0267, goes first). Staging first; production when the owner says, not Dec 29–31.
 - **Lists.** A list that can't be refreshed keeps the last good copy: "Couldn't refresh / This is from 2:14 PM" and Try again. Without a copy:

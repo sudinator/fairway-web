@@ -56,6 +56,8 @@
     "lib/waitlist.test.tsx",
     "lib/failures-shown.test.tsx",
     "lib/tee-out.test.tsx",
+    "lib/scores-in-order.test.tsx",
+    "lib/club-handicap.test.tsx",
     "lib/public-feed.test.tsx",
     "lib/tees-and-finish.test.tsx",
     "lib/skins-format.test.tsx",

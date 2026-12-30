@@ -30,6 +30,9 @@ import { balanceTeams, balanceSummary } from "@/lib/balance-teams";
 import { autoScoreAllowed, autoScores, autoStats, playerStrokes, sideStrokes } from "@/lib/auto-score";
 import { useScoringDevice } from "@/components/scoring-device";
 import { isPrimaryScoringDevice, isDeviceRejection, markScoringDeviceRevoked, storageWriteFailed, archiveScoringBackups } from "@/lib/scoring-device";
+import { createTeamScoreWriter, teamHoleKey, sameTeamScore } from "@/lib/team-score-sync";
+import { scoringMemory, clearScoringMemory } from "@/lib/scoring-memory";
+import { scoreKeptElsewhere, canSendScore } from "@/lib/score-owner";
 import { createGameScoreWriter } from "@/lib/game-score-sync";
 
 import React, { useEffect, useState, useCallback, useMemo, useRef } from "react";
@@ -94,7 +97,7 @@ import { autoSplitFlights, flightForIndex, flightRangeLabel, flightTagColor, typ
 // leaning on the DB default. A drifted default (0059's `if not exists` skipped it)
 // once caused a NOT-NULL violation on `bets`; these columns carry the same risk.
 import { logActivity, recordFeatureUse } from "@/lib/activity";
-import { saveActiveGame, loadActiveGame, clearActiveGame, saveGameScores, loadGameScores, clearGameScores, clearAllGameScores, saveGameSnapshot, loadGameSnapshot, saveSyncedWatermark, loadSyncedWatermark, clearSyncedWatermark, rowPendingHoles, backupWriteFailed } from "@/lib/draft";
+import { saveActiveGame, loadActiveGame, clearActiveGame, saveGameScores, loadGameScores, clearGameScores, clearAllGameScores, saveGameSnapshot, loadGameSnapshot, saveSyncedWatermark, loadSyncedWatermark, loadUnsure, markUnsure, mergeBase, ownUnsure, clearSyncedWatermark, rowPendingHoles, backupWriteFailed } from "@/lib/draft";
 import {
   btn,
   inputStyle,
@@ -118,7 +121,7 @@ import type { ReplaceCandidate } from "@/components/game/replace-player";
 import { GroupTimesFor, useGroupTimes, groupTime, TeeOutLine } from "@/components/game/group-times";
 import { EarlyEndMatches } from "@/components/game/early-end-matches";
 import { opponentCards } from "@/lib/two-opponents";
-import { refreshBlocked, refreshedRow, type ClubIndexes } from "@/lib/handicap-refresh";
+import { refreshBlocked, refreshedRow, type ClubIndexes, typedForGame } from "@/lib/handicap-refresh";
 import { useNowTick } from "@/lib/use-now-tick";
 import { ScoreHistory, SkinsView, MatchView, MatchSetupBuilder, FourballView, StrokesSummary, SweepBroom, CleanSweepBanner, SweepTrophy, SweepAchievedBanner, TeamClinchLine } from "@/components/game/scoring-views";
 import { SegmentBoard, GroupSegmentSummary } from "@/components/game/segment-views";
@@ -264,7 +267,7 @@ export default function Tournaments({
   if (typeof view === "object")
     return (
       <GroupTimesFor gameId={view.gameId}>
-      <GameRoom
+      <GameRoom key={view.gameId}   /* 212.209: another game is another room; nothing held for one can reach the other */
         gameId={view.gameId}
         initialTab={view.tab}
         initialSetupTab={view.setupTab}
@@ -286,7 +289,7 @@ export default function Tournaments({
         <b style={{ color: C.cream }}>Game:</b> one round, one format and one scorecard. <b style={{ color: C.cream }}>Ryder Cup:</b> several team sessions combined into one overall match score.
       </div>
       {listMode === "games" ? (
-        <GameList
+        <GameList key={activeGroupId}   /* another club, another list: never this one's years or games under its name */
           displayName={displayName}
           activeGroupId={activeGroupId}
           onOpen={(gameId) => setView({ gameId })}
@@ -512,6 +515,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
           (members || []).map((m: any) => [m.user_id, m.avatar_url ?? null]),
         );
         const profs = ids.length
+          // bounded: one club's members
           ? await must(supabase
               .from("profiles")
               .select("id, display_name, handicap_index")
@@ -1116,18 +1120,12 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
       { ok: !flightBlocked, label: "Flights", value: flightMode === "oneoff" ? `${flightCount} flights ready` : "Off" },
     ];
   };
-  /** The index a member typed for themselves becomes their profile's; one an organizer typed for somebody else does too, when the
-   *  security rules let it (only that member or a system admin may change a profile: 212.207 says so instead of dropping it). */
-  const saveProfileIndexes = async () => {
-    const all = [...(idxVal != null && idxVal !== profileIdx ? [[user.id, idxVal] as const] : []), ...Object.entries(hcpOverrides).filter(([uid, hi]) => uid !== user.id && hi != null)];
-    const missed: string[] = [], failed: string[] = []; let own = false;
-    for (const [uid, hi] of all) {
-      const { error } = await hit(supabase.from("profiles").update({ handicap_index: hi }, { count: "exact" }).eq("id", uid));
-      if (error) { if (uid === user.id) own = true; else ((error as { code?: string }).code === "PGRST116" ? missed : failed).push(groupRoster.find((x) => x.id === uid)?.display_name || "A player"); }
-    }
-    if (own) notifyError("The game was created, but your new handicap index couldn't be saved to your profile. Set it in Profile.");
-    if (failed.length) notifyError(`The game was created, but the handicap you entered couldn't be saved to the profile of ${failed.join(", ")}.`);
-    if (missed.length) notifyInfo(`This game uses the handicap you entered for ${missed.join(", ")}. Their own profile wasn't changed: only they or a system admin can do that.`);
+  /** The index a member typed for themselves becomes their profile's. One typed for somebody else is for this game only (212.209:
+   *  a club handicap belongs to the member and the club's admins), and the game's row says so. */
+  const saveOwnIndex = async () => {
+    if (idxVal == null || idxVal === profileIdx) return;
+    const { error } = await hit(supabase.from("profiles").update({ handicap_index: idxVal }, { count: "exact" }).eq("id", user.id));
+    if (error) notifyError("The game was created, but your new handicap index couldn't be saved to your profile. Set it in Profile.");
   };
   /** The tee time and its game know about each other only through this. */
   const linkTeeTime = (teeTimeId: string, gameId: string) => write(supabase.rpc("link_tee_time_game", { p_tee_time_id: teeTimeId, p_game_id: gameId }), "The game was created, but its tee time doesn't show it");
@@ -1160,7 +1158,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
       });
       if (error) throw error;
       // the same follow-ups as today's Create (create() below)
-      await saveProfileIndexes();
+      await saveOwnIndex();
       // the club's activity feed hears about a draft only when it is sent (Manage Game → Send to players)
       if (announce) await logActivity(supabase, { actor_id: user.id, actor_name: displayName, action: "game_created", group_id: activeGroupId, summary: `Created the game "${payload.name}" at ${pickedFav.name}` });
       // 212.68: a Ryder Cup session — link the game to its session, only if the session is still unlinked (v1.0's rule);
@@ -1247,7 +1245,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
       if (error || !game) throw error || new Error("Could not create game");
       // Remember the creator's handicap: if they overrode the prefilled value,
       // save it back to their profile so it persists as the new default.
-      await saveProfileIndexes();
+      await saveOwnIndex();
       // Add creator plus any selected group members immediately, so group games do not require join codes.
       const rows = buildCreateRows(game.id, holesMeta.length);   // 212.41: one builder for both Create flows
       const seededRows = seed?.participantTeams
@@ -2178,6 +2176,7 @@ function GameRoom({
   const loadRequestRef = React.useRef(0);
   const recoveryReadyRef = React.useRef(false);
   const scoreWriterRef = React.useRef<ReturnType<typeof createGameScoreWriter> | null>(null);
+  const teamWriterRef = React.useRef<ReturnType<typeof createTeamScoreWriter> | null>(null);   // 212.209
   // 212.26: the latest entry per row, in MEMORY — used when the phone's backup couldn't be written (a full storage
   // area made every backup fail silently: the writer found "nothing to send" and the next refresh wiped the entry)
   const saveTraceOn = useSaveTraceOn();   // 212.27: Admin → Diagnostics switch
@@ -2185,8 +2184,10 @@ function GameRoom({
   // discard it. 212.26 stamped it with the game's CURRENT version at refresh, so after Reset scores the old entries
   // passed the reset check, came back on screen and were sent again (owner, Oct 23, production).
   type MemEntry = { scores: any[]; putts: any[]; fairways: any[]; penalties: any[]; sand: any[]; at: number; scoringVersion: number };
-  const memBackupRef = React.useRef(new Map<string, MemEntry>());
-  const clearMemBackups = () => memBackupRef.current.clear();
+  const memBackupRef = React.useRef(scoringMemory(user.id, gameId).cards as Map<string, MemEntry>);   // 212.209: one for every opening of a game, so a room that was left holds nothing older
+  const clearMemBackups = () => { for (const p of playersRef.current) memBackupRef.current.delete(p.id); teamWriterRef.current?.reset(); };
+  /** the newest this phone has for a card: a full phone keeps the OLD stored copy, and only memory has the new entry (cold review) */
+  const newestBackup = (rowId: string) => { const b = loadGameScores(gameIdRef.current, rowId), m = memBackupRef.current.get(rowId); return m && m.scoringVersion === (gameRef.current?.scoring_version ?? 0) && (!b || m.at > b.at) ? m : b; };
   const resettingRef = React.useRef(false);
   // 212.49 (owner, Oct 26): the game ENDED while this phone still had unsent scores — the server refuses them (BN164).
   // Stop sending for this game (no endless retries), keep them on the phone, and say so once. Cleared on reopen.
@@ -2224,6 +2225,7 @@ function GameRoom({
     window.addEventListener("offline", upd);
     return () => { window.removeEventListener("online", upd); window.removeEventListener("offline", upd); };
   }, []);
+  useEffect(() => { if (deviceState === "viewer") { teamWriterRef.current?.reset(); clearScoringMemory(); } }, [deviceState]);   // another device scores now: what only memory held must not be sent later
   const requireOnline = (msg?: string): boolean => {
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
       notifyError(msg || "You're offline. This needs a connection — reconnect at the clubhouse first. Keep playing; scores are saved on this phone.");
@@ -2393,10 +2395,9 @@ function GameRoom({
     // Push everything entered offline BEFORE recording the round, so the round is
     // never written from pre-sync server state (which would drop the last holes).
     await drainOutbox();
+    if (!(await dropRefused())) return;
     const left = countPending();
     if (left > 0) { recomputePending(); notifyError(left + (left === 1 ? " hole hasn't" : " holes haven't") + " uploaded yet. Tap \"Sync now\", wait until it reaches 0, then finish so the recorded round is complete."); return; }
-    const altDrafts = game.game_type === "alt_shot" ? loadAltShotDrafts(game.id).length : 0;
-    if (altDrafts > 0) { notifyError(`${altDrafts} Alternate Shot score${altDrafts === 1 ? " has" : "s have"} not uploaded yet. Reconnect and wait for sync before finishing.`); return; }
     const conflicts = altShotConflictHoles(myRow.tee_group);
     if (conflicts.length) { notifyError(`Alternate-shot partner scores disagree on hole${conflicts.length === 1 ? "" : "s"} ${conflicts.join(", ")}. Fix those scores before finishing the group.`); return; }
     const { error } = await supabase.rpc("finish_tee_group_and_post", { p_game: game.id });
@@ -2419,7 +2420,7 @@ function GameRoom({
   const onBackRef = useRef(onBack); onBackRef.current = onBack;   // 212.135: `load` closes a deleted game's room; the latest prop, not the first render's
   const load = useCallback(async () => {
     if (deviceState === "checking") recoveryReadyRef.current = false;
-    if (resettingRef.current || scoreWriterRef.current?.busy) return;
+    if (resettingRef.current || scoreWriterRef.current?.busy || teamWriterRef.current?.busy) return;
     const request = ++loadRequestRef.current;
     const revision = scoreRevisionRef.current;
     // Boot the room from the local snapshot (merged with this device's per-hole
@@ -2429,16 +2430,17 @@ function GameRoom({
       if (!snap?.game) return false;
       const n0 = snap.game?.holes_meta?.length || 18;
       const mergedPlayers = (snap.players || []).map((p: any) => {
-        const backup = loadGameScores(gameId, p.id);
+        const kept = loadGameScores(gameId, p.id), mem = memBackupRef.current.get(p.id);
+        const backup = mem && mem.scoringVersion === (snap.game.scoring_version ?? 0) && (!kept || mem.at > kept.at) ? mem : kept;   // 212.209: the newest, as online
         if (!backup || !isPrimaryScoringDevice() || (backup.scoringVersion ?? 0) !== (snap.game.scoring_version ?? 0)) return p;
-        const { merged } = mergeBackupRow(p, backup, n0, loadSyncedWatermark(gameId, p.id));
+        const { merged } = mergeBackupRow(p, backup, n0, mergeBase(loadSyncedWatermark(gameId, p.id), loadUnsure(gameId, p.id), p));
         saveGameScores(gameId, p.id, merged, true, backup.at, backup.scoringVersion);
         return { ...p, ...merged };
       });
       setGame(snap.game as any);
       setPlayers(mergedPlayers);
       let offlineAlt = (snap.altShotScores || []) as AltShotScoreRow[];
-      for (const d of isPrimaryScoringDevice() ? loadAltShotDrafts(gameId) : []) {
+      for (const d of isPrimaryScoringDevice() ? teamWriterRef.current?.pending() ?? loadAltShotDrafts(gameId) : []) {
         if ((d.scoringVersion ?? 0) === (snap.game.scoring_version ?? 0)) offlineAlt = upsertAltShotScoreLocal(offlineAlt, gameId, d.foursomeId, d.side, d.holeIndex, d.strokes, d.driveKey);
       }
       setAltShotScores(offlineAlt);
@@ -2463,11 +2465,12 @@ function GameRoom({
       .select("*")
       .eq("id", gameId)
       .single();
+    // bounded: one game's players
     const { data: ps, error: playersError } = await supabase
       .from("game_players")
       .select("*")
       .eq("game_id", gameId);
-    if (request !== loadRequestRef.current || revision !== scoreRevisionRef.current || scoreWriterRef.current?.busy) return;
+    if (request !== loadRequestRef.current || revision !== scoreRevisionRef.current || scoreWriterRef.current?.busy || teamWriterRef.current?.busy) return;
     if (gameError || playersError || !g || !ps) {
       // 212.135: "no row" while online is either a game the server no longer has, or a game this member can no longer
       // see. Only the server can tell them apart (game_exists is SECURITY DEFINER, membership-blind). A deleted game's
@@ -2499,15 +2502,16 @@ function GameRoom({
       .eq("game_id", gameId)
       .is("deleted_at", null);
     if (!postedError) setPostedRoundCount(postedRounds || 0);   // quiet: the last count stays, and deleting asks the server again
+    // bounded: one game's team holes (its teams x 18)
     const { data: altRows, error: altError } = await supabase
       .from("game_alt_shot_scores")
       .select("game_id,foursome_id,side,hole_index,strokes,drive_key,updated_at,updated_by")
       .eq("game_id", gameId);
-    if (request !== loadRequestRef.current || revision !== scoreRevisionRef.current || scoreWriterRef.current?.busy) return;
+    if (request !== loadRequestRef.current || revision !== scoreRevisionRef.current || scoreWriterRef.current?.busy || teamWriterRef.current?.busy) return;
     let loadedAlt = (altRows || loadGameSnapshot(gameId)?.altShotScores || []) as AltShotScoreRow[];
     const altResetAt = (g as any)?.scores_reset_at ? new Date((g as any).scores_reset_at).getTime() : 0;
-    for (const d of isPrimaryScoringDevice() ? loadAltShotDrafts(gameId) : []) {
-      if (((d.scoringVersion ?? 0) !== (g.scoring_version ?? 0)) || (altResetAt && d.at < altResetAt)) { clearAltShotDraft(gameId, d.foursomeId, d.side, d.holeIndex); continue; }
+    for (const d of isPrimaryScoringDevice() ? teamWriterRef.current?.pending() ?? loadAltShotDrafts(gameId) : []) {
+      if (((d.scoringVersion ?? 0) !== (g.scoring_version ?? 0)) || (d.scoringVersion == null && altResetAt && d.at < altResetAt)) { teamWriterRef.current?.forget(d); clearAltShotDraft(gameId, d.foursomeId, d.side, d.holeIndex); continue; }
       loadedAlt = upsertAltShotScoreLocal(loadedAlt, gameId, d.foursomeId, d.side, d.holeIndex, d.strokes, d.driveKey);
     }
     // 212.207: a scramble's or alternate-shot game's team scores ARE its scores: without them this is a failed load, not a blank card
@@ -2539,23 +2543,27 @@ function GameRoom({
       const mem = memBackupRef.current.get(p.id);
       const memOk = !!mem && mem.scoringVersion === (safeGame.scoring_version ?? 0) && !(resetAt && mem.at < resetAt);
       if (mem && !memOk) memBackupRef.current.delete(p.id);   // made before a reset: discarded, never resurrected
-      let backup = loadGameScores(gameId, p.id) ?? (memOk ? mem! : null);
+      const stored = loadGameScores(gameId, p.id);
+      let backup = memOk && (!stored || mem!.at > stored.at) ? mem! : stored;
       if (!backup) trace(`refresh: ${String(p.display_name || "")} — no phone backup`);
-      if (backup && (((backup.scoringVersion ?? 0) !== (safeGame.scoring_version ?? 0)) || (resetAt && backup.at < resetAt))) {
+      if (backup && (((backup.scoringVersion ?? 0) !== (safeGame.scoring_version ?? 0)) || (backup.scoringVersion == null && resetAt && backup.at < resetAt))) {
         trace(`refresh: ${String(p.display_name || "")} — phone backup DISCARDED (version ${backup.scoringVersion ?? 0} v ${safeGame.scoring_version ?? 0}${resetAt && backup.at < resetAt ? ", older than reset" : ""})`);
         clearGameScores(gameId, p.id);
         clearSyncedWatermark(gameId, p.id);
         backup = null;
       }
-      const { merged } = mergeBackupRow(p, backup || p, n, backup ? loadSyncedWatermark(gameId, p.id) : null);
+      // what was sent and never answered counts only where this phone still writes: after a hand-over the new scorer's entry stands
+      const unsure = ownUnsure(loadUnsure(gameId, p.id), !correctingRef.current && !canSendScore(p, (ps || []) as Player[], safeGame as Game | null, user.id), p.user_id === user.id);
+      const { merged } = mergeBackupRow(p, backup || p, n, backup ? mergeBase(loadSyncedWatermark(gameId, p.id), unsure, p) : null);
       if (backup && scoredOf(backup.scores) !== scoredOf(merged.scores)) trace(`refresh: ${String(p.display_name || "")} — phone ${scoredOf(backup.scores)} holes, kept ${scoredOf(merged.scores)}, database ${scoredOf(p.scores)}`);
       saveGameScores(gameId, p.id, merged, true, backup?.at ?? Date.now(), backup?.scoringVersion ?? (safeGame.scoring_version ?? 0));
       // Never acknowledge the local merge here: the fetch confirmed only p.
       const confirmed = mergeBackupRow(p, p, n).merged;
-      saveSyncedWatermark(gameId, p.id, confirmed);
+      saveSyncedWatermark(gameId, p.id, confirmed, unsure);
       reconciled.push({ ...p, ...merged });
     }
     gameRef.current = safeGame as any; setLoadFailed(false);
+    if (endedRejectedRef.current && safeGame && safeGame.status !== "ended") endedRejectedRef.current = false;   // reopened, perhaps before this phone ever saw it end
     playersRef.current = reconciled;
     let mine = reconciled.find((p: any) => p.user_id === user.id) || null;
     setPlayers(reconciled);
@@ -2581,7 +2589,7 @@ function GameRoom({
     let alive = true;
     const reloadAfterReset = async () => {
       recoveryReadyRef.current = false;
-      await scoreWriterRef.current?.idle();
+      await Promise.all([scoreWriterRef.current?.idle(), teamWriterRef.current?.idle()]);
       if (alive) {
         await load();
         notifyError("The organizer reset this game's scores. Earlier edits were not saved. The scorecard has been refreshed; reconnect if it could not load.");
@@ -2593,7 +2601,8 @@ function GameRoom({
     const endedNotice = async () => {
       if (!alive || endedSaid) return;
       endedSaid = true;
-      const holes = countPending() + (gameRef.current && keepsSideScores(gameRef.current.game_type) ? loadAltShotDrafts(gameRef.current.id).length : 0);
+      const holes = countPending();
+      await Promise.all([scoreWriterRef.current?.idle(), teamWriterRef.current?.idle()]);   // load() does nothing while a save is in line
       await load();
       notifyError(lateScoreNotice(holes));
     };
@@ -2720,11 +2729,12 @@ function GameRoom({
   const countPending = React.useCallback(() => {
     let total = 0;
     for (const pl of playersRef.current) {
-      const b = loadGameScores(gameIdRef.current, pl.id);
+      const b = newestBackup(pl.id);
       if (!b) continue;
       total += rowPendingHoles(b as any, loadSyncedWatermark(gameIdRef.current, pl.id));
     }
-    return total;
+    // 212.209: and a scramble's or alternate shot's team scores. They were left out: no "not synced yet", no Sync now for them
+    return total + (gameRef.current && keepsSideScores(gameRef.current.game_type) ? teamWriterRef.current?.pending().length ?? 0 : 0);
   }, []);
   const recomputePending = React.useCallback(() => { setPendingHoles(countPending()); }, [countPending]);
   // Durable outbox drain: push every row whose local backup differs from its synced
@@ -2741,7 +2751,7 @@ function GameRoom({
     let pushed = 0;
     try {
       for (const pl of playersRef.current) {
-        const b = loadGameScores(gameIdRef.current, pl.id);
+        const b = newestBackup(pl.id);
         if (!b) continue;
         if (rowPendingHoles(b as any, loadSyncedWatermark(gameIdRef.current, pl.id)) === 0) continue;
         const bundle = { scores: b.scores, putts: b.putts, fairways: b.fairways, penalties: b.penalties, sand: b.sand };
@@ -2750,6 +2760,7 @@ function GameRoom({
         const okd = await pushRowColsRef.current(pl.id, bundle);
         if (okd) pushed++;
       }
+      if (gameRef.current && keepsSideScores(gameRef.current.game_type)) await teamWriterRef.current?.flush();
     } finally {
       drainingRef.current = false;
       recomputePending();
@@ -2792,22 +2803,13 @@ function GameRoom({
     const row = playersRef.current.find((p) => p.id === rowId);
     if (!row) return true;
     if (correctingRef.current) return false;   // 212.54: the organizer correcting an ended game
-    if (row.tee_group != null && (gameRef.current?.organizer_scoring_groups ?? []).includes(row.tee_group)) return (gameRef.current?.organizer_scoring_holders?.[String(row.tee_group)] ?? gameRef.current?.created_by) !== user.id;   // 212.55; 212.150: the HOLDER (organizer or admin), as the server (0248 guard_score_owner)
-    if (playersRef.current.some(p => p.tee_group != null) && row.tee_group != null) {
-      const mk = playersRef.current.find((p) => p.tee_group === row.tee_group && p.is_marker);
-      if (mk) return mk.user_id !== user.id;
-    }
-    if (gameRef.current?.marker_user_id) return gameRef.current.marker_user_id !== user.id;
-    return false;
+    return scoreKeptElsewhere(row, playersRef.current, gameRef.current, user.id);
   }, [user.id]);
   // Shared writer serializes each row and acknowledges only confirmed writes.
   if (!scoreWriterRef.current) scoreWriterRef.current = createGameScoreWriter({
-    backup: rowId => {
-      const b = loadGameScores(gameIdRef.current, rowId);
-      if (b) return b;
-      const m = memBackupRef.current.get(rowId);   // only an entry made under the CURRENT scoring version
-      return m && m.scoringVersion === (gameRef.current?.scoring_version ?? 0) ? (m as never) : null;
-    },
+    backup: rowId => newestBackup(rowId) as never,
+    unsure: rowId => loadUnsure(gameIdRef.current, rowId) as never,
+    markUnsure: (rowId, body) => markUnsure(gameIdRef.current, rowId, body),
     watermark: rowId => loadSyncedWatermark(gameIdRef.current, rowId),
     confirm: (rowId, bundle) => saveSyncedWatermark(gameIdRef.current, rowId, bundle),
     locked: rowId => scoreLockedForRow(rowId),
@@ -2832,6 +2834,27 @@ function GameRoom({
       }
       if (isLateScoreRefusal(error)) { endedRejectedRef.current = true; window.dispatchEvent(new Event("bnn-game-ended-rejected")); }
       return !error && !!data && Object.entries(body).every(([col, value]) => JSON.stringify(data[col]) === JSON.stringify(value));
+    },
+  });
+  // The holes this phone keeps for a team, in the same kind of line (212.209). A hole entered before a reset is dropped, never sent.
+  if (!teamWriterRef.current) teamWriterRef.current = createTeamScoreWriter({
+    drafts: () => loadAltShotDrafts(gameIdRef.current),
+    memory: scoringMemory(user.id, gameId).team,
+    clear: (d) => { const kept = loadAltShotDrafts(gameIdRef.current).find((x) => teamHoleKey(x) === teamHoleKey(d)); if (kept && (sameTeamScore(kept, d) || kept.at <= d.at)) clearAltShotDraft(gameIdRef.current, d.foursomeId, d.side, d.holeIndex); },
+    paused: () => !isPrimaryScoringDevice() || !recoveryReadyRef.current || resettingRef.current || endedRejectedRef.current || (typeof navigator !== "undefined" && !navigator.onLine),
+    revision: () => { scoreRevisionRef.current++; },
+    send: async (d) => {
+      const g = gameRef.current; if (!g) return "held";
+      if ((d.scoringVersion ?? 0) !== (g.scoring_version ?? 0)) return "void";
+      const hole = { p_game: g.id, p_version: d.scoringVersion ?? 0, p_foursome_id: d.foursomeId, p_side: d.side, p_hole_index: d.holeIndex, p_strokes: d.strokes };
+      const { error } = g.game_type === "scramble" ? await supabase.rpc("save_scramble_score_fenced", { ...hole, p_drive_key: d.driveKey ?? null }) : await supabase.rpc("save_alt_shot_score_fenced", hole);
+      if (!error) return "saved";
+      if (isDeviceRejection(error)) { markScoringDeviceRevoked(); return "held"; }
+      if (error.code === "BN163") { recoveryReadyRef.current = false; window.dispatchEvent(new Event("bnn-game-reset-rejected")); return "held"; }
+      if (isLateScoreRefusal(error)) { endedRejectedRef.current = true; window.dispatchEvent(new Event("bnn-game-ended-rejected")); return "held"; }
+      // the database's own answer: it will say the same every time. Anything else is the connection or the server having a bad moment
+      if (/Authentication required|permission denied/i.test(error.message || "")) return "held";   // signed out: the entry is fine, the session isn't
+      return /^(P0001|22|23|42501)/.test(error.code || "") ? { refused: error.message } : "unreachable";
     },
   });
   const pushRowCols = async (rowId: string, _bundle: any, clock?: Record<string, unknown>): Promise<boolean> => {
@@ -2918,15 +2941,17 @@ function GameRoom({
       penalties: (src as any).penalties, sand: (src as any).sand,
     });
     const freshest = () => {
-      const b = loadGameScores(gid, rowId);
+      const b = newestBackup(rowId);
       return b ? bundleOf(b as any) : bundleOf(firstBody);
     };
     memBackupRef.current.set(rowId, { ...(bundleOf(firstBody) as any), at: Date.now(), scoringVersion: gameRef.current?.scoring_version ?? 0 });   // 212.26 / 212.29
     if (!loadGameScores(gid, rowId)) trace("phone backup missing — sending from memory");
+    const version = gameRef.current?.scoring_version ?? 0;
     for (let n = 0; n < 4; n++) {
       if (!isPrimaryScoringDevice()) return;
+      if ((gameRef.current?.scoring_version ?? 0) !== version) { setSyncState("idle"); return; }   // reset meanwhile: this entry and its clock are void
       setSyncState(n === 0 ? "saving" : "retry");
-      const okd = await pushRowCols(rowId, n === 0 ? bundleOf(firstBody) : freshest(), n === 0 ? clock : undefined);
+      const okd = await pushRowCols(rowId, n === 0 ? bundleOf(firstBody) : freshest(), clock);   // 212.209: the clock too, until a try succeeds
       trace(`save try ${n + 1}: ${okd ? "saved" : "not saved"}`);
       if (okd) {
         memBackupRef.current.delete(rowId);   // 212.29: confirmed — the memory copy is only for unsent entries
@@ -3063,69 +3088,43 @@ function GameRoom({
   };
 
 
-  const setAltShotSideHole = async (foursomeId: string, side: AltShotScoreSide, holeIdx: number, strokes: number | null) => {
-    if (!game || game.game_type !== "alt_shot" || !isPrimaryScoringDevice()) return;
-    setAltShotScores((rows) => upsertAltShotScoreLocal(rows, game.id, foursomeId, side, holeIdx, strokes));
-    const draft = { foursomeId, side, holeIndex: holeIdx, strokes, at: Date.now(), scoringVersion: game.scoring_version ?? 0 };
-    saveAltShotDraft(game.id, draft);
-    if (typeof navigator !== "undefined" && navigator.onLine === false) { setSyncState("retry"); return; }
-    setSyncState("saving");
-    const { error } = await supabase.rpc("save_alt_shot_score_fenced", { p_game: game.id, p_version: draft.scoringVersion, p_foursome_id: foursomeId, p_side: side, p_hole_index: holeIdx, p_strokes: strokes });
-    if (isDeviceRejection(error)) markScoringDeviceRevoked();
-    if (error) {
-      if (error.code === "BN163") { recoveryReadyRef.current = false; window.dispatchEvent(new Event("bnn-game-reset-rejected")); }
-      if (isLateScoreRefusal(error)) { endedRejectedRef.current = true; window.dispatchEvent(new Event("bnn-game-ended-rejected")); }
-      setSyncState("error"); return;
-    }
-    clearAltShotDraft(game.id, foursomeId, side, holeIdx);
-    setSyncState("synced");
-    window.setTimeout(() => setSyncState((cur) => cur === "synced" ? "idle" : cur), 1200);
-  };
-
-  // 211.1: a scramble team's hole score and whose drive — the same path as alternate shot (saved on the phone
-  // first, retried when signal returns, primary-device and reset rules), through save_scramble_score_fenced.
-  const setScrambleSideHole = async (foursomeId: string, side: AltShotScoreSide, holeIdx: number, strokes: number | null, driveKey: string | null) => {
-    if (!game || game.game_type !== "scramble" || !isPrimaryScoringDevice()) return;
+  // One ball per team: alternate shot, and (211.1) a scramble with whose drive it was. Saved on the phone first, then sent in line
+  // (212.209, lib/team-score-sync): a correction can't be overtaken by the entry it corrects.
+  const setTeamHole = async (format: "alt_shot" | "scramble", foursomeId: string, side: AltShotScoreSide, holeIdx: number, strokes: number | null, driveKey?: string | null) => {
+    if (!game || game.game_type !== format || !isPrimaryScoringDevice()) return;
     setAltShotScores((rows) => upsertAltShotScoreLocal(rows, game.id, foursomeId, side, holeIdx, strokes, driveKey));
-    const draft = { foursomeId, side, holeIndex: holeIdx, strokes, driveKey, at: Date.now(), scoringVersion: game.scoring_version ?? 0 };
+    const draft = { foursomeId, side, holeIndex: holeIdx, strokes, ...(driveKey !== undefined ? { driveKey } : {}), at: Date.now(), scoringVersion: game.scoring_version ?? 0 };
+    teamWriterRef.current!.hold(draft);
     saveAltShotDraft(game.id, draft);
+    scoreRevisionRef.current++;
+    recomputePending();
     if (typeof navigator !== "undefined" && navigator.onLine === false) { setSyncState("retry"); return; }
-    setSyncState("saving");
-    const { error } = await supabase.rpc("save_scramble_score_fenced", { p_game: game.id, p_version: draft.scoringVersion, p_foursome_id: foursomeId, p_side: side, p_hole_index: holeIdx, p_strokes: strokes, p_drive_key: driveKey });
-    if (isDeviceRejection(error)) markScoringDeviceRevoked();
-    if (error) {
-      if (error.code === "BN163") { recoveryReadyRef.current = false; window.dispatchEvent(new Event("bnn-game-reset-rejected")); }
-      if (isLateScoreRefusal(error)) { endedRejectedRef.current = true; window.dispatchEvent(new Event("bnn-game-ended-rejected")); }
-      setSyncState("error"); return;
-    }
-    clearAltShotDraft(game.id, foursomeId, side, holeIdx);
-    setSyncState("synced");
-    window.setTimeout(() => setSyncState((cur) => cur === "synced" ? "idle" : cur), 1200);
-  };
-
-  useEffect(() => {
-    if (!game || (game.game_type !== "alt_shot" && game.game_type !== "scramble")) return;
-    const flush = async () => {
-      if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+    for (let n = 0; n < 4; n++) {
       if (!isPrimaryScoringDevice()) return;
-      const resetAt = game.scores_reset_at ? new Date(game.scores_reset_at).getTime() : 0;
-      const drafts = loadAltShotDrafts(game.id);
-      for (const d of drafts) {
-        if (!isPrimaryScoringDevice()) return;
-        if (((d.scoringVersion ?? 0) !== (game.scoring_version ?? 0)) || (resetAt && d.at < resetAt)) { clearAltShotDraft(game.id, d.foursomeId, d.side, d.holeIndex); continue; }
-        const { error } = game.game_type === "scramble"
-          ? await supabase.rpc("save_scramble_score_fenced", { p_game: game.id, p_version: d.scoringVersion ?? (game.scoring_version ?? 0), p_foursome_id: d.foursomeId, p_side: d.side, p_hole_index: d.holeIndex, p_strokes: d.strokes, p_drive_key: d.driveKey ?? null })
-          : await supabase.rpc("save_alt_shot_score_fenced", { p_game: game.id, p_version: d.scoringVersion ?? (game.scoring_version ?? 0), p_foursome_id: d.foursomeId, p_side: d.side, p_hole_index: d.holeIndex, p_strokes: d.strokes });
-        if (isDeviceRejection(error)) markScoringDeviceRevoked();
-        if (error?.code === "BN163") { recoveryReadyRef.current = false; window.dispatchEvent(new Event("bnn-game-reset-rejected")); return; }
-        if (!error) clearAltShotDraft(game.id, d.foursomeId, d.side, d.holeIndex);
+      setSyncState(n === 0 ? "saving" : "retry");
+      const ok = await teamWriterRef.current!.write(draft);
+      recomputePending();
+      if (ok) {
+        setSyncState("synced");
+        window.setTimeout(() => setSyncState((cur) => cur === "synced" ? "idle" : cur), 1200);
+        return;
       }
-      if (drafts.length) load();
-    };
-    void flush();
-    window.addEventListener("online", flush);
-    return () => window.removeEventListener("online", flush);
-  }, [game?.id, game?.game_type, game?.scoring_version, load]);
+      if (teamWriterRef.current!.pending().some((d) => teamHoleKey(d) === teamHoleKey(draft) && !sameTeamScore(d, draft))) return;   // corrected since: the newer entry is in line and reports for itself
+      if (n < 3) await new Promise((r) => setTimeout(r, 1500 * (n + 1)));
+    }
+    setSyncState("error");   // on this phone; drainOutbox tries again
+  };
+  /** A team score the database will never take (its team was changed, say) would hold up finishing for ever: show why, and let the scorer
+   *  remove it. True to carry on. */
+  const dropRefused = async (): Promise<boolean> => {
+    const bad = teamWriterRef.current?.refused() ?? []; if (!bad.length) return true;
+    const ok = await askConfirm({ title: `${bad.length} team ${bad.length === 1 ? "score" : "scores"} can't be saved`, danger: true, confirmLabel: bad.length === 1 ? "Remove it" : "Remove them", cancelLabel: "Keep",
+      message: `${bad.map((r) => `Hole ${r.d.holeIndex + 1}${r.d.strokes == null ? "" : `, ${r.d.strokes}`}: ${r.why}`).join("\n")}\n\nOnly this phone has ${bad.length === 1 ? "it" : "them"}. Fix the teams and sync again, or remove ${bad.length === 1 ? "it" : "them"} here.` });
+    if (!ok) return false;
+    bad.forEach((r) => teamWriterRef.current?.forget(r.d)); recomputePending(); await load(); return true;
+  };
+  const setAltShotSideHole = (foursomeId: string, side: AltShotScoreSide, holeIdx: number, strokes: number | null) => setTeamHole("alt_shot", foursomeId, side, holeIdx, strokes);
+  const setScrambleSideHole = (foursomeId: string, side: AltShotScoreSide, holeIdx: number, strokes: number | null, driveKey: string | null) => setTeamHole("scramble", foursomeId, side, holeIdx, strokes, driveKey);
 
     // Claim / release the group scorecard (the "marker"). Uses a SECURITY DEFINER
   // RPC so only a group member can claim, and only the marker can release.
@@ -3248,6 +3247,7 @@ function GameRoom({
       .update({
         handicap_index: idxVal,
         course_handicap: ch,
+        handicap_set_for_game: !!p.user_id && typedForGame(idxVal, (clubIndexes ?? (await loadClubIndexes()))?.[p.user_id]),   // 0268
       }, { count: "exact" })
       .eq("id", p.id));
     if (!saved(hcpErr, `save ${p.display_name}'s handicap`, `${p.display_name}'s handicap saved${idxVal != null ? ` (index ${idxVal}${ch != null ? `, course handicap ${ch}` : ""})` : ""}.`)) { await load(); return; }
@@ -3409,6 +3409,7 @@ function GameRoom({
         const next = autoScores(existing, holes, through, sideStrokes(game, players, f, side));
         for (let i = 0; i < Math.min(through, holes.length); i++) {
           if (existing[i] != null || next[i] == null) continue;
+          // score save: one hole at a time, each awaited; only holes with no score yet
           const { error } = game.game_type === "scramble"
             ? await supabase.rpc("save_scramble_score_fenced", { p_game: game.id, p_version: game.scoring_version ?? 0, p_foursome_id: f.id, p_side: side, p_hole_index: i, p_strokes: next[i], p_drive_key: game.scramble_min_drives ? members[i % members.length] : null })
             : await supabase.rpc("save_alt_shot_score_fenced", { p_game: game.id, p_version: game.scoring_version ?? 0, p_foursome_id: f.id, p_side: side, p_hole_index: i, p_strokes: next[i] });
@@ -3422,6 +3423,7 @@ function GameRoom({
     for (const p of players) {
       if (p.no_show) continue;
       const next = autoScores(p.scores as (number | null)[] | null, holes, through, playerStrokes(game, p));
+      // score save: one card at a time, each awaited
       const { error } = await supabase.rpc("save_game_score_bundle", { p_player: p.id, p_version: game.scoring_version ?? 0, p_patch: { scores: next, ...autoStats(p, next, holes, through) }, p_stats_only: false });
       if (error) throw new Error(error.message);
       n++;
@@ -4078,11 +4080,9 @@ function GameRoom({
     if (!requireOnline("You're offline. Finishing needs a connection — do it back at the clubhouse. Keep playing; scores are saved on this phone.")) return;
     // Drain offline holes before ending, so every player's recorded round is complete.
     await drainOutbox();
+    if (!(await dropRefused())) return;
     const left = countPending();
     if (left > 0) { recomputePending(); notifyError(left + (left === 1 ? " hole hasn't" : " holes haven't") + " uploaded yet. Tap \"Sync now\", wait until it reaches 0, then end the game so every recorded round is complete."); return; }
-    // 212.11: a scramble's team scores use the same offline store as alternate shot's side scores
-    const altDrafts = game.game_type === "alt_shot" || game.game_type === "scramble" ? loadAltShotDrafts(game.id).length : 0;
-    if (altDrafts > 0) { notifyError(`${altDrafts} ${game.game_type === "scramble" ? "team" : "Alternate Shot"} score${altDrafts === 1 ? " has" : "s have"} not uploaded yet. Reconnect and wait for sync before ending the game.`); return; }
     const conflicts = altShotConflictHoles();
     if (conflicts.length) { notifyError(`Alternate-shot partner scores disagree on hole${conflicts.length === 1 ? "" : "s"} ${conflicts.join(", ")}. Fix those scores before ending the game.`); return; }
     // One database transaction: end the game, post every player's round, and freeze running clocks.
@@ -4182,7 +4182,7 @@ function GameRoom({
     resettingRef.current = true;
     const ok = (await askConfirm(`Reset "${game.name}"? This clears every player's scores, putts, fairways, penalties/sand and the round clock, and reopens the game if it was ended. Players, teams, and matchups are kept. Use this to wipe test scores.`));
     if (!ok) { resettingRef.current = false; return; }
-    await scoreWriterRef.current?.idle();
+    await Promise.all([scoreWriterRef.current?.idle(), teamWriterRef.current?.idle()]);
     scoreRevisionRef.current++;
     const n = game.holes_meta?.length ?? 18;
     const blank = {

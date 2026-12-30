@@ -262,7 +262,7 @@ async function run(c: Case, n: number) {
       const matchesBefore = JSON.stringify(game.pairings);
       stage = "refresh handicaps"; await club(x, 12.8); await club(y, 5.2); await pickUp(org);
       const r = await room(); await press(r.el, "⚙ Manage game"); if (!r.el.querySelector("[data-refresh-handicaps]")) await press(r.el, /^(\d+|✓)?\s*Players/);
-      check(txt(r.el.querySelector("[data-refresh-status]")) === "2 handicaps are different from the club's", `Players says two have changed ("${txt(r.el.querySelector("[data-refresh-status]"))}")`);
+      check(txt(r.el.querySelector("[data-refresh-status]")) === "2 handicaps are out of date", `Players says two have changed ("${txt(r.el.querySelector("[data-refresh-status]"))}")`);
       await press(r.el, "↻ Refresh handicaps from the club");
       const line = (who: string) => document.querySelector(`[data-handicap-change="${nameOf(who)}"]`);
       check(txt(line(x)).includes("Course handicap 0 → 13") && txt(line(x)).includes("0.0 → 12.8") && !!line(y) && document.querySelectorAll("[data-handicap-change]").length === 2, `the summary lists the two, old → new (${txt(document.querySelector("[data-refresh-summary]"))})`);
@@ -270,10 +270,17 @@ async function run(c: Case, n: number) {
       await tap(line(y)!.querySelector("input")!); await settle(); await press(document.body, "Update 1 handicap");
       const after = await idx(); check(after[x] === "12.8/13" && after[y] === "0/0", `only the ticked one is saved (database: ${after[x]}, ${after[y]}; refused: ${refused.slice(-2).join(" | ") || "none"})`);
       check(!document.querySelector("[data-refresh-summary]"), "the summary closes");
-      await press(r.el, /Review/); check(txt(r.el.querySelector("[data-handicaps-moved]")).includes("1 handicap is different"), "Review reminds the organizer about the one left"); r.unmount();
+      await press(r.el, /Review/); check(txt(r.el.querySelector("[data-handicaps-moved]")).includes("1 handicap is out of date"), "Review reminds the organizer about the one left"); r.unmount();
       await pickUp(x); // bounded: one test member
       const notes = await must("notices", db.from("notifications").select("message").eq("user_id", x)) as unknown as { message: string }[];
       check(notes.some((m) => /set your handicap for .* to 12\.8 \(course handicap 13, was 0\)/.test(m.message)), `the player is told (${notes.map((m) => m.message).slice(-2).join(" | ")})`);
+      // 212.209: a handicap the organizer types is for this game: the member's own profile doesn't move, and a refresh leaves it alone
+      { await pickUp(org); const t = await room(); await press(t.el, "⚙ Manage game"); if (!t.el.querySelector("[data-refresh-handicaps]")) await press(t.el, /^(\d+|✓)?\s*Players/);
+        let card = t.el.querySelector(`[data-replace="${nameOf(x)}"]`)! as HTMLElement; while (!card.querySelector('input[inputmode="decimal"]')) card = card.parentElement!; const box = card.querySelector<HTMLInputElement>('input[inputmode="decimal"]')!;
+        await act(async () => { Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(box, "14"); box.dispatchEvent(new window.Event("input", { bubbles: true })); }); await press(card, "Set"); await settle();
+        const own = (await must("own handicap", db.from("profiles").select("handicap_index").eq("id", x).single())) as unknown as { handicap_index: number }; check((await idx())[x].startsWith("14/") && Number(own.handicap_index) === 12.8, `typed for this game; the profile stays 12.8 (${(await idx())[x]}, ${own.handicap_index})`);
+        await press(t.el, "↻ Refresh handicaps from the club"); const apart = document.querySelector("[data-set-for-game]"); check(!!apart && !!apart.querySelector(`[data-handicap-change="${nameOf(x)}"]`) && !(line(x)!.querySelector("input") as HTMLInputElement).checked && (line(y)!.querySelector("input") as HTMLInputElement).checked, `set for this game: listed apart, unticked (${txt(apart)})`);
+        await tap(line(x)!.querySelector("input")!); await tap(line(y)!.querySelector("input")!); await settle(); await press(document.body, "Update 1 handicap"); check((await idx())[x] === "12.8/13", "ticked, it goes back to the club's"); t.unmount(); }
       await club(x, 0); await club(y, 0); await pickUp(org); const again = await room(); await press(again.el, "⚙ Manage game"); if (!again.el.querySelector("[data-refresh-handicaps]")) await press(again.el, /^(\d+|✓)?\s*Players/);
       await press(again.el, "↻ Refresh handicaps from the club"); await press(document.body, "Update 1 handicap"); again.unmount();
       check((await idx())[x] === "0/0", "and a second refresh follows the club back down");

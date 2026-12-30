@@ -10,7 +10,7 @@ import type { AltShotScoreRow } from "./alt-shot-side-scores";
 
 type Filled<T> = { [K in keyof T]-?: Exclude<T[K], undefined> };
 /** What the public must not see, or what plays no part in a result. Anything else in Player / Game has to be filled in below. */
-type NotPublicPlayer = "game_id" | "is_guest" | "guest_of" | "bets" | "is_marker" | "group_locked" | "clock_start" | "clock_end";
+type NotPublicPlayer = "handicap_set_for_game" | "game_id" | "is_guest" | "guest_of" | "bets" | "is_marker" | "group_locked" | "clock_start" | "clock_end";
 type NotPublicGame = "id" | "scoring_version" | "code" | "group_id" | "created_by" | "created_at" | "marker_user_id" | "leg_config" | "structure_stash" | "share_token" | "lineup_slug" | "players_notified_at"
   | "scores_corrected_at" | "rounds_reposted_at" | "organizer_scoring_groups" | "organizer_scoring_holders" | "alt_shot_scoring_started_at" | "scramble_min_drives" | "lowdown_team_size" | "scores_reset_at";
 

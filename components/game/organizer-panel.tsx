@@ -86,6 +86,8 @@ import {
 } from "@/components/ui";
 import type { Game, Player } from "@/lib/game-types";
 import { ReplacePlayer, type ReplaceSetup } from "@/components/game/replace-player";
+import { parseIndex, typingIndex } from "@/lib/typed-for-game";
+import { handicapRefresh as compareWithClub, indexText, playerHandicapNote, refreshBlocked } from "@/lib/handicap-refresh";
 import { RefreshHandicaps, type RefreshHandicapsProps } from "@/components/game/refresh-handicaps";
 import { teamAccent, teamColour, TEAM_COLOR_BY_NAME, nameColour, TEAM_PALETTE } from "@/lib/game-colors";
 import { FormatFamilySelector, type FormatFamily } from "@/components/game/setup/format-family-selector";
@@ -250,6 +252,8 @@ export function OrganizerPanel({
   const gameMembers = orderedPlayers.filter((p) => !p.is_guest && p.user_id).map((p) => ({ id: p.user_id as string, name: p.display_name }));
 
 
+  // 212.209: under each name, what the club has now — or that this one was set for this game
+  const clubNotes = useMemo(() => new Map(handicapRefresh?.clubIndexes && !refreshBlocked(game, players) ? compareWithClub(game, players, handicapRefresh.clubIndexes).changes.map((c) => [c.id, playerHandicapNote(c)!] as const) : []), [game, players, handicapRefresh?.clubIndexes]);
   const withHcp = players.filter((p) => hasCourseHandicap(p, game.course_par)).length;
   const allSet = players.length > 0 && withHcp === players.length;
 
@@ -275,7 +279,8 @@ export function OrganizerPanel({
   const save = async (p: Player) => {
     const raw = edits[p.id];
     if (raw === undefined) return;
-    const idx = raw.trim() === "" ? null : parseFloat(raw);
+    const idx = parseIndex(raw);
+    if (Number.isNaN(idx)) return;
     setSavingId(p.id);
     await onOverride(p, idx);
     setSavingId(null);
@@ -334,6 +339,7 @@ export function OrganizerPanel({
               </span>
             </div>
             {section === "players" && handicapRefresh ? <RefreshHandicaps game={game} players={players} {...handicapRefresh} /> : null}
+            {section === "players" && handicapRefresh && game.status !== "ended" ? <div data-game-handicap-hint style={{ color: C.sage, fontSize: 12, lineHeight: 1.45, marginBottom: 12 }}>A handicap you type here is for this game only. It never changes the player’s profile.</div> : null}
             {section !== "teams" && onAutoScore && (
               <div style={{ background: C.greenMid, border: `2px solid ${C.gold}`, borderRadius: 12, padding: "13px 16px", marginBottom: 10 }}>
                 <div style={{ color: C.gold, fontSize: 11, fontWeight: 800, letterSpacing: 1 }}>APP TESTING · AUTO-SCORE</div>
@@ -362,7 +368,7 @@ export function OrganizerPanel({
             )}
             {replace && replacing && players.some((x) => x.id === replacing) ? <ReplacePlayer key={replacing} game={game} players={players} player={players.find((x) => x.id === replacing)!} setup={replace} onClose={() => setReplacing(null)} /> : null}
             {orderedPlayers.map((p) => {
-              const raw = edits[p.id] ?? (p.handicap_index != null ? String(p.handicap_index) : "");
+              const raw = edits[p.id] ?? (p.handicap_index != null ? (p.handicap_index < 0 ? indexText(p.handicap_index) : String(p.handicap_index)) : "");
               return (
                 <div
                   key={p.id}
@@ -389,6 +395,7 @@ export function OrganizerPanel({
                         : "no handicap yet"}
                       {p.tee_name ? ` · ${p.tee_name}` : ""}
                     </div>
+                    {section === "players" && clubNotes.get(p.id) ? <div data-club-note={p.display_name} style={{ color: clubNotes.get(p.id)!.late ? "#E4CF86" : C.sage, fontSize: 12, marginTop: 2 }}>{clubNotes.get(p.id)!.text}</div> : null}
                   </div>
                   </div>
 
@@ -403,7 +410,7 @@ export function OrganizerPanel({
                         value={raw}
                         onChange={(e) => {
                           const v = e.target.value;
-                          if (v === "" || /^-?\d*\.?\d*$/.test(v)) setEdits((m) => ({ ...m, [p.id]: v }));
+                          if (typingIndex.test(v)) setEdits((m) => ({ ...m, [p.id]: v }));
                         }}
                         style={{ ...inputStyle, ...COMPACT, width: 58, textAlign: "center" }}
                       />

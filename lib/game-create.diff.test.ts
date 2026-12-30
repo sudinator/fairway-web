@@ -58,7 +58,7 @@ for (let i = 0; i < 3000; i++) {
     holesCount: pick([9, 18] as const), flightsSupported: R() < 0.5, flightMode: pick(["off", "oneoff"] as const),
     flightBands: R() < 0.5 ? [{ key: "A", name: "A", hi: 12 }, { key: "B", name: "B", hi: null }] as any : null,
   };
-  same("buildPlayerRows", OLD.buildPlayerRows(o), NEW.buildPlayerRows(o), `rows#${i}`);
+  same("buildPlayerRows", OLD.buildPlayerRows(o), (NEW.buildPlayerRows(o) as any[]).map(({ handicap_set_for_game: _mark, ...r }) => r) as never, `rows#${i}`);   // 0268 added that mark (lib/club-handicap.test); the rest of a row is unchanged
 }
 
 console.log(`game-create DIFF (old vs new): ${comparisons} comparisons, ${mismatches} mismatches`);

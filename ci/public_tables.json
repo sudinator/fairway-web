@@ -59,6 +59,7 @@
     "rounds",
     "schema_migrations",
     "score_audit",
+    "score_save_marks",
     "scoring_devices",
     "settlement_allocations",
     "settlements",

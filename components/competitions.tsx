@@ -519,9 +519,16 @@ function CompetitionDetail({ competitionId, user, canManage, isSystemAdmin, onBa
   // of gated SECURITY DEFINER function the game link uses, so competitions stays private (0152).
   const setCupShare = async (on: boolean) => {
     const { data, error } = await supabase.rpc("set_competition_share", { p_competition: competition.id, p_on: on });
-    // THROW so ShareControl can show the reason next to the button. Returning quietly left the
-    // control looking inert when the RPC failed (188.2).
-    if (error) { setErr(error.message); throw new Error(error.message); }
+    // THROW so ShareControl can show the reason next to the button (188.2). 212.209: the answer can be lost after the change
+    // landed, so ask what is really there first, and say it in plain words, as a game's link does (212.207).
+    if (error) {
+      const { data: real, error: readErr } = await supabase.from("competitions").select("share_token, share_slug").eq("id", competition.id).maybeSingle();
+      const now = real as { share_token: string | null; share_slug: string | null } | null;
+      if (readErr || !now) throw new Error(on ? "Couldn't turn the link on. Check your connection and try again." : "Couldn't confirm the link is off, so anyone who has it may still open it. Check your connection and try again.");
+      setCompetition({ ...competition, share_token: now.share_token ?? null, share_slug: now.share_slug ?? null });
+      if (!!now.share_token !== on) throw new Error(on ? "The link is still off. Try again." : "The link is still on, and anyone who has it can open it. Try again.");
+      return;
+    }
     let slug: string | null = null;
     if (on) { const c2 = await quiet(supabase.from("competitions").select("share_slug").eq("id", competition.id).maybeSingle(), "the short link; the long one works"); slug = (c2?.data as any)?.share_slug ?? null; }
     setCompetition({ ...competition, share_token: (data as string | null) ?? null, share_slug: slug });

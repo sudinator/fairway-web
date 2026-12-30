@@ -17,6 +17,7 @@ export async function syncBadges(
 ): Promise<{ changed: number; removed: number }> {
   const desired = computeBadgeState(finished);
 
+  // bounded: one member's badges
   const { data: cur, error } = await supabase
     .from("member_badges")
     .select("badge_key,count,best_value,best_round_id")

@@ -26,6 +26,7 @@ export async function sendPushToUser(
           /** Test seam: replaces web-push's sender (and the retry pause). */
           sendImpl?: SendOne; sleep?: (ms: number) => Promise<void> },
 ): Promise<SendOutcome> {
+  // bounded: one member's devices
   const { data: subs, error: lookupErr } = await admin
     .from("push_subscriptions")
     .select("id, endpoint, p256dh, auth, fail_count")

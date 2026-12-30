@@ -1,4 +1,8 @@
 "use client";
+import { todayLocalStr as todayLocal } from "@/lib/game-utils";
+import { YearSection } from "@/components/year-section";
+import { byYear, openAtFirst, LIST_PAGE } from "@/lib/by-year";
+import { unfinishedLine, nearestFirst } from "@/lib/unfinished-game";
 import { failureMessage } from "@/lib/errors";
 import { LoadNotice, useLoad } from "@/components/load-notice";
 import { must, quiet } from "@/lib/db-read";
@@ -82,6 +86,8 @@ import { teamAccent, TEAM_COLOR_BY_NAME } from "@/lib/game-colors";
 
 const supabase = createClient();
 
+type Listed = Game & { played_at?: string | null; created_at?: string | null };
+
 export function GameList({
   displayName,
   activeGroupId,
@@ -93,7 +99,11 @@ export function GameList({
   onOpen: (id: string) => void;
   onCreate: () => void;
 }) {
-  const [games, setGames] = useState<Game[] | null>(null);
+  // Every game of mine in this club, as a short row each: enough to list, group and count them. What a row says about the result comes for
+  // the rows on show only (212.209), so a club with years of games opens as fast as a new one.
+  const [games, setGames] = useState<Listed[] | null>(null);
+  const [openYears, setOpenYears] = useState<Set<number> | null>(null), [shown, setShown] = useState<Record<number, number>>({});
+  const [joinOpen, setJoinOpen] = useState(false);
   const [code, setCode] = useState("");
   const [joinErr, setJoinErr] = useState<string | null>(null);
   const [joining, setJoining] = useState(false);
@@ -101,25 +111,25 @@ export function GameList({
   const ls = useLoad(), runLoad = ls.run;
   const load = useCallback(async () => {
     await runLoad(activeGroupId, async () => {
-    // Games I'm a player in (RLS lets me see games I've joined).
-    const mine = await must(supabase
-      .from("game_players")
-      .select("game_id"));
-    const ids = (mine || []).map((m: any) => m.game_id);
-    if (!ids.length) return () => setGames([]);
-    const data = await must(supabase
-      .from("games")
-      .select("*")
-      .in("id", ids)
-      .eq("group_id", activeGroupId)
-      .order("created_at", { ascending: false }));
+    // 212.209 (owner, Dec 30): in batches. One request stops at 1,000 rows, and this asked for every player of every game, so past about 125
+    // games of 8 some were missing without a word. Now: this club's games, and which of them are mine (a system admin sees them all).
+    const { fetchAll } = await import("@/lib/fetch-all");
+    const who = (await supabase.auth.getUser()).data.user?.id ?? null;
+    const [all, mine, prof] = await Promise.all([
+      fetchAll<any>((from, to) => supabase.from("games").select("id, name, code, course, game_type, status, played_at, created_at, created_by, players_notified_at, alt_shot_scoring_started_at, group_id").eq("group_id", activeGroupId).order("id").range(from, to)),
+      fetchAll<{ game_id: string }>((from, to) => supabase.from("game_players").select("game_id").eq("user_id", who).order("id").range(from, to)),
+      must(supabase.from("profiles").select("is_admin").eq("id", who).maybeSingle()),
+    ]);
+    const own = new Set(mine.map((m) => m.game_id)), everything = !!(prof as { is_admin?: boolean } | null)?.is_admin;
+    const data = all.filter((g) => everything || own.has(g.id) || g.created_by === who)
+      .sort((x, y) => String(y.played_at ?? y.created_at ?? "").localeCompare(String(x.played_at ?? x.created_at ?? "")) || String(y.created_at ?? "").localeCompare(String(x.created_at ?? "")));
     // 212.41 (owner, Oct 25): a saved DRAFT shows only to its organizer and club admins until it is sent to players.
-    const me = (await supabase.auth.getUser()).data.user?.id ?? null;
+    const me = who;
     const anyDraft = (data || []).some((g: any) => isDraftGame(g) && g.created_by !== me);
     const adm = anyDraft && me
       ? await must(supabase.from("group_members").select("role").eq("group_id", activeGroupId).eq("user_id", me).eq("status", "active").maybeSingle())
       : null;
-    return () => setGames(visibleGames((data || []) as Game[], me, (adm as { role?: string } | null)?.role === "admin"));
+    return () => setGames(visibleGames((data || []) as Listed[], me, (adm as { role?: string } | null)?.role === "admin"));
     });
   }, [activeGroupId, runLoad]);
   useEffect(() => {
@@ -128,35 +138,46 @@ export function GameList({
 
   // 212.126: the richer row — players, and for a FINAL game your result and your line (lib/game-list-summary). A
   // failure here leaves the plain row; it never blocks the list.
-  const [summary, setSummary] = useState<Record<string, GameRowSummary>>({});
+  const [summary, setSummary] = useState<Record<string, GameRowSummary>>({}), [waiting, setWaiting] = useState<Record<string, string>>({});
+  const today = todayLocal();
+  const dateOf = (g: Listed) => g.played_at ?? g.created_at ?? null;
+  const unfinished = React.useMemo(() => (games ?? []).filter((g) => g.status !== "ended").sort(nearestFirst(today)), [games, today]);
+  const years = React.useMemo(() => byYear((games ?? []).filter((g) => g.status === "ended"), dateOf), [games]);
+  const open = openYears ?? openAtFirst(years), limit = (y: number) => shown[y] ?? LIST_PAGE;
+  const onShow = [...unfinished, ...years.filter((y) => open.has(y.year)).flatMap((y) => y.items.slice(0, limit(y.year)))];
+  const wanted = onShow.map((g) => g.id).join(",");
+  const told = React.useRef<{ of: unknown; ids: Set<string> }>({ of: null, ids: new Set() });   // rows already read since the list was: opening a year reads only what is new
   useEffect(() => {
-    if (!games?.length) return;
+    if (told.current.of !== games) told.current = { of: games, ids: new Set() };
+    const seen = told.current.ids, missing = wanted.split(",").filter((id) => id && !seen.has(id));
+    if (!missing.length) return;
     let live = true;
     (async () => {
       try {
         const me = (await supabase.auth.getUser()).data.user?.id;
         if (!me) return;
         const { fetchAllIn } = await import("@/lib/fetch-all");
-        const ids = games.map((g) => g.id);
-        const players = await fetchAllIn<Player>(supabase, "game_players", "game_id", ids);
-        const ended = games.filter((g) => g.status === "ended");
+        const ids = missing;
+        const [rows, players] = await Promise.all([fetchAllIn<Listed>(supabase, "games", "id", ids), fetchAllIn<Player>(supabase, "game_players", "game_id", ids)]);
+        const of = (id: string) => players.filter((p) => p.game_id === id), ended = rows.filter((g) => g.status === "ended");
         let mine: Round[] = [];
         if (ended.length) {
-          const rs = await must(supabase.from("rounds").select("*").eq("user_id", me).in("game_id", ended.map((g) => g.id)).is("deleted_at", null));   // bounded: the viewer's own posted round, at most one per game shown
-          const rows = (rs || []) as any[];
-          const hs = rows.length ? await fetchAllIn<any>(supabase, "holes", "round_id", rows.map((r) => r.id)) : [];
-          mine = rows.map((r) => prepareRound({ ...r, holes: dedupeHoles(hs.filter((h) => h.round_id === r.id)) }) as Round);
+          const posted: any[] = [];   // 100 games at a time: hundreds of ids don't fit in one request
+          for (let i = 0; i < ended.length; i += 100) posted.push(...(((await must(supabase.from("rounds").select("*").eq("user_id", me).in("game_id", ended.slice(i, i + 100).map((g) => g.id)).is("deleted_at", null))) || []) as any[]));   // bounded: the viewer's own posted round, at most one per game
+          const hs = posted.length ? await fetchAllIn<any>(supabase, "holes", "round_id", posted.map((r) => r.id)) : [];
+          mine = posted.map((r) => prepareRound({ ...r, holes: dedupeHoles(hs.filter((h) => h.round_id === r.id)) }) as Round);
         }
         const team = ended.some((g) => g.game_type === "scramble" || g.game_type === "alt_shot") ? await loadTeamRounds(supabase, me) : [];
-        const out: Record<string, GameRowSummary> = {};
-        for (const g of games) {
-          out[g.id] = gameRowSummary(g, players.filter((p) => p.game_id === g.id), me, mine.find((r) => (r as { game_id?: string }).game_id === g.id) ?? null, team.find((t) => t.gameId === g.id) ?? null);
+        const out: Record<string, GameRowSummary> = {}, lines: Record<string, string> = {};
+        for (const g of rows) {
+          out[g.id] = gameRowSummary(g, of(g.id), me, mine.find((r) => (r as { game_id?: string }).game_id === g.id) ?? null, team.find((t) => t.gameId === g.id) ?? null);
+          if (g.status !== "ended") lines[g.id] = unfinishedLine(g, of(g.id), today);
         }
-        if (live) setSummary(out);
-      } catch { /* quiet: the plain row stands, with nothing wrong on it */ }
+        if (live) { ids.forEach((id) => seen.add(id)); setSummary((s) => ({ ...s, ...out })); setWaiting((s) => ({ ...s, ...lines })); }
+      } catch { /* quiet: the plain rows stand, with nothing wrong on them */ }
     })();
     return () => { live = false; };
-  }, [games]);
+  }, [wanted, games, today]);
 
   const join = async () => {
     const c = code.trim();
@@ -176,6 +197,7 @@ export function GameList({
       if (isDraftGame(game) && game.created_by !== (await supabase.auth.getUser()).data.user?.id) throw new Error("No game found with that code.");
       const uid = (await supabase.auth.getUser()).data.user!.id;
       // Add me as a player if not already in.
+      // bounded: one player in one game
       const existing = await must(supabase
         .from("game_players")
         .select("id")
@@ -230,50 +252,29 @@ export function GameList({
 
   return (
     <div>
-      {/* Two clear paths: start a game (you organize) vs join one (someone shared a code). */}
+      {/* Two clear paths: start a game (you organize) or join one (someone shared a code). 212.209 (owner, mockup 21): two buttons, so your
+          games are on the screen without scrolling. */}
       <Eyebrow>GAMES</Eyebrow>
-      <div style={{ display: "flex", gap: 10, marginTop: 10, flexWrap: "wrap" }}>
-        <div style={{ flex: "1 1 240px", background: C.greenLight, borderRadius: 14, padding: 18, display: "flex", flexDirection: "column" }}>
-          <div style={{ color: C.cream, fontFamily: "Georgia, serif", fontSize: 18, fontWeight: 700 }}>Start a game</div>
-          <div style={{ color: C.sage, fontSize: 13, marginTop: 6, lineHeight: 1.5, flex: 1 }}>
-            Set up a Stableford, singles match, or four-ball. You'll get a 6-digit code to share so others can join.
-          </div>
-          <button style={{ ...btn(true), marginTop: 12 }} onClick={onCreate}>＋ Start a game</button>
-        </div>
-        <div style={{ flex: "1 1 240px", background: C.greenLight, borderRadius: 14, padding: 18, display: "flex", flexDirection: "column" }}>
-          <div style={{ color: C.cream, fontFamily: "Georgia, serif", fontSize: 18, fontWeight: 700 }}>Join with a code</div>
-          <div style={{ color: C.sage, fontSize: 13, marginTop: 6, lineHeight: 1.5 }}>
-            Enter the 6-digit code a friend shared with you.
-          </div>
-          <div style={{ display: "flex", gap: 10, marginTop: 12 }}>
-            <input
-              style={{ ...inputStyle, letterSpacing: 3, fontWeight: 700 }}
-              value={code}
-              placeholder="123456"
-              maxLength={6}
-              inputMode="numeric"
-              onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
-              onKeyDown={(e) => e.key === "Enter" && join()}
-            />
-            <button
-              style={{ ...btn(false), whiteSpace: "nowrap", opacity: code.trim() ? 1 : 0.62 }}
-              disabled={!code.trim() || joining}
-              onClick={join}
-            >
-              {joining ? "Joining…" : "Join"}
-            </button>
-          </div>
-          {joinErr && (
-            <div style={{ color: C.overRedDark, fontSize: 13, marginTop: 8 }}>
-              {joinErr}
-            </div>
-          )}
-        </div>
+      <div style={{ display: "flex", gap: 10, marginTop: 10 }}>
+        <button style={{ ...btn(true), flex: 1, minHeight: 44, padding: "8px 12px" }} onClick={onCreate}>＋ Start a game</button>
+        <button style={{ ...btn(false), flex: 1, minHeight: 44, padding: "8px 12px" }} aria-expanded={joinOpen} onClick={() => setJoinOpen((v) => !v)}>Join with a code</button>
       </div>
-
-      <div style={{ display: "flex", alignItems: "center", marginTop: 22 }}>
-        <Eyebrow>YOUR GAMES</Eyebrow>
-      </div>
+      {joinOpen ? <div data-join-code style={{ background: C.greenLight, borderRadius: 14, padding: "13px 16px", marginTop: 10 }}>
+        <div style={{ color: C.sage, fontSize: 13, lineHeight: 1.5 }}>Enter the 6-digit code a friend shared with you.</div>
+        <div style={{ display: "flex", gap: 10, marginTop: 12 }}>
+          <input
+            style={{ ...inputStyle, letterSpacing: 3, fontWeight: 700 }}
+            value={code} aria-label="Game code"
+            placeholder="123456"
+            maxLength={6}
+            inputMode="numeric"
+            onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+            onKeyDown={(e) => e.key === "Enter" && join()}
+          />
+          <button style={{ ...btn(true), whiteSpace: "nowrap", opacity: code.trim() ? 1 : 0.62 }} disabled={!code.trim() || joining} onClick={join}>{joining ? "Joining…" : "Join"}</button>
+        </div>
+        {joinErr && <div style={{ color: C.overRedDark, fontSize: 13, marginTop: 8 }}>{joinErr}</div>}
+      </div> : null}
 
       <LoadNotice state={ls} what="your games" onRetry={load} />
       {games === null && !ls.failed && (
@@ -293,14 +294,26 @@ export function GameList({
           No games yet. Use <b style={{ color: C.cream }}>Start a game</b> above to create one, or <b style={{ color: C.cream }}>Join with a code</b> if a friend shared one.
         </div>
       )}
-      {games?.map((g) => <GameRow key={g.id} g={g} summary={summary[g.id]} onOpen={onOpen} />)}
+      {unfinished.length ? <div data-unfinished>
+        <Eyebrow style={{ marginBottom: 0 }}>UNFINISHED</Eyebrow>
+        {unfinished.map((g) => <GameRow key={g.id} g={g} summary={summary[g.id]} onOpen={onOpen} waiting={waiting[g.id] ?? (isDraftGame(g) ? unfinishedLine(g, null, today) : "")} />)}
+      </div> : null}
+      {years.map((y) => (
+        <YearSection key={y.year} year={y.year} noun="game" count={y.items.length} open={open.has(y.year)} shown={Math.min(limit(y.year), y.items.length)}
+          onToggle={() => { const next = new Set(open); if (next.has(y.year)) next.delete(y.year); else next.add(y.year); setOpenYears(next); }}
+          onMore={() => setShown((m) => ({ ...m, [y.year]: limit(y.year) + LIST_PAGE }))}>
+          {y.items.slice(0, limit(y.year)).map((g) => <GameRow key={g.id} g={g} summary={summary[g.id]} onOpen={onOpen} />)}
+        </YearSection>
+      ))}
     </div>
   );
 }
 
 /** One game in the list (212.126). Also rendered by the design gallery; `legacy` reproduces the pre-212.126 row for
  *  the before/after only. */
-export function GameRow({ g, summary, onOpen, legacy = false }: { g: Game; summary?: GameRowSummary; onOpen: (id: string) => void; legacy?: boolean }) {
+export function GameRow({ g, summary, onOpen, legacy = false, waiting }: { g: Game; summary?: GameRowSummary; onOpen: (id: string) => void; legacy?: boolean;
+  /** 212.209: a game that hasn't ended — what it is waiting for. Outlined in gold: somebody has to play it or end it (DISPLAY_RULES Part 4). */
+  waiting?: string }) {
   const s = legacy ? undefined : summary;
   const metaText = legacy ? g.course : s ? s.meta : g.course;
   const title = (
@@ -322,7 +335,7 @@ export function GameRow({ g, summary, onOpen, legacy = false }: { g: Game; summa
   const hasResults = !!s && g.status === "ended" && (!!s.result || s.lines.some((l) => l.value));
   return (
     <div onClick={() => onOpen(g.id)} data-game-row={g.id}
-      style={{ background: C.greenLight, borderRadius: 12, padding: "13px 16px", marginTop: 10, cursor: "pointer" }}>
+      style={{ background: C.greenLight, borderRadius: 12, padding: "13px 16px", marginTop: 10, cursor: "pointer", ...(waiting !== undefined ? { border: `1px solid ${C.gold}` } : {}) }}>
       {hasResults ? (
         <div data-game-grid style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 96px", columnGap: 12, rowGap: 2, alignItems: "baseline" }}>
           <div>{title}{meta}</div>
@@ -343,6 +356,7 @@ export function GameRow({ g, summary, onOpen, legacy = false }: { g: Game; summa
       ) : (
         <>
           {title}{meta}
+          {waiting ? <div data-game-waiting style={{ color: "#E4CF86", fontSize: 12, fontWeight: 700, marginTop: 4 }}>{waiting}</div> : null}
           {s?.lines.map((l, i) => <div key={i} data-game-line style={{ color: C.sage, fontSize: 12, marginTop: 2 }}>{l.text}{l.value ? ` — ${l.value}` : ""}</div>)}
         </>
       )}

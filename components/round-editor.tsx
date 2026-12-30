@@ -171,6 +171,7 @@ export function RoundEditor({ round: suppliedRound, onSaved, onCancel }: { round
     backgroundPromiseRef.current = backgroundPromiseRef.current.then(async () => {
       if (discardedRef.current || savingRef.current || !isPrimaryScoringDevice()) return;
       try {
+        // score save: backups wait for each other in backgroundPromiseRef
         const { error } = await supabase.rpc("save_personal_round", {
           p_round_id: sessionId, p_round: snapshot, p_final: false, p_metadata_only: false,
         });
@@ -381,6 +382,7 @@ export function RoundEditor({ round: suppliedRound, onSaved, onCancel }: { round
         course_handicap_source: manualCh != null ? "manual" : "derived",
         gross_score: metadataOnly ? (round.gross_score ?? null) : null,
       };
+      // score save: waits for the last backup (above), and nothing follows it
       const { data: result, error: saveError } = await supabase.rpc("save_personal_round", {
         p_round_id: sessionId, p_round: payload, p_final: true, p_metadata_only: metadataOnly,
       });

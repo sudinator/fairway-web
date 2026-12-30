@@ -1,7 +1,8 @@
 "use client";
 
+import { typedForGame } from "@/lib/typed-for-game";
 import { notifyInfo } from "@/components/toast";
-import { hit } from "@/lib/db-read";
+import { hit, quiet } from "@/lib/db-read";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { write } from "@/lib/db-write";
 import { createClient } from "@/lib/supabase";
@@ -117,14 +118,12 @@ export function OrganizerConsole({ gameId }: { gameId: string }) {
   const setIndex = async (p: GP, val: number) => {
     setBusy(true);
     try {
+      const club = p.user_id ? (await quiet(supabase.from("profiles").select("handicap_index").eq("id", p.user_id).maybeSingle(), "unknown counts as typed for this game"))?.data as { handicap_index: number | null } | null : null;
       // try/finally without a catch does nothing here: a Supabase failure RESOLVES with { error }
       // rather than throwing, so this was silent — and the draft is cleared below, so the value
       // the organizer typed simply vanished on reload.
-      if (!(await write(hit(supabase.from("game_players").update({ handicap_index: val }, { count: "exact" }).eq("id", p.id)),
+      if (!(await write(hit(supabase.from("game_players").update({ handicap_index: val, handicap_set_for_game: !!p.user_id && typedForGame(val, club?.handicap_index) }, { count: "exact" }).eq("id", p.id)),
         "Couldn't save that handicap"))) return;
-      // only that member or a system admin may change a profile: say so instead of dropping it
-      const pErr = p.user_id ? (await hit(supabase.from("profiles").update({ handicap_index: val }, { count: "exact" }).eq("id", p.user_id))).error as { code?: string } | null : null;
-      if (pErr) notifyInfo(`Saved for this game. ${p.display_name}'s own profile wasn't changed${pErr.code === "PGRST116" ? ": only they or a system admin can do that" : ", because the connection failed"}.`);
       setHcpDraft((d) => { const nx = { ...d }; delete nx[p.id]; return nx; });
       await load();
     } finally { setBusy(false); }

@@ -6,7 +6,7 @@ import { CompactTeamEditor } from "@/components/game/compact-team-editor";
 import { groupShapesOk } from "@/lib/grouping";
 import { decideSetupChange } from "@/lib/game-setup-policy";
 import { isDraftGame } from "@/lib/one-step-create";
-import { handicapRefresh, refreshBlocked, refreshStatus } from "@/lib/handicap-refresh";
+import { handicapRefresh, indexText, outOfDate, refreshBlocked, refreshStatus, setForGame } from "@/lib/handicap-refresh";
 import { ScrambleTeamsBuilder } from "@/components/game/scramble-teams-builder";
 import { scrambleSetupProblem, scrambleTeamsOf, type ScrambleGroup } from "@/lib/scramble-teams";
 import { lowdownSetupProblem, lowdownCountOf, lowdownSubtitle, lowdownModeOf } from "@/lib/lowdown";
@@ -386,12 +386,18 @@ export function GameSetupWorkspace({
             const club = organizerPanelProps.handicapRefresh?.clubIndexes;
             if (!club || refreshBlocked(game, players)) return null;
             const r = handicapRefresh(game, players, club);
-            return r.changes.length ? (
-              <div data-handicaps-moved style={{ ...cardStyle, border: `1px solid ${C.gold}`, marginBottom: 10 }}>
+            const late = outOfDate(r), here = setForGame(r);
+            return late.length || here.length ? (<>
+              {late.length ? <div data-handicaps-moved style={{ ...cardStyle, border: `1px solid ${C.gold}`, marginBottom: 10 }}>
                 <div style={{ color: C.cream, fontWeight: 800, fontSize: 14 }}>{refreshStatus(r)}</div>
-                <div style={{ color: C.sage, fontSize: 12, lineHeight: 1.45, marginTop: 4 }}>{r.changes.map((c) => c.name).join(", ")}</div>
+                <div style={{ color: C.sage, fontSize: 12, lineHeight: 1.45, marginTop: 4 }}>{late.map((c) => c.name).join(", ")}</div>
                 <button type="button" onClick={() => onSetupTabChange("players")} style={{ ...btn(true), width: "100%", minHeight: 44, marginTop: 10, fontSize: 13 }}>Go to Refresh handicaps</button>
-              </div>
+              </div> : null}
+              {here.length ? <div data-handicaps-set-here style={{ ...cardStyle, marginBottom: 10 }}>
+                <div style={{ color: C.sage, fontSize: 12 }}>Set for this game</div>
+                {here.map((c) => <div key={c.id} style={{ color: C.cream, fontSize: 14, fontWeight: 700, marginTop: 4 }}>{c.byHand ? `${c.name} course handicap ${c.chFrom}` : `${c.name} ${indexText(c.from)}`} <span style={{ color: C.sage, fontWeight: 500 }}>(club {indexText(c.to)})</span></div>)}
+              </div> : null}
+            </>
             ) : null;
           })()}
           {/* The roster, as a shareable card. Opens the same modal the scorecard share uses, so
