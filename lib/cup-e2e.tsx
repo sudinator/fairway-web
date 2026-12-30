@@ -165,7 +165,7 @@ async function run(c: Case, n: number) {
       const s = await cupPage(); const el = s.el; const mine = side === "A" ? A : B;
       if (side === "A" && c.along) await press(el.querySelector("[data-cup-pairings]")!, new RegExp(`^${nameOf(A[c.a - 1])}`));
       const sels = () => [...el.querySelectorAll<HTMLSelectElement>(`[data-pairing-side="${side}"] select`)];
-      for (let i = 0; i < sels().length; i++) { const o = options(sels()[i]); const pick = o.find((x) => !x.label.includes("(2nd match)")) ?? o[0]; if (pick) await choose(sels()[i], pick.value); }
+      for (let i = 0; i < sels().length; i++) { const o = options(sels()[i]); const once = o.filter((x) => !x.label.includes("(2nd match)")), pick = (c.f === "scramble" || c.f === "lowdown" ? once.at(-1) : once[0]) ?? o[0]; if (pick) await choose(sels()[i], pick.value); }
       const placed = new Set(sels().map((x) => x.value).filter(Boolean));
       check(mine.filter((id) => !(c.along && id === A[c.a - 1])).every((id) => placed.has(id)), `${side === "A" ? "Red" : "Blue"}'s captain places everyone from the dropdowns (${placed.size})`);
       await press(el, `Confirm ${side === "A" ? "Red" : "Blue"}'s side`); s.unmount();
@@ -197,6 +197,13 @@ async function run(c: Case, n: number) {
     const along = cards.filter((x) => x.plays_along).map((x) => x.user_id);
     let want = expected(c, S, game, { A: A.filter((x) => !along.includes(x)), B });
     check(game.game_type === c.f && cards.length === c.a + c.b && cards.every((x) => x.team === (A.includes(x.user_id) ? "A" : "B") && x.tee_group != null), `the game is saved: ${cards.length} players, each on their side with a group`);
+    // 212.211: who meets whom is what the two captains confirmed, in every format (a scramble and a Lowdown were given balanced teams instead)
+    if (c.f !== "colosseum") {
+      const plan = (await must("the captains' plan", db.from("competition_session_pairings").select("matches").eq("session_id", ses).single())) as unknown as { matches: { a: string[]; b: string[] }[] };
+      const say = (ms: { a: string[]; b: string[] }[]) => ms.filter((x) => x.a.length && x.b.length).map((x) => `${[...x.a].sort().map(nameOf).join("+")} v ${[...x.b].sort().map(nameOf).join("+")}`).sort().join(" | ");
+      const made = c.f === "match" ? (game.pairings ?? []).map((x) => ({ a: [x.a], b: [x.b] })) : game.foursomes ?? [];
+      check(say(made) === say(plan.matches), `the matches are the captains' own: ${say(made)}${say(made) === say(plan.matches) ? "" : ` — they set ${say(plan.matches)}`}`);
+    }
     check(along.join() === (c.along ? A[c.a - 1] : ""), `plays along: ${along.map(nameOf).join() || "nobody"}`);
     check(row.planned_match_count === want.matches, `the session has ${want.matches} matches (got ${row.planned_match_count})`);
 
@@ -369,7 +376,7 @@ async function run(c: Case, n: number) {
     const line = `Red${pt(want.A / (c.points ?? 1))}–Blue${pt(want.B / (c.points ?? 1))}`; const live = txt(rr.el);
     if (process.env.E2E_SHOW) console.log(`    [${L}] want ${JSON.stringify(want)} ${line}\n    ${live.slice(0, 1500)}`);
     const seen = live.replace(/\s+/g, ""); const wins = (t: string) => (live.match(new RegExp(`MATCH \\d${t}`, "g")) || []).length;   // a scramble says who won each match, with no total
-    if (!c.stops) check(c.f === "scramble" ? wins("Red won") === want.A && wins("Blue won") === want.B : seen.includes(line), `Results reads ${line} (screen: ${(live.match(/Red[^A-Za-z]{0,12}Blue[^A-Za-z]{0,8}/) || [live.slice(300, 700)])[0]})`);
+    if (!c.stops) check(c.f === "scramble" ? wins("Red won") + wins("Halved") / 2 === want.A && wins("Blue won") + wins("Halved") / 2 === want.B : seen.includes(line), `Results reads ${line} (screen: ${(live.match(/Red[^A-Za-z]{0,12}Blue[^A-Za-z]{0,8}/) || [live.slice(300, 700)])[0]})`);
     check(!/not yet in a matchup|aren't set/i.test(live), "the room asks for no more setup");
     stage = "End game"; await press(rr.el, /End game for everyone/);
     if (c.stops) {

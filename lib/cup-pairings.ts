@@ -135,7 +135,7 @@ export function checkPlan(plan: PairingsPlan, format: SessionFormat, inA: string
 
 /** What the Create Game flow is seeded with: a tee group per match for both sides (the four-ball family's foursomes
  *  follow from the groups), singles pairings by user id, and who is left out of the game (plays along, or sits out). */
-export type SeedLineup = { groups: Record<string, number>; pairs: { a: string; b: string }[]; exclude: string[] };
+export type SeedLineup = { groups: Record<string, number>; pairs: { a: string; b: string }[]; /** 212.211: the matches as the captains set them — a scramble's and a Lowdown's teams */ matches: { a: string[]; b: string[] }[]; exclude: string[] };
 export function planToLineup(plan: PairingsPlan, format: SessionFormat, inA: string[], inB: string[]): SeedLineup {
   const groups: Record<string, number> = {};
   const pairs: { a: string; b: string }[] = [];
@@ -151,7 +151,7 @@ export function planToLineup(plan: PairingsPlan, format: SessionFormat, inA: str
   const placed = new Set(Object.keys(groups));
   const along = plan.play_along.filter((id) => field.has(id));   // 212.206: not somebody who has since lost their spot or gone out
   const exclude = [...along, ...inA.filter((id) => !placed.has(id) && !plan.play_along.includes(id)), ...inB.filter((id) => !placed.has(id) && !plan.play_along.includes(id))];
-  return { groups, pairs, exclude: Array.from(new Set(exclude)) };
+  return { groups, pairs, matches: matches.map((m) => ({ a: m.a, b: m.b })), exclude: Array.from(new Set(exclude)) };
 }
 
 /** "Red confirmed · Blue pending" */

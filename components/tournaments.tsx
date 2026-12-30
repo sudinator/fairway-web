@@ -183,6 +183,7 @@ export default function Tournaments({
   isGroupAdmin,
   seed,
   openGameId,
+  openGameVisit,
   openCupId,
   onExitOpenGame,
   onOpenTeeTime,
@@ -193,6 +194,8 @@ export default function Tournaments({
   isGroupAdmin?: boolean;
   seed?: GameSeed | null;
   openGameId?: string | null;
+  /** 212.211: changes with every link or notification tapped */
+  openGameVisit?: number;
   /** 212.180: a tee time that feeds a Cup session hands off to the Cup (its pairings and "Set up this session's game") */
   openCupId?: string | null;
   onExitOpenGame?: () => void;
@@ -204,6 +207,18 @@ export default function Tournaments({
   const [listMode, setListMode] = useState<"games" | "cups">(openCupId ? "cups" : "games");
   const [competitionId, setCompetitionId] = useState<string | null>(openCupId ?? null);
   useEffect(() => { if (openCupId) { setListMode("cups"); setCompetitionId(openCupId); setView("list"); } }, [openCupId]);
+  // 212.211 (found by the browser run): a link or a notification for another game, tapped while this tab is already open (it reopens on
+  // the game being played), opened the game you were in, not the one you tapped
+  // One effect with the change of club (cold review): such a link can switch clubs in the same step, and the change of club then closed the game
+  // again. `openGameVisit` counts the taps, so the same link opens its game a second time.
+  const prevGroupRef = React.useRef(activeGroupId), asked = `${openGameId ?? ""}:${openGameVisit ?? 0}`, prevAskedRef = React.useRef(asked);
+  useEffect(() => {
+    const clubChanged = prevGroupRef.current !== activeGroupId, newlyAsked = prevAskedRef.current !== asked;
+    prevGroupRef.current = activeGroupId; prevAskedRef.current = asked;
+    if (clubChanged) clearActiveGame();   // switching club drops any open game or create view back to the club's own list
+    if (newlyAsked && openGameId) setView({ gameId: openGameId });
+    else if (clubChanged) setView("list");
+  }, [asked, activeGroupId]);
   const [competitionSeed, setCompetitionSeed] = useState<GameSeed | null>(null);
   const effectiveSeed = competitionSeed ?? seed ?? null;
   // Resume the game room the user was in (survives lock/refresh) — but ONLY if it
@@ -213,19 +228,20 @@ export default function Tournaments({
     if (seed || openGameId || openCupId) return; // a tee-time handoff wins over resume
     const g = loadActiveGame();
     if (!g) return;
+    const resume = () => setView((v) => (v === "list" ? { gameId: g.gameId } : v));   // 212.211: never over a game opened meanwhile
     let cancelled = false;
     (async () => {
       if (typeof navigator !== "undefined" && navigator.onLine === false) {
         // Offline: resume from the snapshot's group without a network round-trip.
         const snap = loadGameSnapshot(g.gameId);
-        if (snap?.game?.group_id === activeGroupId) setView({ gameId: g.gameId });
+        if (snap?.game?.group_id === activeGroupId) resume();
         return;
       }
       // quiet: a failure resumes from this phone's own copy, below
       const { data, error: gErr } = await supabase.from("games").select("group_id").eq("id", g.gameId).maybeSingle();
       if (cancelled) return;
       if (data) {
-        if (data.group_id === activeGroupId) setView({ gameId: g.gameId });
+        if (data.group_id === activeGroupId) resume();
         else clearActiveGame(); // game is in another group (or gone) — show this group's list
       } else if (!gErr) {
         clearActiveGame();   // 212.207: the server answered, and there is no such game for this member any more
@@ -233,20 +249,11 @@ export default function Tournaments({
         // Offline / fetch failed: resume from the local snapshot's group instead of
         // clearing the pointer (a transient offline state must not drop the resume).
         const snap = loadGameSnapshot(g.gameId);
-        if (snap?.game?.group_id === activeGroupId) setView({ gameId: g.gameId });
+        if (snap?.game?.group_id === activeGroupId) resume();
       }
     })();
     return () => { cancelled = true; };
   }, []);
-  // Switching the active group while this tab stays mounted: drop any open game or
-  // create view back to the (group-filtered) list.
-  const prevGroupRef = React.useRef(activeGroupId);
-  useEffect(() => {
-    if (prevGroupRef.current === activeGroupId) return;
-    prevGroupRef.current = activeGroupId;
-    clearActiveGame();
-    setView("list");
-  }, [activeGroupId]);
   const user = session.user;
   const displayName =
     user.user_metadata?.full_name || user.email?.split("@")[0] || "Golfer";
@@ -401,6 +408,9 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
   // 212.188: a Lowdown's tee groups, when the organizer sets them apart from the teams (null = follow the teams, as before)
   const [draftTeeGroups, setDraftTeeGroups] = useState<Record<string, number | null> | null>(null);
   const [draftResuggested, setDraftResuggested] = useState(false);
+  // 212.211: the captains' matchups this setup was made from, and that a saved setup's teams were put aside for newer ones
+  const captainsSet = seed?.lineup?.matches?.length ? JSON.stringify(seed.lineup.matches) : undefined;
+  const [captainsReset, setCaptainsReset] = useState(false);
   const draftIds = React.useRef<Record<string, string>>({});
   // 212.43: the four-ball family's draft line-up — each player's team and group (by draft row id) and the 2 v 2 foursomes
   const [draftLineup, setDraftLineup] = useState<{ team: Record<string, string | null>; group: Record<string, number | null>; foursomes: any[] | null; pairings?: { a: string; b: string }[] } | null>(null);
@@ -546,7 +556,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
       setSelectedPlayers((prev) => {
         const next: Record<string, boolean> = { ...prev };
         roster.forEach((p) => {
-          if (p.id === user.id) next[p.id] = true;
+          if (p.id === user.id && !(seed?.teeTimeId && !seed.competitionSession)) next[p.id] = true;   // 212.211: from a tee time, only if they signed up
         });
         return next;
       });
@@ -583,7 +593,10 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
   // list, nor kept from an unfinished setup saved before they went Out. The organizer too: they were always ticked.
   const outIds = React.useMemo(() => new Set(seed?.outIds ?? []), [seed]);
   useEffect(() => { if (outIds.size && Object.keys(selectedPlayers).some((id) => selectedPlayers[id] && outIds.has(id))) setSelectedPlayers((m) => Object.fromEntries(Object.entries(m).filter(([id]) => !outIds.has(id)))); }, [outIds, selectedPlayers]);
-  const creatorIn = seed?.competitionSession ? !!selectedPlayers[user.id] && seed.memberIds.includes(user.id) : !outIds.has(user.id);
+  const creatorIn = seed?.competitionSession ? !!selectedPlayers[user.id] && seed.memberIds.includes(user.id)
+    : seed?.teeTimeId ? !!selectedPlayers[user.id] && !outIds.has(user.id)   // 212.211: the tee time says who plays, the organizer included; they can still tick themselves in
+    : !outIds.has(user.id);
+  const mayTickSelf = !!seed?.teeTimeId && !seed.competitionSession;
   const picked = (p: { id: string }) => (p.id === user.id ? creatorIn : !!selectedPlayers[p.id]);
   // Carry the tee time's guests into the field with a blank handicap for the
   // organizer to fill in during review (flagged in the guest list). Runs once.
@@ -607,11 +620,17 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
   }, []);
 
   const applyDraft = (d: SetupDraft) => {
-    resumedRef.current = true;
+    resumedRef.current = true; let putAside = false;
     guestsSeeded.current = true; // don't re-seed tee-time guests over the restored ones
     // 212.41: the one-step draft's teams come back as you left them (with the same guest ids they point at)
-    if (d.oneStepTeams) { draftIds.current = { ...d.oneStepTeams.ids }; setDraftGroups(d.oneStepTeams.groups as ScrambleGroup[]); }
-    if (d.oneStepAlong) setDraftAlong(d.oneStepAlong);   // 212.186
+    if (d.oneStepTeams) {
+      draftIds.current = { ...d.oneStepTeams.ids };
+      // 212.211: teams saved before the captains set (or changed) theirs aren't kept; the organizer's own edits to the captains' teams are
+      const old = !!seed?.competitionSession && !!captainsSet && (d.gameType === "scramble" || d.gameType === "lowdown") && d.oneStepTeams.captains !== captainsSet;
+      if (old) { alongSeeded.current = false; setCaptainsReset(true); } else setDraftGroups(d.oneStepTeams.groups as ScrambleGroup[]);
+      putAside = old;
+    }
+    if (putAside) setDraftAlong({}); else if (d.oneStepAlong) setDraftAlong(d.oneStepAlong);   // 212.186
     if (d.oneStepLineup) { draftIds.current = { ...draftIds.current, ...d.oneStepLineup.ids }; setDraftLineup({ team: d.oneStepLineup.team, group: d.oneStepLineup.group, foursomes: d.oneStepLineup.foursomes as any[], pairings: d.oneStepLineup.pairings }); }   // 212.43
     setName(d.name); setMatchDate(d.matchDate); setTeeIdx(d.teeIdx); setIdxStr(d.idxStr);
     setGameType(d.gameType as any); setAllowancePct(d.allowancePct); setAllowanceInput(String(d.allowancePct ?? 100)); setMatchLength((d.matchLength ?? "18") as MatchLength); setTeamScoreMode(d.teamScoreMode as any);
@@ -660,7 +679,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
       flightTeeIdx: teeAssignments.flight, playerTeeOverrides: teeAssignments.player,
     })),
     createSection,
-    oneStepTeams: draftGroups ? { groups: draftGroups, ids: { ...draftIds.current } } : undefined,   // 212.41
+    oneStepTeams: draftGroups ? { groups: draftGroups, ids: { ...draftIds.current }, captains: captainsSet } : undefined,   // 212.41
     oneStepLineup: draftLineup ? { ...draftLineup, ids: { ...draftIds.current } } : undefined,   // 212.43
     oneStepAlong: Object.keys(draftAlong).length ? draftAlong : undefined,   // 212.186
   }), [draftGroups, draftLineup, draftAlong, name, matchDate, pickedFav, teeIdx, idxStr, gameType, allowancePct, matchLength, teamScoreMode, strokeBasis, fmtFamily, matchKind, teamMode, skinsTeamStyle, skinsMode, team1, team2, selectedPlayers, guestPlayers, hcpOverrides, flightMode, flightCount, teeAssignments, createSection, teamColours, scrambleTeamSize, scrambleHandicap, scrambleMinDrives, scrambleAllowance, lowdownTeamSize, lowdownCount, lowdownRotation, teamVersus, scrambleSize]);
@@ -856,21 +875,46 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
   // ticked once the rows exist, in every format; a resumed draft keeps what it saved
   const alongSeeded = React.useRef(false);
   useEffect(() => {
-    if (alongSeeded.current || !draft || !seed?.lineup?.exclude?.length || resumedRef.current) return;
+    if (alongSeeded.current || !draft || !seed?.lineup?.exclude?.length || (resumedRef.current && !captainsReset)) return;
     const ids = draft.players.filter((x: any) => x.user_id && seed.lineup!.exclude.includes(x.user_id)).map((x: any) => x.id as string);
     if (!ids.length) return;
     alongSeeded.current = true;
     setDraftAlong((a) => { const next = { ...a }; for (const id of ids) next[id] = true; return next; });
-  }, [draftKeys.join("|")]);
+  }, [draftKeys.join("|"), captainsReset]);
+  const seenKeys = React.useRef<string[] | null>(null);
+  /** 212.211: a scramble's or a Lowdown's teams as the captains set them in the Cup; null when they haven't */
+  const captainsMatches = ((): ScrambleGroup[] | null => {
+    if (!session || !draft || !seed?.lineup?.matches?.length || (gameType !== "scramble" && gameType !== "lowdown")) return null;
+    const rowOf = new Map(draft.players.filter((x: any) => x.user_id).map((x: any) => [x.user_id as string, pkey(x)]));
+    const keys = (ids: string[]) => ids.map((id) => rowOf.get(id)).filter((k): k is string => !!k);
+    const ms = seed.lineup.matches.map((m, i) => ({ id: `match-${i + 1}`, name: `Match ${i + 1}`, a: keys(m.a), b: keys(m.b) })).filter((m) => m.a.length && m.b.length);
+    return ms.length ? ms : null;
+  })();
   // The Teams step opens on balanced teams. If players are added later the teams are suggested afresh (and it says
   // so); a removed player simply leaves their team.
   useEffect(() => {
     // 212.64 (owner, Oct 27, staging game 411862): SCRAMBLE only — this suggests scramble teams; when match play, skins,
     // Stableford and stroke play joined the one-step flow it ran for them too, and the save stored its "teams" as
     // foursomes, which the game room then drew as 2 v 2 match boxes on top of the real singles matchups.
-    if ((createSection !== "teams" && !ghosts) || !oneStep || teamGroupOneStep || matchOneStep || !draft) return;
+    if ((createSection !== "teams" && !ghosts && !(captainsMatches && !draftGroups)) || !oneStep || teamGroupOneStep || matchOneStep || !draft) return;
     const keys = draftFieldKeys, placed = new Set((draftGroups ?? []).flatMap((g) => [...g.a, ...g.b]));   // 212.186: the field — plays-along players are placed nowhere
     const unplaced = keys.some((k) => !placed.has(k));
+    // 212.211 (found by clicking a whole Cup through, Dec 30): a Cup session's teams are the captains' matchups. This suggested its own,
+    // balanced by handicap, and never read them. Once set they are never suggested over: somebody added is placed by hand.
+    if (captainsMatches) {
+      const before = seenKeys.current; seenKeys.current = keys;
+      if (!draftGroups) { setDraftGroups(captainsMatches.map((m) => ({ ...m, a: m.a.filter((k) => keys.includes(k)), b: m.b.filter((k) => keys.includes(k)) }))); setDraftTeeGroups(null); return; }
+      // somebody who left the game leaves their team; back in it, they go back to the captains' match for them. Nobody else is moved.
+      const back = before ? keys.filter((k) => !before.includes(k) && !placed.has(k)) : [];
+      if (!back.length && [...placed].every((k) => keys.includes(k))) return;
+      const next = draftGroups.map((g) => ({ ...g, a: g.a.filter((k) => keys.includes(k)), b: g.b.filter((k) => keys.includes(k)) }));
+      for (const k of back) for (const s of ["a", "b"] as const) {
+        const m = captainsMatches.find((x) => x[s].includes(k)), g = m && (next.find((x) => x.id === m.id) ?? (next.push({ ...m, a: [], b: [] }), next[next.length - 1]));
+        if (m && g && g[s].length < m[s].length) g[s] = [...g[s], k];
+      }
+      setDraftGroups(next.filter((g) => g.a.length + g.b.length > 0));
+      return;
+    }
     if (!draftGroups || unplaced) {
       const size = gameType === "lowdown" ? lowdownTeamSize : scrambleSizeNow;   // 212.141 / 212.142: the size chosen on Format
       // the same handicap rule the Teams screen balances with (chBasis — a manual course handicap wins)
@@ -952,6 +996,9 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
     const by = new Map(r.assignments.map((a) => [a.playerId, a.group]));
     return ps.map((x) => ({ ...x, tee_group: by.get(x.id) ?? null }));
   };
+  /** 212.211: in a Cup session, making matchups replaces the captains' — ask */
+  const okToRemakeCaptains = async (): Promise<boolean> => !(session && seed?.lineup?.matches?.length) || !(((draft?.game.foursomes ?? []) as { a?: string[]; b?: string[] }[]).some((x) => x.a?.length && x.b?.length))
+    || askConfirm({ title: "Replace the matchups?", message: "The captains’ matchups are replaced with new ones.", confirmLabel: "Replace", cancelLabel: "Keep them", danger: true });
   const draftHandlers = {
     // 212.58: the matchups builder saves on every change — into the draft
     onSetPairings: async (pairings: { a: string; b: string }[]) => { setDraftLineup((l) => ({ team: l?.team ?? {}, group: l?.group ?? {}, foursomes: l?.foursomes ?? [], pairings })); },
@@ -991,7 +1038,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
       const t = draft.game.teams as { key: string }[] | null;
       // 212.196: only where the groups ARE the matches (four-ball family). A team Colosseum or team singles has teams too, and
       // got 2 v 2 groups built for it: the players left over had no group (Create stayed off), and singles were split up
-      if (teamGroupOneStep && t && t.length === 2) { applyLineup(suggestGroups(draft.players)); return; }
+      if (teamGroupOneStep && t && t.length === 2) { if (!(await okToRemakeCaptains())) return; applyLineup(suggestGroups(draft.players)); return; }
       // 212.61: match play — the matches two to a group; individual formats — balanced threes and fours (guests with their sponsor)
       const pairings = ((draft.game.pairings ?? []) as { a: string; b: string }[]).filter((x) => x.a && x.b);
       if (pairings.length) { const by = groupsFromMatches(pairings); updateLineup((ps) => ps.map((x: any) => ({ ...x, tee_group: by.get(pkey(x)) ?? null }))); return; }
@@ -1008,7 +1055,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
     onBalanceMatchups: async () => {
       if (!draft) return;
       const t = draft.game.teams as { key: string }[] | null;
-      if (!t || t.length !== 2) return;
+      if (!t || t.length !== 2 || !(await okToRemakeCaptains())) return;
       const r = balancedTeamMatchups(draft.players.filter((x: any) => !x.no_show && !x.plays_along && x.team).map((x: any) => ({ id: x.id, team: x.team, playingHandicap: playingHcp(x) })), [t[0].key, t[1].key], { oneShortGroup: allowsOneShortGroup(gameType) });
       const by = new Map(r.assignments.map((a) => [a.playerId, a.group]));
       const built = draft.players.map((x: any) => ({ ...x, tee_group: by.get(x.id) ?? null }));
@@ -1462,15 +1509,15 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
                   background: checked ? "rgba(216,178,74,0.10)" : "transparent",
                 }}
               >
-                <label style={{ display: "flex", alignItems: "center", gap: 12, cursor: isMe ? "default" : "pointer" }}>
+                <label style={{ display: "flex", alignItems: "center", gap: 12, cursor: isMe && !mayTickSelf ? "default" : "pointer" }}>
                   <input
                     type="checkbox"
                     checked={checked}
-                    disabled={isMe}
+                    disabled={isMe && !mayTickSelf}
                     onChange={(e) =>
                       setSelectedPlayers((m) => ({ ...m, [p.id]: e.target.checked }))
                     }
-                    style={{ width: 22, height: 22, flex: "0 0 auto", accentColor: "#D8B24A", cursor: isMe ? "default" : "pointer" }}
+                    style={{ width: 22, height: 22, flex: "0 0 auto", accentColor: "#D8B24A", cursor: isMe && !mayTickSelf ? "default" : "pointer" }}
                   />
                   <Avatar src={p.avatar_url} name={p.display_name} size={32} />
                   <span style={{ flex: 1, minWidth: 0, color: C.cream, fontWeight: 700, fontSize: 15 }}>
@@ -2051,7 +2098,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
             )}
             {matchHasMatchups && (
               <div style={{ marginTop: 12 }}>
-                <MatchSetupBuilder game={draft.game as any} players={draft.players as any} teams={teamMode ? ((draft.game.teams ?? null) as any) : null} blocked={false} onSave={draftHandlers.onSetPairings}
+                <MatchSetupBuilder game={draft.game as any} players={draft.players as any} teams={teamMode ? ((draft.game.teams ?? null) as any) : null} blocked={false} askFirst={!!(session && seed?.lineup?.pairs.length)} onSave={draftHandlers.onSetPairings}
                   onStartOver={draftHandlers.onClearPairings} />
               </div>
             )}
@@ -2064,10 +2111,11 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
         {createSection === "teams" && oneStep && !teamGroupOneStep && !matchOneStep && draft && (
           <div data-one-step-teams>
             <div style={{ color: C.sage, fontSize: 12, lineHeight: 1.45, marginBottom: 10 }}>
-              Suggested teams, balanced by handicap — change anything. Nothing is saved until you create the game.
+              {captainsMatches ? "The captains’ matchups, from the Ryder Cup" : "Suggested teams, balanced by handicap"} — change anything. Nothing is saved until you create the game.
             </div>
+            {captainsReset ? <div data-captains-reset style={{ color: C.gold, fontSize: 12, marginBottom: 10 }}>The captains’ matchups replaced the teams in your saved setup.</div> : null}
             {draftResuggested ? <div data-teams-resuggested style={{ color: C.gold, fontSize: 12, marginBottom: 10 }}>The players changed, so the teams were suggested again.</div> : null}
-            <DraftTeamsBuilder game={draft.game as any} players={draft.players as any} readOnly={false} onSave={(g) => setDraftGroups(g)} onSetPlaysAlong={draftHandlers.onSetPlaysAlong} teamSize={gameType === "lowdown" ? (cupLowdownSize ?? lowdownTeamSize) : (cupScrambleSize ?? scrambleSizeNow)} />
+            <DraftTeamsBuilder game={draft.game as any} players={draft.players as any} readOnly={false} onSave={(g) => setDraftGroups(g)} onSetPlaysAlong={draftHandlers.onSetPlaysAlong} startOwn={!!captainsMatches} askFirst={!!captainsMatches} teamSize={gameType === "lowdown" ? (cupLowdownSize ?? lowdownTeamSize) : (cupScrambleSize ?? scrambleSizeNow)} />
             {/* 212.188 (owner, Dec 27): a Lowdown's groups are who RIDES together — free, any 2–4 mix; the teams above are who scores together */}
             {gameType === "lowdown" && (draftGroups ?? []).length ? (
               <div data-lowdown-groups style={{ marginTop: 12 }}>
@@ -3531,9 +3579,14 @@ function GameRoom({
   // 212.5: a Ryder Cup scramble — both group buttons build teams of EXACTLY the session's size from each Cup side
   // (snake-drafted by course handicap, lib/scramble-teams cupScrambleMatches), team i of each side in Group i, and
   // save groups + matches in one transaction, as the other Cup team formats do.
+  /** 212.211: a button that makes new matchups asks before it replaces the ones already set (in a Cup, the captains'). One tap did it. */
+  const okToRemakeMatchups = async (): Promise<boolean> => {
+    if (!((game?.foursomes ?? []) as { a?: string[]; b?: string[] }[]).some((x) => x.a?.length && x.b?.length)) return true;
+    return askConfirm({ title: "Replace the matchups?", message: `${competitionLink?.session_id ? "The captains’ matchups" : "The matchups set now"} are replaced with new ones.`, confirmLabel: "Replace", cancelLabel: "Keep them", danger: true });
+  };
   const buildCupScrambleGroups = async () => {
     if (!game || (game.game_type !== "scramble" && game.game_type !== "lowdown") || !Array.isArray(game.teams) || game.teams.length !== 2) return;
-    if (!canRandomize || !(await allowSetupChange({ type: "randomize_groups" }))) return;
+    if (!canRandomize || !(await allowSetupChange({ type: "randomize_groups" })) || !(await okToRemakeMatchups())) return;
     // 212.141: a Ryder Cup Lowdown builds its matches the same way, at the session's team size
     const size = (Number(game.game_type === "lowdown" ? game.lowdown_team_size : game.scramble_team_size) || 2) as 2 | 3 | 4;
     const live = players.filter((p) => !p.no_show && !p.plays_along);   // 212.186: plays along = on no team
@@ -3569,6 +3622,7 @@ function GameRoom({
     if ((game?.game_type === "scramble" || (game?.game_type === "lowdown" && !(game.foursomes ?? []).length)) && Array.isArray(game.teams) && game.teams.length === 2) return buildCupScrambleGroups();   // 212.188: a Lowdown with matches shuffles its free groups below; without, the dice still builds the matches
     if (!game || !canRandomize || !(await allowSetupChange({ type: "randomize_groups" }))) return;
     const teamFormat = (game.game_type === "fourball" || game.game_type === "alt_shot" || game.game_type === "trifecta") && Array.isArray(game.teams) && game.teams.length === 2;
+    if (teamFormat && !(await okToRemakeMatchups())) return;
     let assignments: { playerId: string; group: number }[];
     let overflowGuestIds: string[];
     if (teamFormat) {
@@ -3640,7 +3694,7 @@ function GameRoom({
     if ((game?.game_type === "scramble" || (game?.game_type === "lowdown" && !(game.foursomes ?? []).length)) && Array.isArray(game.teams) && game.teams.length === 2) return buildCupScrambleGroups();   // 212.188: a Lowdown with matches shuffles its free groups below; without, the dice still builds the matches
     if (!game || !canRandomize || !(await allowSetupChange({ type: "randomize_groups" }))) return;
     const teamFormat = (game.game_type === "fourball" || game.game_type === "alt_shot" || game.game_type === "trifecta") && Array.isArray(game.teams) && game.teams.length === 2;
-    if (!teamFormat) return;
+    if (!teamFormat || !(await okToRemakeMatchups())) return;
     const missing = players.filter((p) => !p.no_show && !p.plays_along && !hasCourseHandicap(p, game.course_par)).map((p) => p.display_name);
     if (missing.length) { notifyError(`Set a course handicap for ${missing.join(", ")} first, then build matchups.`); return; }
     const ph = (p: Player) => applyAllowance(chBasis(p, game.course_par, game.holes_meta?.length), game.allowance_pct ?? 100);

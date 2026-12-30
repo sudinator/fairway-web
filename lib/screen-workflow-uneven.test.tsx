@@ -236,7 +236,7 @@ const saved: Record<string, SaveBody> = {};
         const teamName = (id: string) => (A.includes(id) ? "Red" : "Blue"); const inGame = [...A, ...B].filter((id) => !(c.along ?? []).map(uid).includes(id));
         if (c.format === "scramble" || c.format === "lowdown") {
           const teamsBefore = e.querySelectorAll("[data-scramble-team]").length;
-          await click(e, "Rebalance");
+          await click(e, "Balanced by handicap"); await click(e, "Rebalance");   // 212.211: a Cup session opens on the captains' teams, and Rebalance asks first
           ok(teamsBefore === 2 * c.matches && e.querySelectorAll("[data-scramble-team]").length === teamsBefore, `${c.label}: Rebalance keeps all ${2 * c.matches} teams (before ${teamsBefore}, after ${e.querySelectorAll("[data-scramble-team]").length})`);
           await click(e, "Pick my own");
           const bad = [...A, ...B].filter((id) => (e.querySelector(`[data-scramble-player="${names[id]}"] [data-team-tag], [data-scramble-noshow="${names[id]}"] [data-team-tag]`)?.textContent || "") !== teamName(id).toUpperCase());

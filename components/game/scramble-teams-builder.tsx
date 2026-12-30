@@ -4,6 +4,7 @@
 // below: players, and the team handicap by the game's method (USGA: the working; agreed: a box). Empty teams disappear
 // when their last player moves. "Make balanced teams of 2 / 3 / 4" is a shortcut. Captains only: each player is their
 // own team. (In Manage Game a Ryder Cup scramble builds its matches in Groups — 212.5, components/game/scramble-tee-groups.) Saving also sets tee groups.
+import { askConfirm } from "@/components/confirm";
 import { noSplit } from "@/lib/no-split";
 import { playerTeams, TeamTag } from "@/components/game/team-tag";
 import React, { useState } from "react";
@@ -37,17 +38,21 @@ function slotsOf(groups: ScrambleGroup[], mode: "field" | "match", sideNames: [s
   return out;
 }
 
-export function ScrambleTeamsBuilder({ game, players, readOnly, onSave, teamSize: pickedSize, onSetPlaysAlong }: {
+export function ScrambleTeamsBuilder({ game, players, readOnly, onSave, teamSize: pickedSize, onSetPlaysAlong, startOwn, askFirst }: {
   game: Game; players: Player[]; readOnly: boolean; onSave: (groups: ScrambleGroup[]) => Promise<void> | void;
   /** 212.186: a player who plays along — on the course on their own card, on no team; the toggle after each name */
   onSetPlaysAlong?: (p: Player, next: boolean) => Promise<void>;
   /** 212.142: the team size picked on Format (Create's draft); Manage Game reads the game's own (or the teams') */
   teamSize?: 1 | 2 | 3 | 4 | null;
+  /** 212.211: the teams came from the Cup's captains, so open on "Pick my own", not on "Balanced by handicap" */
+  startOwn?: boolean;
+  /** 212.211: teams already saved, or set by the captains: Rebalance asks before it replaces them */
+  askFirst?: boolean;
 }) {
   const [busy, setBusy] = useState(false);
   // 212.142 (owner: "Balanced by handicap" or "pick my own" — no re-sizing here): balanced shows the teams and a
   // Rebalance at the same size; "Pick my own" adds each player's team selector
-  const [pickOwn, setPickOwn] = useState(false);
+  const [pickOwn, setPickOwn] = useState(!!startOwn);
   const [renaming, setRenaming] = useState<string | null>(null);
   // 212.141: the Lowdown builds its teams here too — own ball, so no team handicap: "Best 2 of 3", and each player's
   // sit-out holes when uneven teams rotate (the line-up order IS the rotation order)
@@ -126,7 +131,8 @@ export function ScrambleTeamsBuilder({ game, players, readOnly, onSave, teamSize
     let k = 0;
     return next.map((g) => versusNamed(g, g.a.length ? nicks[k++] ?? null : null, g.b.length ? nicks[k++] ?? null : null));
   };
-  const balance = () => {
+  const balance = async () => {
+    if (askFirst && groups.length && !(await askConfirm({ title: "Replace the teams?", message: "The teams set now are replaced with new ones, balanced by handicap.", confirmLabel: "Replace", cancelLabel: "Keep them", danger: true }))) return;
     const tp = live.map((p) => ({ key: pkey(p), ch: ch(p) }));
     // a Ryder Cup game: teams within each side, side v side, at the session's size
     const next = cup && mode === "match"

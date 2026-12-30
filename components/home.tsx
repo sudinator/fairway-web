@@ -225,7 +225,7 @@ export function Home({ session }: { session: any }) {
             void quiet(supabase.from("profiles").update({ active_group_id: gid }).eq("id", user.id), "remembered club");
             setProfile((p: any) => (p ? { ...p, active_group_id: gid } : p));
           }
-          setGameSeed(null); setOpenGameId(id); setTab("games");
+          setGameSeed(null); setOpenGameId(id); setOpenGameVisit((v) => v + 1); setOpenGameReturnTab(null); setTab("games");
         }
       } catch (e) { if (!cancelled) notifyError(failureMessage("Couldn't open that game. Tap the link again", e as Error)); }
       if (!cancelled) {
@@ -240,6 +240,7 @@ export function Home({ session }: { session: any }) {
   // already-linked game. One-shot, cleared when we leave the Games tab (like money).
   const [gameSeed, setGameSeed] = useState<GameSeed | null>(null);
   const [openGameId, setOpenGameId] = useState<string | null>(null);
+  const [openGameVisit, setOpenGameVisit] = useState(0);   // 212.211: counts links and notifications, so the same one works twice
   const [openCupId, setOpenCupId] = useState<string | null>(null);   // 212.180: tee time → its Cup
   // 212.7: the member's team rounds (scramble / alternate shot) — listed under their rounds, not in their stats
   const [teamRounds, setTeamRounds] = useState<TeamRound[]>([]);
@@ -391,8 +392,8 @@ export function Home({ session }: { session: any }) {
   // Priority: an active (still-being-played) game → this device's round draft → the server's in-progress round.
   useEffect(() => {
     if (resumeChecked || scoringDevice === "checking" || !activeGameChecked) return;
-    // A tee-time deep link takes priority over resuming a round/game.
-    if (deepTeeId || deepCup || openCupId || parseScoreCorrection(window.location.search)) { setResumeChecked(true); return; }
+    // A deep link (a game, a tee time, a Cup) takes priority over resuming a round/game.
+    if (deepGameCode || openGameId || deepTeeId || deepCup || openCupId || parseScoreCorrection(window.location.search)) { setResumeChecked(true); return; }
     // If the user was in a game room, reopen the Games tab so it can restore the room.
     if (loadActiveGame()) {
       setResumeChecked(true);
@@ -1071,7 +1072,7 @@ export function Home({ session }: { session: any }) {
         ) : tab === "money" && activeGroup ? (
           <MoneyTab user={user} activeGroup={activeGroup} onChanged={loadOwed} initialTab={moneyInitialTab} />
         ) : tab === "games" && activeGroup ? (
-          <Tournaments key={scoreCorrectionVisit} session={session} activeGroupId={activeGroup.id} isAdmin={!!profile?.is_admin} isGroupAdmin={activeGroup.role === "admin"} seed={gameSeed} openGameId={openGameId} openCupId={openCupId} onOpenTeeTime={(id) => setDeepTeeId(id)}
+          <Tournaments key={scoreCorrectionVisit} session={session} activeGroupId={activeGroup.id} isAdmin={!!profile?.is_admin} isGroupAdmin={activeGroup.role === "admin"} seed={gameSeed} openGameId={openGameId} openGameVisit={openGameVisit} openCupId={openCupId} onOpenTeeTime={(id) => setDeepTeeId(id)}
             onExitOpenGame={openGameReturnTab ? () => { const back = openGameReturnTab; setOpenGameId(null); setOpenGameReturnTab(null); setTab(back); } : undefined} />
         ) : !roundsLs.at && !roundsLs.failed ? (
           <div style={{ color: C.sage, textAlign: "center", padding: 40 }}>Loading your rounds…</div>

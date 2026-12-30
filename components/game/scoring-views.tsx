@@ -362,7 +362,7 @@ export function SkinsView({ game, players, user, isCreator, mode, onChanged }: {
   return (
     <div style={{ marginTop: 18 }}>
       <Eyebrow>{`SKINS · ${isSplit ? "SPLIT" : "INDIVIDUAL"}${game.allowance_pct != null && game.allowance_pct !== 100 ? ` · ${game.allowance_pct}% ALLOWANCE` : ""}`}</Eyebrow>
-      <div style={{ color: C.sage, fontSize: 12, marginTop: 8 }}>{isSplit ? "Split skins — each hole is its own prize; a tie shares it evenly between the tied players, with no carryovers." : "Open Game setup to configure 1:1 pairings or team best-ball skins. Until then, this old game is shown as individual skins."}</div>
+      <div style={{ color: C.sage, fontSize: 12, marginTop: 8 }}>{isSplit ? "Split skins — each hole is its own prize; a tie shares it evenly between the tied players, with no carryovers." : "Each hole is its own prize; a tie carries it over to the next hole."}</div>
       {!isSplit && carrying > 0 && <div style={{ display: "flex", alignItems: "center", gap: 8, background: "#5A3210", border: `1px solid ${ORANGE}`, borderRadius: 10, padding: "8px 12px", marginTop: 10 }}><span style={{ color: ORANGE, fontSize: 18, fontWeight: 800 }}>↑</span><span style={{ color: "#F2C28A", fontSize: 13 }}>{carrying} skin{carrying > 1 ? "s" : ""} {intoHole ? `carrying into hole ${intoHole}` : "unclaimed (last hole tied)"}</span></div>}
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
         {totals.map((p) => {
@@ -384,7 +384,7 @@ export function SkinsView({ game, players, user, isCreator, mode, onChanged }: {
 
 type MatchDraft = { a: string; b: string };
 
-export function MatchSetupBuilder({ game, players, teams, blocked, blockedReason, onSave, onStartOver }: {   // 212.58: exported for the one-step Create flow
+export function MatchSetupBuilder({ game, players, teams, blocked, blockedReason, onSave, onStartOver, askFirst }: {   // 212.58: exported for the one-step Create flow
   game: Game;
   players: Player[];
   teams: { key: string; name: string }[] | null;
@@ -393,6 +393,8 @@ export function MatchSetupBuilder({ game, players, teams, blocked, blockedReason
   onSave: (pairings: MatchDraft[]) => Promise<void>;
   /** 212.60: clear every matchup (Create's draft offers it, as the Teams and Groups cards do). */
   onStartOver?: () => Promise<void>;
+  /** 212.211: matchups that are saved, or the captains': building new ones asks before it replaces them */
+  askFirst?: boolean;
 }) {
   const isTeam = !!(teams && teams.length === 2);
   const activePlayers = players.filter((p) => !p.no_show && !p.plays_along);   // 212.186
@@ -441,7 +443,8 @@ export function MatchSetupBuilder({ game, players, teams, blocked, blockedReason
     setDrafts(next);
     void persist(next);
   };
-  const buildBalanced = () => {
+  const buildBalanced = async () => {
+    if (askFirst && drafts.some((d) => d.a && d.b) && !(await askConfirm({ title: "Replace the matchups?", message: "The matchups set now are replaced with new ones.", confirmLabel: "Replace", cancelLabel: "Keep them", danger: true }))) return;
     const result = balancedOneVOne(
       activePlayers.map((p) => ({ id: pkey(p), team: p.team, playingHandicap: playingHandicap(p) })),
       isTeam ? [teams![0].key, teams![1].key] : undefined,
@@ -566,7 +569,7 @@ export function MatchView({
   const useTeamPick = !!(teamA && teamB);
 
   if (mode === "setup") {
-    return <MatchSetupBuilder
+    return <MatchSetupBuilder askFirst
       game={game}
       players={players}
       teams={useTeamPick ? teams : null}

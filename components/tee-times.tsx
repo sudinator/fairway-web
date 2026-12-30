@@ -270,6 +270,8 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
   }
   async function cancelTeeTime(tt: TeeTime) {
     if (locked()) return;
+    // 212.211: one tap cancelled it and told everyone, with no way back
+    if (!(await askConfirm({ title: `Cancel tee time #${tt.seq ?? "?"}?`, message: "The players are told. This can’t be undone.", confirmLabel: "Cancel tee time", cancelLabel: "Keep it", danger: true }))) return;
     setBusy(true); setActionErr(null);
     const { error } = await hit(supabase.from("tee_times").update({ status: "cancelled" }, { count: "exact" }).eq("id", tt.id));
     if (error) { setBusy(false); setActionErr("Couldn't cancel this tee time — please try again."); return; }

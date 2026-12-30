@@ -1,3 +1,19 @@
+## 212.211.261230 — What clicking through the app found (owner, Dec 30)
+**No new migration.** Contains 212.205 to 212.210 (their migrations: 0267, 0268, 0269). Staging first; production when the owner says, not Dec 29–31.
+Owner: "scenario testing via various simulated clicks on the app's front end to follow a process end to end". The built app was run in Chrome over a
+real local database, one browser per member, along each branch: cancel, change, no signal, a save refused, an answer lost, the app closed and reopened.
+- **Ryder Cup scramble and Lowdown: the game now uses the captains' matchups.** Create read them for the other formats; for these two it made its own
+  teams, balanced by handicap, though both captains had confirmed. Old (since 212.178). The Teams step now says "The captains' matchups, from the
+  Ryder Cup", and a player added later is placed by hand, never by making the teams again.
+- **A link or a notification opens the game it names.** With another game under way on the phone, it opened that one instead. Old.
+- **A game made from a tee time**: the organizer is in it only if they signed up, and can tick themselves in. They were always added, a fifth in a
+  tee time for four, and couldn't be unticked.
+- **Cancel this tee time asks first.** One tap cancelled it and told the players, with no way back.
+- **Every button that makes matchups or teams for you asks first** (Build balanced matchups, Build balanced matches, Build even groups, Rebalance) when they would replace matchups or teams already set.
+- **Skins with carry-overs**: a line meant for old games ("Open Game setup to configure...") showed on every new one. It now says how the game works.
+Tests: lib/clicked-through.test.tsx; ci/test_cup_e2e.sh now has the captains choose in a different order from the app's own suggestion and checks
+the saved matches are theirs in every format (it had only checked that a game was made, so the wrong teams passed).
+
 ## 212.210.261230 — A scramble's teams can go out in their own groups (owner, Dec 30)
 **One migration: 0269_scramble_teams_in_their_own_groups.sql**, before the app (after 0267 and 0268). Contains 212.205 to 212.209. Staging first;
 production when the owner says, not Dec 29–31.

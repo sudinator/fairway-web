@@ -393,6 +393,8 @@ run any new migration manually in the Supabase SQL editor (see MIGRATIONS.md).
 - **A Ryder Cup ends by itself** (212.199, 0265): schedule locked and the last session's game ended. The database owns `competitions.status`; the app never sets it. Reopening a game, unlocking, or adding a session puts it back in progress. Each player is told once (type cup_final), and again only if the result changes. Words come from lib/cup-report (`cupState`, `cupScoreLine`): never write "won" from a lead.
 - **Nobody types a Cup session's match count** (212.200, 0266): it comes from the two teams when the session is added, then the matchups, then the game. Create never blocks because the number differs; it says what the Cup total becomes. With the schedule locked the count still follows, logged, until the session's first score (after that it can only go down). Points for each match stay the organizer's, per session, and stay locked.
 - **Removing a matchup**: the organizer any of them; a captain only one the other side hasn't filled. A half-filled matchup stops Create: finish it or remove it.
+- **A session's game is made of the captains' matchups, in every format** (212.211): `planToLineup` hands over `matches`; Create never suggests teams over them.
+- **Nothing already set is replaced or cancelled on one tap** (212.211): making matchups or teams again, or cancelling a tee time, asks first (`askConfirm`).
 - **Replace a player** (0265 `replace_game_player`) works until the first score and is one step: never remove-then-add, which loses the matchup.
 - Group n plays the nth tee time, in the order entered (components/game/group-times; 0264 in notices).
 
@@ -454,6 +456,7 @@ with a migration or SQL test, say so in the hand-off. 212.124 shipped after skip
   (lib/tee-order, components/tee-picker). A tee is picked by its position in the saved list, so the saved list is never reordered.
 - **A public page keeps its last good copy** (212.206): one failed refresh changes nothing; from the second it says how old it is. Only the
   server's own answer makes a link "not available" (lib/public-feed).
+- **The tee time says who plays, the organizer included** (212.211): a game made from one ticks only those who are In. An organizer who isn't can tick themselves in.
 - **The waitlist isn't playing** (212.206, owner Dec 29): In, in signup order, one spot each plus one per guest, up to the tee time's spots; the
   rest wait. One rule: 0267 `tee_time_field` decides, lib/tee-field shows it. Nobody waiting is newly paired; one already paired is
   named, never dropped quietly, and blocks Confirm and Create.
@@ -463,3 +466,8 @@ with a migration or SQL test, say so in the hand-off. 212.124 shipped after skip
   forgotten field fails the build; results come from the app's engines through lib/live-results. When two screens report the same
   match they use the same calculated result. CI: check_live_page_one_result.
 - **Random scores are for testing only** (212.203): offered on staging and in the App Testing club's games (by its id), never in any other club; checked again before saving.
+
+## Testing by clicking through the app (212.211, owner, Dec 30)
+- **The default for every release**: run the built app in a real browser, one browser per member, over a scratch database, and follow the process that was added or changed, and what depends on it, from start to finish along each branch: cancel, change, no signal, a save refused, an answer lost, the app closed and reopened. Not the whole app each time.
+- **The whole app** once a quarter, and before a big event, a large production merge or a package upgrade; one of those counts as that quarter's run.
+- Check what was saved against what the people chose, not only that something was saved. Make their choices differ from what the app would suggest by itself.
