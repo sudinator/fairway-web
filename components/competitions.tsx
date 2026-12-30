@@ -723,7 +723,7 @@ function CompetitionDetail({ competitionId, user, canManage, isSystemAdmin, onBa
             <select disabled={!!editingSession?.game_id} aria-label="Players per team" value={scrambleSize} onChange={(e) => setScrambleSize(Number(e.target.value) as 2 | 3 | 4)} style={{ ...inputStyle, marginTop: 6 }}>
               <option value={2}>2 v 2</option><option value={3}>3 v 3</option><option value={4}>4 v 4</option>
             </select>
-            <div style={{ color: C.sage, fontSize: 11, marginTop: 6 }}>Every match is one scramble team from each side, both with this many players — team v team, hole by hole, with team handicaps.</div>
+            <div style={{ color: C.sage, fontSize: 11, marginTop: 6 }}>Every match is one scramble team from each side, both with this many players — team v team, hole by hole, with team handicaps.{scrambleSize > 2 ? " Each team goes out in its own group and keeps its own score." : ""}</div>
           </div>
         ) : null}
         {format === "lowdown" ? (

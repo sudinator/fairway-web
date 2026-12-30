@@ -21,7 +21,7 @@ import { lowdownDefaultAllowance, lowdownSetupProblem, lowdownResults, lowdownSu
 import { ColosseumResults } from "@/components/game/colosseum-view";
 import { IndividualLeaderboard } from "@/components/game/individual-leaderboard";
 import { colosseumMatchCountFor, isCupColosseum } from "@/lib/colosseum";
-import { cupScrambleMatches, scrambleTeamsOf, cupSideNames, type ScrambleGroup, scrambleTeeGroups, cupLowdownTeeGroups } from "@/lib/scramble-teams";
+import { cupScrambleMatches, scrambleTeamsOf, cupSideNames, type ScrambleGroup, scrambleTeeGroups, cupLowdownTeeGroups, matchTeeGroups } from "@/lib/scramble-teams";
 import type { ScramblePatch } from "@/components/game/scramble-settings";
 import { rpcAll } from "@/lib/fetch-all";
 import { TeamColourDot } from "@/components/team-colour-dot";
@@ -151,7 +151,7 @@ import { byName } from "@/lib/names";
 import { isLateScoreRefusal, lateScoreNotice, lateScoreHold, keepsSideScores } from "@/lib/late-scores";
 import { GameSetupWorkspace, type SetupTab } from "@/components/game/setup/game-setup-workspace";
 import { CreateGameWorkspace, type CreateGameSection } from "@/components/game/setup/create-game-workspace";
-import { buildFormatPatch, buildSkinsStylePatch, buildMatchTeamPatch, deriveTeamFoursomesFromGroups } from "@/lib/game-structure";
+import { buildFormatPatch, buildSkinsStylePatch, buildMatchTeamPatch } from "@/lib/game-structure";
 import { gameTeeOptions } from "@/lib/game-tee-options";
 import { resolveCreateGameTee, teeSourceLabel } from "@/lib/game-tee-assignment";
 import { formatReviewLabel, selectGuidedFamily, selectGuidedMatchKind, selectGuidedIndividualFormat, selectGuidedStrokeFormat, selectGuidedTeamFormat, setGuidedTeamMode, setGuidedTeamVersus, type CreateFormatPatch, type GuidedFormatState } from "@/lib/create-game-format";
@@ -3482,6 +3482,13 @@ function GameRoom({
   const setScrambleTeams = async (groups: ScrambleGroup[]) => {
     if (!game || (game.game_type !== "scramble" && game.game_type !== "lowdown")) return;   // 212.141: + the Lowdown's teams
     if (players.some((p) => (p.scores || []).some((x) => x != null)) || game.alt_shot_scoring_started_at) { notifyError("Teams can't change once scoring has started."); return; }
+    if (game.game_type === "scramble") {
+      // 212.210: the teams and everyone's tee group in ONE save
+      const { error } = await supabase.rpc("apply_game_structure", { p_game: game.id, p_teams: [], p_groups: SO.groupsWithRiders(players, SO.scrambleTeeAssignments(game, players, groups)), p_foursomes: groups });
+      if (error) notifyError("Couldn't save the teams — nothing was changed. Please try again.");
+      await load();
+      return;
+    }
     const { error } = await hit(supabase.from("games").update({ foursomes: groups }, { count: "exact" }).eq("id", game.id));
     if (error) { notifyError("Couldn't save the teams — please try again."); return; }
     // 212.34: teams that play together share a tee group (one card, one scorer) — lib/scramble-teams scrambleTeeGroups
@@ -3534,23 +3541,19 @@ function GameRoom({
     const matches = cupScrambleMatches(side(game.teams[0].key), side(game.teams[1].key), size);
     const groupOf = new Map<string, number>();
     const lowdown = game.game_type === "lowdown";
-    if (lowdown) {
-      // 212.142: a Cup Lowdown — 2 v 2 shares a foursome, 3 v 3 / 4 v 4 each team its own group (cupLowdownTeeGroups)
-      const tee = cupLowdownTeeGroups(matches);
-      matches.forEach((m) => { m.a.forEach((id) => groupOf.set(id, tee.get(`${m.id}:a`)!)); m.b.forEach((id) => groupOf.set(id, tee.get(`${m.id}:b`)!)); });
-    } else matches.forEach((m, i) => [...m.a, ...m.b].forEach((id) => groupOf.set(id, i + 1)));
+    // 212.142: 2 v 2 shares a foursome, 3 v 3 / 4 v 4 each team its own group — a Lowdown, and (212.210) a scramble
+    const tee = lowdown ? cupLowdownTeeGroups(matches) : matchTeeGroups(matches, size);
+    matches.forEach((m) => { m.a.forEach((id) => groupOf.set(id, tee.get(`${m.id}:a`)!)); m.b.forEach((id) => groupOf.set(id, tee.get(`${m.id}:b`)!)); });
     const overflow = live.filter((p) => !groupOf.has(p.id)).map((p) => p.id);
-    const nextPlayers = players.map((p) => p.no_show || p.plays_along ? p : ({ ...p, tee_group: groupOf.get(p.id) ?? null }));
-    setPlayers(nextPlayers);
+    const payload = SO.groupsWithRiders(players, live.map((p) => ({ player: p.id, group: groupOf.get(p.id) ?? null })));   // 212.210: whoever plays along goes with their group
+    const at = new Map(payload.map((x) => [x.player, x.group]));
+    setPlayers(players.map((p) => ({ ...p, tee_group: at.get(p.id) ?? null })));
     setGroupOverflow(overflow);
     setRandomizing(true);
     try {
-      const payload = live.map((p) => ({ player: p.id, group: groupOf.get(p.id) ?? null }));
-      // a Cup Lowdown's matches are saved as built (keyed like every foursome); a Cup scramble's come from its groups
+      // the matches are saved as built, keyed like every foursome (212.210: a scramble's too — never worked out from its groups)
       const keyById = new Map(players.map((p) => [p.id, pkey(p)]));
-      const next = lowdown
-        ? matches.map((m) => ({ ...m, a: m.a.map((id) => keyById.get(id) ?? id), b: m.b.map((id) => keyById.get(id) ?? id) }))
-        : deriveTeamFoursomesFromGroups(nextPlayers, game.teams, game.foursomes);
+      const next = matches.map((m) => ({ ...m, a: m.a.map((id) => keyById.get(id) ?? id), b: m.b.map((id) => keyById.get(id) ?? id) }));
       const { error } = await supabase.rpc("apply_game_structure", { p_game: game.id, p_teams: [], p_groups: payload, p_foursomes: next });
       if (error) throw error;
       await load();
@@ -3626,7 +3629,7 @@ function GameRoom({
     if (!grouped.length) return;
     if (!(await askConfirm(`Clear all ${grouped.length} players' groups and start over?`))) return;
     const nextPlayers = players.map((p) => ({ ...p, tee_group: null }));
-    const foursomes = SO.teamPlayFoursomesAfter(game, nextPlayers);
+    const foursomes = game.game_type === "scramble" && Array.isArray(game.teams) && game.teams.length === 2 ? [] : SO.teamPlayFoursomesAfter(game, nextPlayers);   // 212.210: a scramble's matches start over with them
     const { error } = await supabase.rpc("apply_game_structure", { p_game: game.id, p_teams: [], p_groups: grouped.map((p) => ({ player: p.id, group: null })), p_foursomes: foursomes });
     if (error) { notifyError("Couldn't clear the groups — nothing was changed. Please try again."); return; }
     setGroupOverflow([]);

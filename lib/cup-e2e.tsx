@@ -94,7 +94,7 @@ const screen = async (node: React.ReactElement) => { const s = renderScreen(<><C
 
 // ── the cases ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 type F = "match" | "fourball" | "trifecta" | "alt_shot" | "scramble" | "lowdown" | "colosseum";
-type Case = { f: F; a: number; b: number; along?: boolean; size?: number; count?: number; planned: number; points?: number; tag?: string; live?: "takeover" | "along before" | "along during" | "refresh" | "replace"; /** 212.198: the game is ended with group 1 through this many holes and the others through that many */ stops?: [number, number] };
+type Case = { f: F; a: number; b: number; along?: boolean; size?: number; count?: number; planned: number; points?: number; tag?: string; /** 212.210: the hole index each tee group starts on (a shotgun) */ starts?: number[]; live?: "split" | "takeover" | "along before" | "along during" | "refresh" | "replace"; /** 212.198: the game is ended with group 1 through this many holes and the others through that many */ stops?: [number, number] };
 const CASES: Case[] = [
   { f: "match", a: 3, b: 3, planned: 3 }, { f: "match", a: 3, b: 2, planned: 3, tag: "one Blue player plays two" }, { f: "match", a: 3, b: 2, along: true, planned: 3, tag: "one Red plays along" },
   { f: "fourball", a: 4, b: 4, planned: 2 }, { f: "fourball", a: 4, b: 3, planned: 2, tag: "one 2 v 1" }, { f: "fourball", a: 5, b: 4, along: true, planned: 2, tag: "one Red plays along" },
@@ -110,6 +110,9 @@ const CASES: Case[] = [
   { f: "match", a: 3, b: 3, planned: 3, live: "refresh", tag: "handicaps refreshed from the club before play" },
   { f: "match", a: 3, b: 3, planned: 3, live: "replace", tag: "a Red player replaced before play" }, { f: "trifecta", a: 4, b: 4, planned: 6, live: "replace", tag: "a Red player replaced before play" },
   { f: "colosseum", a: 3, b: 3, planned: 9, points: 0.25, live: "along during", tag: "a Blue player marked Plays along after 3 holes" },
+  // 212.210: a scramble's teams in their own tee groups — four a side, a shotgun, stopped early, and split by hand in Manage Game
+  { f: "scramble", a: 4, b: 4, size: 4, planned: 1, tag: "each team its own group" }, { f: "scramble", a: 3, b: 3, size: 3, planned: 1, starts: [0, 9], tag: "a shotgun: Red starts on 1, Blue on 10" },
+  { f: "scramble", a: 3, b: 3, size: 3, planned: 1, stops: [12, 9], tag: "stopped early, each team its own group" }, { f: "scramble", a: 4, b: 4, size: 2, planned: 2, live: "split", tag: "match 1's Blue team moved to its own group in Manage Game" },
 ];
 // 212.198 (owner, Dec 27): rained off — group 1 has played nine holes (its matches count as they stand), the others eight (no
 // result, out of the Cup total). In a Colosseum a match between the groups has eight holes in common.
@@ -288,6 +291,18 @@ async function run(c: Case, n: number) {
     };
     const refreshOff = async () => { await pickUp(org); const r = await room(); await press(r.el, "⚙ Manage game"); if (!r.el.querySelector("[data-refresh-handicaps]")) await press(r.el, /^(\d+|✓)?\s*Players/);
       check(!!r.el.querySelector("[data-refresh-off]") && !r.el.querySelector("[data-refresh-handicaps-button]"), "once there are scores the refresh is off and says why"); r.unmount(); };
+    /** 212.210: Manage Game → Groups: match 1's Blue team goes out in its own group; who plays whom doesn't move */
+    const splitTeam = async () => {
+      stage = "Manage Game → Groups"; await pickUp(org); const before = JSON.stringify(game.foursomes.map((q) => [q.id, q.a, q.b])), blue = game.foursomes[0].b;
+      const r = await room(); await press(r.el, "⚙ Manage game"); if (!r.el.querySelector("[data-scramble-matches]")) { await press(r.el, /Teams/); await press(r.el, "Groups"); }
+      const sel = r.el.querySelector<HTMLSelectElement>('[aria-label="Tee group for Blue, Match 1"]'); if (!sel) throw new Error(`no tee group to pick — ${txt(r.el).slice(0, 700)}`);
+      await choose(sel, options(sel).find((o) => o.label === "Its own group (last)")!.value); await settle();
+      check(!!r.el.querySelector("[data-split-teams]") && txt(r.el.querySelector('[data-goes-out="3"]')).includes(nameOf(blue[0])), `the screen shows them going out third (${txt(r.el.querySelector("[data-who-goes-out]"))})`); r.unmount();
+      cards = await readRows(); game = (await must("game", db.from("games").select("pairings,foursomes,game_type").eq("id", gid).single())) as unknown as typeof game;   // bounded: one test game
+      check(JSON.stringify(game.foursomes.map((q) => [q.id, q.a, q.b])) === before, "who plays whom didn't change in the database");
+      check(cards.every((x) => x.tee_group === (blue.includes(x.user_id) ? 3 : game.foursomes[0].a.includes(x.user_id) ? 1 : 2)), `and only the Blue team moved: ${cards.map((x) => `${nameOf(x.user_id)} ${x.tee_group}`).join(", ")} (refused: ${refused.slice(-2).join(" | ") || "none"})`);
+      groups.splice(0, groups.length, ...[...new Set(cards.map((x) => x.tee_group!))].sort());
+    };
     const holesOf = (g: number) => (c.stops ? c.stops[g === groups[0] ? 0 : 1] : 18), groupOf = (k: string) => cards.find((x) => x.user_id === k)!.tee_group!;
     stage = "locking the schedule"; await pickUp(org); await must("lock the schedule", db.rpc("lock_competition_schedule", { p_competition: cup }) as never);   // as a real Cup before play: totals, and an ending
     if (c.stops) {   // 212.198: group n plays the nth time, said to its players before they start
@@ -312,6 +327,7 @@ async function run(c: Case, n: number) {
       const mine = (await must("notices", db.from("notifications").select("message, detail").eq("user_id", spare)) as unknown as { message: string; detail: string }[]); check(mine.some((m) => m.message.includes(`taking ${nameOf(old)}'s place`) && m.detail.includes(`Group ${row.tee_group}`)), `the new player is told (${mine.map((m) => m.message).join(" | ")})`);
     }
     if (c.live === "along before") await markAlong();
+    if (c.live === "split") await splitTeam();
     if (c.live === "refresh") { await refresh(); for (const g of groups) await keepCard(g, 0, 1); await refreshOff(); for (const g of groups) await keepCard(g, 1, 18); } else
     if (c.live === "along during") { for (const g of groups) await keepCard(g, 0, 3); await markAlong(); for (const g of groups) await keepCard(g, 3, 18); }
     else if (c.live === "takeover") {
@@ -328,7 +344,16 @@ async function run(c: Case, n: number) {
       check(!document.querySelector("[data-hole-editor]"), `${nameOf(other)} can no longer change ${nameOf(mate.user_id)}'s score on screen`); o.unmount();
       const sneak = await db.rpc("save_game_score_bundle", { p_player: mate.id, p_version: 0, p_patch: { scores: Array(18).fill(1) }, p_stats_only: false });
       check(!!sneak.error, `and the database refuses it too (${sneak.error?.message ?? "it was accepted"})`);
+    } else if (c.starts) {   // 212.210: each group from its own hole, taking turns: six holes each, then the rest
+      for (const [from, to] of [[0, 6], [6, 9], [9, 18]]) for (const [i, g] of groups.entries()) for (let h = from; h < to; h += 9 - (h % 9)) await keepCard(g, (h + c.starts[i]) % 18, ((h + c.starts[i]) % 18) + Math.min(to - h, 9 - (h % 9)));
+      const at = (await must("start holes", db.from("game_players").select("user_id,start_hole,ch:course_handicap").eq("game_id", gid))) as unknown as { user_id: string; start_hole: number | null }[];   // bounded: one test game
+      check(at.every((x) => x.start_hole === c.starts![groupOf(x.user_id) - 1] + 1), `each team has the hole it teed off on (${at.map((x) => `${nameOf(x.user_id)} ${x.start_hole}`).join(", ")})`);
     } else for (const g of groups) await keepCard(g, 0, holesOf(g));
+    if (c.f === "scramble" && new Set(cards.filter((x) => !x.plays_along).map((x) => x.tee_group)).size > game.foursomes.length) {
+      stage = "the other team's scores on this team's card"; await pickUp(scorerOf(groups[0])); const r = await room(); await press(r.el, "Group Card"); const theirs = r.el.querySelector("[data-scramble-theirs]");
+      check(!!theirs && txt(theirs).includes(String(S(game.foursomes[0].b[0]))) && txt(r.el).includes("view only") && !r.el.querySelector("[data-missing-scores]"), `Blue's scores show on Red's card, view only, nothing "missing" (${txt(theirs)})`);
+      await tap(theirs!); await settle(); check(!document.querySelector("[data-hole-editor]"), "and tapping them opens nothing"); r.unmount();
+    }
     if (c.stops) want = expected(c, S, game, { A, B }, (ks) => ks.every((k) => holesOf(groupOf(k)) >= 9));
     // the database holds exactly what was tapped
     stage = "the scores in the database"; await pickUp(org); cards = await readRows();
@@ -336,7 +361,7 @@ async function run(c: Case, n: number) {
     if (oneBall) {
       // bounded: one test game
       const sides = (await must("side scores", db.from("game_alt_shot_scores").select("foursome_id,side,hole_index,strokes").eq("game_id", gid))) as unknown as { foursome_id: string; side: "a" | "b"; strokes: number }[];
-      check(sides.length === game.foursomes.reduce((t, q) => t + 2 * holesOf(groupOf(q.a[0])), 0) && sides.every((x) => x.strokes === S(game.foursomes.find((q) => q.id === x.foursome_id)![x.side][0])), `every side's 18 scores are in the database (${sides.length})`);
+      check(sides.length === game.foursomes.reduce((t, q) => t + holesOf(groupOf(q.a[0])) + holesOf(groupOf(q.b[0])), 0) && sides.every((x) => x.strokes === S(game.foursomes.find((q) => q.id === x.foursome_id)![x.side][0])), `every side's 18 scores are in the database (${sides.length})`);
     } else { const bad = cards.filter((x) => Array.from({ length: 18 }, (_, h) => x.scores[h] ?? null).some((v, h) => v !== (h < holesOf(x.tee_group!) ? S(x.user_id) : null))); check(!bad.length, `all ${cards.reduce((t, x) => t + holesOf(x.tee_group!), 0)} scores are in the database (wrong: ${bad.map((x) => `${nameOf(x.user_id)} ${JSON.stringify(x.scores)}`).join("; ") || "none"})`); }
 
     // 5. Results, End game, Results again — on the organizer's phone

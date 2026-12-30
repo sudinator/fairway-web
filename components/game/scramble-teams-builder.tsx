@@ -3,7 +3,7 @@
 // a team selector on the right (No team · Team 1 … · New team; full teams can't be picked) — and a summary of the teams
 // below: players, and the team handicap by the game's method (USGA: the working; agreed: a box). Empty teams disappear
 // when their last player moves. "Make balanced teams of 2 / 3 / 4" is a shortcut. Captains only: each player is their
-// own team. (A Ryder Cup scramble builds its matches in Setup → Groups — 212.5.) Saving also sets tee groups.
+// own team. (In Manage Game a Ryder Cup scramble builds its matches in Groups — 212.5, components/game/scramble-tee-groups.) Saving also sets tee groups.
 import { noSplit } from "@/lib/no-split";
 import { playerTeams, TeamTag } from "@/components/game/team-tag";
 import React, { useState } from "react";
@@ -12,12 +12,14 @@ import { C } from "@/lib/golf";
 import { btn, inputStyle } from "@/components/ui";
 import { chBasis, pkey, scrambleMethodOf } from "@/lib/game-shape";
 import { scrambleTeamHandicap, customAllowanceFor } from "@/lib/scramble";
-import { balanceScrambleTeams, scrambleSetupProblem, scrambleTeeGroups, teamNameOf, versusNamed, storedName, cupScrambleMatches, cupSideNames, SCRAMBLE_GROUP_MAX, type ScrambleGroup } from "@/lib/scramble-teams";
+import { balanceScrambleTeams, scrambleSetupProblem, scrambleTeeGroups, teamNameOf, versusNamed, storedName, cupScrambleMatches, cupSideNames, currentMatchTees, SCRAMBLE_GROUP_MAX, type ScrambleGroup } from "@/lib/scramble-teams";
 import { defaultScrambleSize } from "@/lib/one-step-create";
 import { SCRAMBLE_METHOD_LABEL, scrambleMethodText } from "@/lib/scramble-method";
 import type { Game, Player } from "@/lib/game-types";
 import { lowdownCountOf, lowdownSetupProblem, lowdownSubtitle, sittersFor, lowdownModeOf } from "@/lib/lowdown";
 import { GroupTime, MissingGroupTimes } from "@/components/game/group-times";
+import { TeamTeeGroup, SplitNote, WhoGoesOut, ridersOf } from "@/components/game/scramble-tee-groups";
+import { cupTeamSize } from "@/lib/structure-ops";
 
 type Slot = { groupId: string; side: "a" | "b"; name: string; nick: boolean; members: string[]; hcp: number | null; matchName: string | null };
 
@@ -161,6 +163,9 @@ export function ScrambleTeamsBuilder({ game, players, readOnly, onSave, teamSize
     const saved = [...g.a, ...g.b].map((k) => byKey.get(k)?.tee_group).filter((x): x is number => typeof x === "number");
     return saved.length ? Math.min(...saved) : plan.get(g.id) ?? 1;
   };
+  // 212.210: team v team — the tee group of each team, apart from its match
+  const tees = !lowdown && mode === "match" ? currentMatchTees(groups, (k) => byKey.get(k)?.tee_group, cupTeamSize(game)) : null;
+  const sideName = (m: ScrambleGroup, s: "a" | "b") => slots.find((t) => t.groupId === m.id && t.side === s)?.name ?? "Team";
   const teamSize = (g: ScrambleGroup) => g.a.length + g.b.length;
   const nameOfGroup = (g: ScrambleGroup) => slots.find((t) => t.groupId === g.id)?.name ?? g.name;
   const current = new Map(teams.map((g) => [g.id, groupOf(g)]));
@@ -318,11 +323,14 @@ export function ScrambleTeamsBuilder({ game, players, readOnly, onSave, teamSize
                     style={{ ...inputStyle, width: 110 }} />
                 </label>
               ) : null}
+              {tees ? <TeamTeeGroup matches={groups} tees={tees} teamKey={`${t.groupId}:${t.side}`} label={groups.length > 1 ? `${t.name}, ${groups.find((g) => g.id === t.groupId)?.name ?? ""}` : t.name} disabled={readOnly || busy} nameOf={sideName} riders={ridersOf(players)} onSave={(next) => void save(next)} /> : null}
             </div>
+            {tees && t.side === "b" && tees.get(`${t.groupId}:a`) != null && tees.get(`${t.groupId}:a`) !== tees.get(`${t.groupId}:b`) ? <SplitNote /> : null}
           </React.Fragment>
         );
       })}
 
+      {tees ? <><MissingGroupTimes groups={Math.max(0, ...tees.values())} /><WhoGoesOut matches={groups} tees={tees} players={players} nameOf={sideName} /></> : null}
       {showGroups ? (
         <div data-scramble-groups>
           <div style={{ color: C.gold, fontSize: 11, fontWeight: 800, letterSpacing: 1, marginTop: 16 }}>GROUPS ON THE COURSE</div>

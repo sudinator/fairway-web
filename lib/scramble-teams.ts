@@ -3,12 +3,12 @@
 // Teams live in games.foursomes (the group structure alternate shot uses):
 //   * "field" (one leaderboard): each group is ONE team — { id, name: "Team 1", a: [players], b: [] };
 //   * "match" (team v team):     each group is ONE match — { id, name: "Match 1", a: [team], b: [team] }.
-// Each group's players share a tee group (group number = position + 1), so scoring permissions and markers work
-// exactly as they do for alternate shot.
+// Who plays whom (here) and who goes out together (game_players.tee_group) are separate (212.210): a team never splits, but the
+// two teams of a match may be in different tee groups, each keeping its own score.
 
 // 211.8: a_hcp / b_hcp — a team handicap the organizer entered (null / absent = calculated from its players).
 // 212.142: a_name / b_name — a team v team game's two team names (a one-leaderboard team's name is `name`).
-export type ScrambleGroup = { id: string; name: string; a: string[]; b: string[]; a_hcp?: number | null; b_hcp?: number | null; tee?: number | null; a_name?: string | null; b_name?: string | null };
+export type ScrambleGroup = { id: string; name: string; a: string[]; b: string[]; a_hcp?: number | null; b_hcp?: number | null; tee?: number | null; a_name?: string | null; b_name?: string | null; /** 212.210: team v team — the tee group picked for each team */ a_tee?: number | null; b_tee?: number | null };
 
 /** 212.142's default names ("Team Hogan"): read as defaults, never as an organizer's nickname (212.143 — the owner
  *  swapped them for the players' own names). */
@@ -262,3 +262,58 @@ export function cupLowdownTeeGroups(matches: ScrambleGroup[] | null | undefined)
   }
   return out;
 }
+
+// ── 212.210 (owner, Dec 30: "creating tee groups is separate from creating teams - sometimes it lines up perfectly and
+// sometimes it doesnt"): the tee group of each TEAM in a team v team scramble ──────────────────────────────────────────
+/** "<match id>:a" / "<match id>:b" → group number 1..n. The organizer's picks (a_tee / b_tee) win where they fit; otherwise a
+ *  match that fits in one group (4 players) shares it, and at 3 v 3 or 4 v 4 each team has its own. `size` = the session's team
+ *  size, so a match still being filled is already given the groups it will need. */
+export function matchTeeGroups(matches: ScrambleGroup[] | null | undefined, size = 0): Map<string, number> {
+  const sides = (matches || []).flatMap((m) => (["a", "b"] as const).map((s) => ({ m, s, key: `${m.id}:${s}`, n: m[s]?.length ? Math.max(m[s].length, size) : 0, pin: s === "a" ? m.a_tee : m.b_tee }))).filter((x) => x.n > 0);
+  const label = new Map<string, number>(), load = new Map<number, number>();
+  const put = (x: (typeof sides)[number], g: number) => { label.set(x.key, g); load.set(g, (load.get(g) ?? 0) + x.n); };
+  const room = (g: number, n: number) => (load.get(g) ?? 0) + n <= SCRAMBLE_GROUP_MAX;
+  for (const x of sides) if (typeof x.pin === "number" && Number.isInteger(x.pin) && x.pin >= 1 && room(x.pin, x.n)) put(x, x.pin);
+  for (const x of sides) {
+    if (label.has(x.key)) continue;
+    const mate = label.get(`${x.m.id}:${x.s === "a" ? "b" : "a"}`);
+    put(x, mate != null && x.pin == null && room(mate, x.n) ? mate : Math.max(0, ...load.keys()) + 1);
+  }
+  const order = [...load.keys()].sort((p, q) => p - q);   // 1..n, in the order the organizer numbered them
+  return new Map([...label].map(([k, g]) => [k, order.indexOf(g) + 1]));
+}
+/** Every team's current group: the players' saved one, else what matchTeeGroups gives it. */
+export function currentMatchTees(matches: ScrambleGroup[], teeOf: (key: string) => number | null | undefined, size = 0): Map<string, number> {
+  const plan = matchTeeGroups(matches, size), out = new Map<string, number>();
+  for (const m of matches) for (const s of ["a", "b"] as const) {
+    if (!m[s]?.length) continue;
+    const saved = m[s].map(teeOf).filter((x): x is number => typeof x === "number");
+    out.set(`${m.id}:${s}`, saved.length ? Math.min(...saved) : plan.get(`${m.id}:${s}`) ?? 1);
+  }
+  return out;
+}
+/** The matches with every team's group written down, so a later change to the players keeps the groups. */
+export const pinMatchTees = (matches: ScrambleGroup[], tees: Map<string, number>): ScrambleGroup[] =>
+  matches.map((m) => ({ ...m, a_tee: tees.get(`${m.id}:a`) ?? null, b_tee: tees.get(`${m.id}:b`) ?? null }));
+/** Where one team can go: a group with room, a full group whose teams fit in the one it leaves (they swap), or a group of its own (the last). */
+export function teeChoices(matches: ScrambleGroup[], tees: Map<string, number>, key: string, /** the groups of whoever plays along */ riders: number[] = []): { group: number; swap: string[]; fresh?: boolean }[] {
+  const sizeOf = new Map<string, number>(matches.flatMap((m) => (["a", "b"] as const).map((s) => [`${m.id}:${s}`, m[s]?.length ?? 0] as const)));
+  const n = sizeOf.get(key) ?? 0, from = tees.get(key), inG = (g: number) => [...tees].filter(([k, v]) => v === g && k !== key).map(([k]) => k);
+  const load = (g: number) => inG(g).reduce((t, k) => t + (sizeOf.get(k) ?? 0), 0) + riders.filter((r) => r === g).length;
+  const nums = [...new Set(tees.values())].sort((p, q) => p - q), out: { group: number; swap: string[]; fresh?: boolean }[] = [];
+  for (const g of nums) {
+    if (g === from || load(g) + n <= SCRAMBLE_GROUP_MAX) out.push({ group: g, swap: [] });
+    else if (from != null && load(from) + load(g) <= SCRAMBLE_GROUP_MAX) out.push({ group: g, swap: inG(g) });
+  }
+  if (from != null && inG(from).length) out.push({ group: Math.max(...nums) + 1, swap: [], fresh: true });
+  return out;
+}
+/** Move a team to a group teeChoices offered. Nobody's match changes. */
+export function moveTeamToGroup(matches: ScrambleGroup[], tees: Map<string, number>, key: string, group: number, riders: number[] = []): ScrambleGroup[] {
+  const c = teeChoices(matches, tees, key, riders).find((x) => x.group === group), from = tees.get(key);
+  if (!c || from == null) return matches;
+  const next = new Map(tees); next.set(key, group); for (const k of c.swap) next.set(k, from);
+  return pinMatchTees(matches, next);
+}
+/** "Match 2" for a match, whatever it was saved as (before 212.210 Manage Game saved a Cup scramble's as "Group 2"). */
+export const matchTitle = (m: Pick<ScrambleGroup, "name">, i: number) => (/^(Match|Group) \d+$/.test(m.name ?? "") || !m.name ? `Match ${i + 1}` : m.name);

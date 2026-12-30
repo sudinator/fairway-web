@@ -6,7 +6,8 @@ import { askConfirm } from "@/components/confirm";
 import { scrambleResults } from "@/lib/scramble-game";
 import { holeSkip } from "@/lib/hole-skip";
 import { sortByName, byName } from "@/lib/names";
-import { scrambleTeamsOf, cupSideNames } from "@/lib/scramble-teams";
+import { scrambleTeamsOf, cupSideNames, type ScrambleGroup } from "@/lib/scramble-teams";
+import { ScrambleMatchesBuilder } from "@/components/game/scramble-tee-groups";
 import { driveTally } from "@/lib/scramble";
 import { shortNamer } from "@/lib/short-names";
 import React, { useEffect, useState, useCallback, useMemo, useRef, useSyncExternalStore } from "react";
@@ -175,7 +176,7 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
   // Column order + colour. Stableford: alphabetical. Team match: each pairing's
   // two players adjacent, with a divider between matches. Foursome formats: Pair A
   // then Pair B. Column underline uses the real team colour when teams exist.
-  type AltSideMeta = { name: string; memberIds: string[]; memberNames: string[]; sideCh: number | null; receiving: boolean; matchStrokes: number; foursomeId: string; side: AltShotScoreSide };
+  type AltSideMeta = { /** 212.210: false = the opponents, out in another tee group — shown, never scored here */ here: boolean; name: string; memberIds: string[]; memberNames: string[]; sideCh: number | null; receiving: boolean; matchStrokes: number; foursomeId: string; side: AltShotScoreSide };
   // 212.202 (owner, Dec 28): a player with two opponents has a column for each — `vs` names the opponent, `again` = the second
   type Col = { type: "player"; p: Player; altSide?: AltSideMeta; vs?: Player; again?: boolean } | { type: "divider" };
   const colsOf = (p: Player): Extract<Col, { type: "player" }>[] => {
@@ -224,7 +225,7 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
           const gross = canonicalAltShotGross(altShotScores, f.id, which, meta.length, null);
           if (out.length) out.push({ type: "divider" });
           out.push({ type: "player", p: { ...members[0], display_name: teamName, scores: gross },
-            altSide: { name: teamName, memberIds: members.map((m) => m.id), memberNames: members.map((m) => m.display_name),
+            altSide: { name: teamName, here: members.some((m) => ps.some((p) => p.id === m.id)), memberIds: members.map((m) => m.id), memberNames: members.map((m) => m.display_name),
               sideCh: scrambleTeamHandicapFor(game, strokePool, pkey(members[0])), receiving: false, matchStrokes: 0, foursomeId: f.id, side: which } });
         }
       }
@@ -250,7 +251,7 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
           return {
             type: "player",
             p: { ...rep, display_name: teamName, scores: gross },
-            altSide: { name: teamName, memberIds: members.map((m) => m.id), memberNames: members.map((m) => m.display_name), sideCh, receiving: sideInfo.receiving === which, matchStrokes: sideInfo.receiving === which ? sideInfo.strokes : 0, foursomeId: f.id, side: which },
+            altSide: { name: teamName, here: true, memberIds: members.map((m) => m.id), memberNames: members.map((m) => m.display_name), sideCh, receiving: sideInfo.receiving === which, matchStrokes: sideInfo.receiving === which ? sideInfo.strokes : 0, foursomeId: f.id, side: which },
           };
         };
         const a = makeSide(f.a || [], "a");
@@ -342,7 +343,8 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
   // alternate shot). A no-show isn't expected to score; a Lowdown sit-out needn't.
   // in PLAY order (a shotgun start on 10 runs 10..18, 1..9 — cold review): the holes the card has played through, the
   // furthest one still coming in. A team column (scramble / alternate shot) is never "a no-show" — its first member may be.
-  const cardPlayers = cols.filter((c): c is Extract<typeof c, { type: "player" }> => c.type === "player");
+  // 212.210: only who is OUT in this group — opponents a few holes behind in another group haven't missed anything
+  const cardPlayers = cols.filter((c): c is Extract<typeof c, { type: "player" }> => c.type === "player" && c.altSide?.here !== false);
   // 212.149: the server's start hole for the card's group, when it knows one, wins over the guess from the gaps
   const cardStart = sharedStartHole(cardPlayers.map((c) => c.p)), cardStartIdx = cardStart == null ? -1 : meta.findIndex((m) => m.n === cardStart);
   const cardThrough = playedThrough(cardPlayers.map((c) => (c.p.scores || []) as (number | null)[]), meta.length, false, cardStartIdx >= 0 ? cardStartIdx : null);
@@ -350,11 +352,13 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
   const missingList = (() => {
     const byHole: { hole: number; names: string[] }[] = [];
     meta.forEach((m, i) => {
-      const names = cols.filter((c): c is Extract<typeof c, { type: "player" }> => c.type === "player" && !c.again).filter((c) => isMissing(c.p, i, !!c.altSide)).map((c) => c.altSide ? c.altSide.name : c.p.display_name);
+      const names = cols.filter((c): c is Extract<typeof c, { type: "player" }> => c.type === "player" && !c.again && c.altSide?.here !== false).filter((c) => isMissing(c.p, i, !!c.altSide)).map((c) => c.altSide ? c.altSide.name : c.p.display_name);
       if (names.length) byHole.push({ hole: m.n, names });
     });
     return byHole;
   })();
+  // 212.210: a match whose other team is out in another group — whose scores this card takes
+  const oneBall = cols.flatMap((c) => (c.type === "player" && c.altSide ? [c.altSide] : [])), theirs = oneBall.some((s) => !s.here), ours = oneBall.filter((s) => s.here).map((s) => s.name).join(" and ");
   const missingBanner = missingList.length ? (
     <div data-missing-scores role="status" style={{ background: C.card, color: C.ink, borderRadius: 10, padding: "8px 12px", marginBottom: 8, fontSize: 13, lineHeight: 1.45, boxShadow: `inset 3px 0 0 ${C.birdie}` }}>
       <b style={{ color: C.birdie }}>Missing {missingList.length === 1 ? "score" : "scores"}</b>
@@ -427,7 +431,8 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
   // Cells open the same score editor (drives, saving and permissions unchanged).
   const scrambleBody = () => {
     const teams = cols.filter((c): c is Extract<typeof c, { type: "player" }> => c.type === "player" && !!c.altSide);
-    const canEdit = (c: (typeof teams)[number]) => !readOnly && (isMarker || c.altSide!.memberIds.some((id) => strokePool.find((x) => x.id === id)?.user_id === user?.id));
+    const canEdit = (c: (typeof teams)[number]) => !readOnly && c.altSide!.here && (isMarker || c.altSide!.memberIds.some((id) => strokePool.find((x) => x.id === id)?.user_id === user?.id));
+    const split = teams.some((c) => !c.altSide!.here), groupNo = (c: (typeof teams)[number]) => strokePool.find((x) => c.altSide!.memberIds.includes(x.id) && x.tee_group != null)?.tee_group ?? null;   // 212.210
     const toPar = (n: number) => (n === 0 ? "E" : n > 0 ? `+${n}` : String(n));
     const tot = (c: (typeof teams)[number], from: number, to: number) => {
       let g = 0, net = 0, par = 0, thru = 0;
@@ -478,7 +483,7 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
                 })}
                 <div style={{ color: C.sage, fontSize: 12, marginTop: 6, borderTop: `1px solid ${C.borderGreen}`, paddingTop: 6 }}>
                   {/* 212.16: two deliberate lines (one wrapped awkwardly at phone width) */}
-                  {t.thru ? <><div>Thru {t.thru}</div><div><b style={{ color: C.cream }}>{t.g}</b> gross · <b style={{ color: C.cream }}>{t.net}</b> net ({toPar(t.toPar)})</div></> : "Not started"}
+                  {split && groupNo(c) != null ? <div data-team-group>Group {groupNo(c)}{t.thru ? ` · thru ${t.thru}` : ""}</div> : null}{t.thru ? <>{split && groupNo(c) != null ? null : <div>Thru {t.thru}</div>}<div><b style={{ color: C.cream }}>{t.g}</b> gross · <b style={{ color: C.cream }}>{t.net}</b> net ({toPar(t.toPar)})</div></> : "Not started"}
                 </div>
               </div>
             );
@@ -487,13 +492,13 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
         {/* 212.16: team v team — the match status first (the leaderboard's own calculation) */}
         {game.scramble_mode === "match" && teams.length === 2 ? (() => {
           const m = scrambleResults(game, strokePool as never, altShotScores as never).matches.find((x) => x.groupId === teams[0].altSide!.foursomeId);
-          return m ? <div data-scramble-match-status style={{ background: C.greenLight, borderRadius: 10, padding: "8px 12px", marginBottom: 10, color: C.cream, fontSize: 16, fontWeight: 800, textAlign: "center" }}>{noSplit(m.line)}</div> : null;
+          return m ? <div data-scramble-match-status style={{ background: C.greenLight, borderRadius: 10, padding: "8px 12px", marginBottom: 10, color: C.cream, fontSize: 16, fontWeight: 800, textAlign: "center" }}>{noSplit(m.line)}{m.split && m.status.thru > 0 && !m.status.decided ? <div data-common-holes style={{ color: C.sage, fontSize: 12, fontWeight: 500, marginTop: 4 }}>Counts the {m.status.thru === 1 ? "hole" : `${m.status.thru} holes`} both teams have played</div> : null}</div> : null;
         })() : null}
         <div style={{ color: C.sage, fontSize: 11, marginBottom: 6 }}>dots = team strokes · colour = net v par{game.scramble_min_drives ? " · initials = whose drive" : ""}</div>
         {/* the table */}
         <div style={{ display: "grid", gridTemplateColumns: grid, gap: 6, color: C.sage, fontSize: 11, fontWeight: 700, marginBottom: 4 }}>
           <span>Hole</span><span>Par</span><span>SI</span>
-          {teams.map((c) => <span key={c.p.id} style={{ textAlign: "center", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{teams.length > 1 ? c.altSide!.name : "Score"}</span>)}
+          {teams.map((c) => <span key={c.p.id} style={{ textAlign: "center", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{teams.length > 1 ? c.altSide!.name : "Score"}{c.altSide!.here ? null : <span data-view-only style={{ display: cupSideNames(game) ? "inline" : "block" }}>{cupSideNames(game) ? " · " : ""}view only</span>}</span>)}
         </div>
         {meta.map((m, k) => (
           <React.Fragment key={k}>
@@ -505,17 +510,17 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
                 const gross = c.p.scores?.[k] ?? null, recv = recvFor(c.p, m.si), drive = game.scramble_min_drives ? driveOf(c, k) : null;
                 const editable = canEdit(c);
                 return (
-                  <div key={c.p.id} data-scramble-cell onClick={editable ? () => { openForScoring({ playerId: c.p.id, holeIdx: k, alt: { foursomeId: c.altSide!.foursomeId, side: c.altSide!.side } }); } : undefined}
-                    style={{ position: "relative", background: C.cell, borderRadius: 8, height: 40, display: "flex", alignItems: "center", justifyContent: "center", cursor: editable ? "pointer" : "default" }}>
+                  <div key={c.p.id} data-scramble-cell={c.altSide!.here ? "" : undefined} data-scramble-theirs={c.altSide!.here ? undefined : ""} onClick={editable ? () => { openForScoring({ playerId: c.p.id, holeIdx: k, alt: { foursomeId: c.altSide!.foursomeId, side: c.altSide!.side } }); } : undefined}
+                    style={{ position: "relative", background: c.altSide!.here ? C.cell : "#D3D9CC", borderRadius: 8, height: 40, display: "flex", alignItems: "center", justifyContent: "center", cursor: editable ? "pointer" : "default" }}>
                     {cellSets(c.p, m.si).map((r) => (
                       <div key={r.key} style={{ position: "absolute", left: 5, top: 4, display: "flex", gap: 2 }}>
                         {Array.from({ length: Math.min(Math.max(r.strokes, r.gives), 2) }).map((_, d) => strokeGlyph(r.key, BASIS_COLOR[r.key], r.strokes === 0 && r.gives > 0, d))}
                       </div>
                     ))}
-                    {isMissing(c.p, k, true)
+                    {c.altSide!.here && isMissing(c.p, k, true)
                       ? <span data-missing style={{ fontSize: 12, fontWeight: 800, color: C.birdie }}>no score</span>
-                      : <span style={{ fontSize: 20, fontWeight: 800, color: gross != null && gross > 0 ? netColor(gross, recv, m.par) : "#C7C2B0" }}>{gross != null && gross > 0 ? gross : "·"}</span>}
-                    {gross != null && gross > 0 ? <span style={{ position: "absolute", right: 6, bottom: 3, color: C.faint, fontSize: 11, fontWeight: 700 }}>net {gross - recv}</span> : null}
+                      : <span style={{ fontSize: 20, fontWeight: 800, color: gross != null && gross > 0 ? netColor(gross, recv, m.par) : c.altSide!.here ? "#C7C2B0" : "#8A8875" }}>{gross != null && gross > 0 ? gross : "·"}</span>}
+                    {gross != null && gross > 0 ? <span style={{ position: "absolute", right: 6, bottom: 3, color: c.altSide!.here ? C.faint : C.ink, fontSize: 11, fontWeight: 700 }}>net {gross - recv}</span> : null}
                     {drive ? <span style={{ position: "absolute", left: 6, bottom: 3, color: C.ink, fontSize: 11, fontWeight: 700 }}>{drive}</span> : null}
                   </div>
                 );
@@ -664,7 +669,7 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
         ) : isMarker ? (
           <div style={{ display: "flex", alignItems: "center", gap: 8, background: "#3F3414", border: `0.5px solid ${C.gold}`, borderRadius: 10, padding: "8px 12px", marginBottom: 8 }}>
             <span style={{ color: C.gold, fontSize: 15 }}>✎</span>
-            <span style={{ color: "#E4CF86", fontSize: 12, flex: 1 }}>You're scoring {groupLabel} — tap a cell to edit</span>
+            <span style={{ color: "#E4CF86", fontSize: 12, flex: 1 }}>{theirs ? `You're keeping score for ${ours}` : `You're scoring ${groupLabel}`} — tap a cell to edit</span>
             {onReleaseGroup && <button onClick={onReleaseGroup} style={{ ...btn(false), fontSize: 11, padding: "5px 10px" }}>Hand off</button>}
           </div>
         ) : markerName ? (
@@ -871,7 +876,7 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
         const scoreLocked = sideCol?.altSide ? false : (!isMarker && !!p.user_id && p.user_id === user?.id); // alternate shot edits the SIDE; ordinary non-marker self-row stays stats-only
         const goNext = () => {
           if (sideCol?.altSide) {
-            const sideCols = cols.filter((c): c is Extract<Col, { type: "player" }> => c.type === "player" && !!c.altSide);
+            const sideCols = cols.filter((c): c is Extract<Col, { type: "player" }> => c.type === "player" && !!c.altSide?.here);
             const idx = sideCols.findIndex((c) => c.altSide!.foursomeId === sideCol.altSide!.foursomeId && c.altSide!.side === sideCol.altSide!.side);
             for (let k = 1; k <= sideCols.length; k++) {
               const cand = sideCols[(idx + k) % sideCols.length];
@@ -964,12 +969,14 @@ function GroupsStartOver({ onClear, blocked, disabled }: { onClear: () => Promis
   );
 }
 
-export function GroupsBuilder({ game, players, onSetTeeGroup, onSetUnitGroup, onSetTeamGroupSlot, onSetAltShotFirstDriver, onSetTrifectaPairing, onBalanceMatchups, onClearGroups, clearGroupsBlocked, getTeeGroupPolicy, onRandomize, canRandomize = false, randomizeReason = "", randomizing = false, overflowIds = [] }: {
+export function GroupsBuilder({ game, players, onSetTeeGroup, onSetUnitGroup, onSetTeamGroupSlot, onSetAltShotFirstDriver, onSetTrifectaPairing, onBalanceMatchups, onClearGroups, clearGroupsBlocked, getTeeGroupPolicy, onSaveScramble, onRandomize, canRandomize = false, randomizeReason = "", randomizing = false, overflowIds = [] }: {
   game: Game; players: Player[];
   onSetTeeGroup: (p: Player, group: number | null) => Promise<void>;
   onSetTeamGroupSlot?: (current: Player | null, next: Player | null, group: number) => Promise<void>;
   onSetAltShotFirstDriver?: (foursomeId: string, side: "a" | "b", playerKey: string) => Promise<void>;
   onSetTrifectaPairing?: (foursomeId: string, cross: boolean) => Promise<void>;
+  /** 212.210: a Ryder Cup scramble's matches and each team's tee group, in one save */
+  onSaveScramble?: (groups: ScrambleGroup[]) => Promise<void> | void;
   getTeeGroupPolicy?: (p: Player, group: number | null) => { blocked: boolean; reason?: string };
   onRandomize?: () => Promise<void>;
   canRandomize?: boolean; randomizeReason?: string; randomizing?: boolean; overflowIds?: string[];
@@ -1034,6 +1041,8 @@ export function GroupsBuilder({ game, players, onSetTeeGroup, onSetUnitGroup, on
   const teeGroups = Array.from(new Set(players.map((p) => p.tee_group).filter((g): g is number => g != null))).sort((a, b) => a - b);
   const firstGroup = teeGroups.length ? Math.min(...teeGroups) : null;
 
+  if (teamGroupsOwnStructure && game.game_type === "scramble") return <ScrambleMatchesBuilder game={game} players={players} onSave={onSaveScramble} onSetTeeGroup={onSetTeeGroup} onBalance={onBalanceMatchups ?? onRandomize} canBalance={canRandomize} balanceReason={randomizeReason} busy={randomizing}
+    startOver={onClearGroups && (foursomes.length || players.some((p) => p.tee_group != null)) ? <GroupsStartOver onClear={onClearGroups} blocked={clearGroupsBlocked} disabled={randomizing} /> : null} />;
   if (teamGroupsOwnStructure && Array.isArray(game.teams) && game.teams.length === 2) {
     return <TeamGroupsBuilder game={game} players={players} onSetTeeGroup={onSetTeeGroup} onClearGroups={onClearGroups} clearGroupsBlocked={clearGroupsBlocked} onSetTeamGroupSlot={onSetTeamGroupSlot} onSetAltShotFirstDriver={onSetAltShotFirstDriver} onSetTrifectaPairing={onSetTrifectaPairing} onBalanceMatchups={onBalanceMatchups} onRandomize={onRandomize} canRandomize={canRandomize} randomizeReason={randomizeReason} randomizing={randomizing} />;
   }
@@ -1174,9 +1183,7 @@ export function TeamGroupsBuilder({ game, players, onSetTeeGroup, onSetTeamGroup
   const teams = game.teams!;
   const teamOf = playerTeams(game, players);   // 212.195
   const teamNameOfPlayer = (p: Player | null) => { const t = p ? teamOf(p) : null; return t ? ` · ${t.name}` : ""; };
-  // 212.5: players per side in each group — 2 for four-ball / alternate shot / trifecta; a Ryder Cup scramble
-  // session's own size (2, 3 or 4)
-  const perSide = game.game_type === "scramble" ? Number(game.scramble_team_size) || 2 : 2;
+  const perSide = 2;   // four-ball, alternate shot, trifecta (212.210: a scramble has its own builder, scramble-tee-groups)
   const foursomes = Array.isArray(game.foursomes) ? game.foursomes : [];
   const byKey = (key: string) => players.find((p) => pkey(p) === key) || null;
   const ph = (p: Player) => applyAllowance(chBasis(p, game.course_par, game.holes_meta?.length), game.allowance_pct ?? 100);
@@ -1218,9 +1225,7 @@ export function TeamGroupsBuilder({ game, players, onSetTeeGroup, onSetTeamGroup
     <div style={{ background: C.greenLight, borderRadius: 14, padding: 16, marginTop: 12 }}>
       <Eyebrow>GROUPS · BUILD EACH MATCH</Eyebrow>
       <div style={{ color: C.sage, fontSize: 12, marginTop: 8, lineHeight: 1.45 }}>
-        {game.game_type === "scramble"
-          ? <>Each group is one match: its {teams[0].name} players are one scramble team, its {teams[1].name} players the other — exactly {perSide} of each.</>
-          : <>Each {game.game_type === "alt_shot" ? "Alternate Shot" : game.game_type === "trifecta" ? "Trifecta" : "Four-Ball"} group needs exactly two {teams[0].name} and two {teams[1].name} players{allowsOneShortGroup(game.game_type) ? <> — with an odd number, one group plays 2 v 1 ({game.game_type === "trifecta" ? "the lone player plays a single against each opponent" : "the lone player's ball against the pair's best ball"})</> : null}.</>} Team membership stays visible while you build the match.
+        {<>Each {game.game_type === "alt_shot" ? "Alternate Shot" : game.game_type === "trifecta" ? "Trifecta" : "Four-Ball"} group needs exactly two {teams[0].name} and two {teams[1].name} players{allowsOneShortGroup(game.game_type) ? <> — with an odd number, one group plays 2 v 1 ({game.game_type === "trifecta" ? "the lone player plays a single against each opponent" : "the lone player's ball against the pair's best ball"})</> : null}.</>} Team membership stays visible while you build the match.
       </div>
       {game.game_type === "trifecta" ? <div style={{ color: C.sage, fontSize: 11, marginTop: 6, lineHeight: 1.45 }}>Once four players are selected, choose the two Singles matchups inside that group.</div> : null}
       {scoringStarted ? <div style={{ background: "rgba(201,162,39,.12)", border: `1px solid ${C.gold}`, borderRadius: 10, padding: "8px 12px", color: C.cream, fontSize: 11.5, lineHeight: 1.45, marginTop: 10 }}>Groups and Trifecta Singles matchups are locked because scoring has started.</div> : null}
@@ -1234,9 +1239,7 @@ export function TeamGroupsBuilder({ game, players, onSetTeeGroup, onSetTeamGroup
           {randomizing ? "Building…" : "🎲 Build even groups"}
         </button>
         {onClearGroups && players.some((p) => p.tee_group != null) ? <GroupsStartOver onClear={onClearGroups} blocked={clearGroupsBlocked} disabled={randomizing} /> : null}
-        <div style={{ color: C.sage, fontSize: 11, marginTop: 6, lineHeight: 1.45 }}>{canRandomize ? (game.game_type === "scramble"
-          ? `Both buttons make teams of exactly ${perSide} from each side with handicaps spread evenly, one match per group. A starting point — captains can still move anyone afterwards.`
-          : "Balanced matchups: like plays like — each team's strongest pair meets the other's strongest, and in a Trifecta the singles fall strong v strong, weak v weak. Even groups: spreads handicaps so every group is a similar mix. Either is a starting point — captains can still move anyone afterwards.") : randomizeReason}</div>
+        <div style={{ color: C.sage, fontSize: 11, marginTop: 6, lineHeight: 1.45 }}>{canRandomize ? ("Balanced matchups: like plays like — each team's strongest pair meets the other's strongest, and in a Trifecta the singles fall strong v strong, weak v weak. Even groups: spreads handicaps so every group is a similar mix. Either is a starting point — captains can still move anyone afterwards.") : randomizeReason}</div>
       </div> : null}
 
       <div style={{ marginTop: 12, padding: "8px 12px", borderTop: `1px solid ${C.borderGreen}`, borderBottom: `1px solid ${C.borderGreen}` }}>

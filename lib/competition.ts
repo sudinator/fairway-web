@@ -1,5 +1,5 @@
 import type { Game, Player } from "./game-types";
-import { scrambleMatchProgress } from "./scramble";
+import { scrambleMatchProgress, scrambleMatchHoles } from "./scramble";
 import { colosseumMatches } from "./colosseum";
 import { lowdownCards, lowdownMatches } from "./lowdown";
 import { holesClosed, type MatchCloseoutStatus, altShotProgress, computeTrifecta, fourballProgress, matchCloseoutStatus, matchProgress, type FourballMember, resultHoles, playOrder, mapInPlayOrder } from "./golf";
@@ -261,7 +261,9 @@ function scoreCompetitionGameCore(game: Game, players: Player[], altShotScores: 
     if (!ta || !tb || ta === tb) continue;
     let st: MatchCloseoutStatus | null = null;
     // 212.149: the foursome's shared start hole (every player row in it) sets play order
-    const rh = resultHoles(game, [...f.a, ...f.b].map(playerOf).filter(Boolean));
+    const scA = game.game_type === "scramble" ? canonicalAltShotGross(altShotScores, f.id, "a", holesCount, null) : [], scB = game.game_type === "scramble" ? canonicalAltShotGross(altShotScores, f.id, "b", holesCount, null) : [];
+    // 212.210: a scramble's two teams may be out in different tee groups (lib/scramble scrambleMatchHoles)
+    const rh = game.game_type === "scramble" ? scrambleMatchHoles(game, f.a.map(playerOf).filter(Boolean), f.b.map(playerOf).filter(Boolean), scA, scB) : resultHoles(game, [...f.a, ...f.b].map(playerOf).filter(Boolean));
     const ord = playOrder(rh);
     if (game.game_type === "scramble") {
       // 212.3: team v team — each team's handicap by the game's method (the one rule, lib/game-shape), its canonical
@@ -269,8 +271,8 @@ function scoreCompetitionGameCore(game: Game, players: Player[], altShotScores: 
       const aH = scrambleTeamHandicapFor(game as never, players as never, f.a[0]) ?? 0;
       const bH = scrambleTeamHandicapFor(game as never, players as never, f.b[0]) ?? 0;
       st = matchCloseoutStatus(scrambleMatchProgress(rh as never,   // 212.143: closed once ended
-        { scores: canonicalAltShotGross(altShotScores, f.id, "a", holesCount, null), handicap: aH },
-        { scores: canonicalAltShotGross(altShotScores, f.id, "b", holesCount, null), handicap: bH }), holesCount, ord, holesClosed(rh));
+        { scores: scA, handicap: aH },
+        { scores: scB, handicap: bH }), holesCount, ord, holesClosed(rh));
     } else if (game.game_type === "alt_shot") {
       if (f.a.length !== 2 || f.b.length !== 2) continue;
       const aRows = f.a.map(playerOf), bRows = f.b.map(playerOf);

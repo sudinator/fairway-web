@@ -1,5 +1,5 @@
 {
-  "total": 448823,
+  "total": 448884,
   "suites": {
     "(unnamed suites)": 522,
     "add player blocked": 4,
@@ -118,6 +118,7 @@
     "scramble no-shows": 16,
     "scramble screens": 59,
     "scramble simulation": 1,
+    "scramble tee groups": 61,
     "screen render": 67,
     "season entry": 9,
     "season rounds": 10,

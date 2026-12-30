@@ -1,3 +1,28 @@
+## 212.210.261230 — A scramble's teams can go out in their own groups (owner, Dec 30)
+**One migration: 0269_scramble_teams_in_their_own_groups.sql**, before the app (after 0267 and 0268). Contains 212.205 to 212.209. Staging first;
+production when the owner says, not Dec 29–31.
+- **Who plays whom and who goes out together are set apart** (owner: "creating tee groups is separate from creating teams"; mockups 24-26). In a team v
+  team scramble each team has its own tee group choice. 2 v 2 shares a foursome, as before; at 3 v 3 and 4 v 4 each team goes out in its own group.
+  Picking a full group swaps the two teams. Moving a team never changes its match: before, changing a group in Manage Game made the matches again
+  from the groups.
+- **Where:** Manage Game, Groups for a Ryder Cup scramble ("Matches and tee groups": the matches, then who goes out together); the Teams step in
+  Create and in a club game. Matches and groups are saved in one step.
+- **The card:** a group scores its own team. The other team's column is shaded, "view only", and fills in as their scores arrive. The team behind isn't
+  "missing scores". The match counts the holes both teams have played and says so.
+- **Different starting holes:** the match counts only holes both have played, wherever each started, and is over when the lead is bigger than the holes
+  left. The database now works out each team's starting hole on its own when the two are in different groups (0269). A game ended early keeps
+  the 212.198 rule: nine holes in common count as they stand, fewer have no result.
+- **Still one phone per team:** nobody from the other side is there to check a score (the owner knows; the screen says each team keeps its own).
+- A game already set up with six or eight in one group stays that way until its teams are saved again (a nickname or handicap counts).
+- **Whoever plays along** stays with the people they ride with when the groups change, and never makes five.
+- **Agreed team handicaps** can be entered in Manage Game for a Ryder Cup scramble; before, only in Create.
+- **Public scorecard:** "no new scores" looks at each group's own team (0269).
+- **Limits:** a shotgun match won early can read "8&7" and later "8&6" as the slower team fills in earlier holes; the winner and the points don't move.
+  The organizer shouldn't change such a game's groups from a phone still on an older version: that version makes the matches again from the groups.
+- The record of what Manage Game and Create store (ci/assert-structure-behaviour.sql) changed in two of its 39 cases, on purpose: the 4 v 4 scrambles,
+  whose eight players are now in two groups instead of one.
+Tests: lib/scramble-tee-groups.test.tsx, ci/assert-side-start-hole.sql, four more rounds in ci/test_cup_e2e.sh.
+
 ## 212.209.261230 — A score correction can't be undone; club handicap and game handicap (owner, Dec 30)
 **One migration: 0268_scores_in_order_and_club_handicaps.sql**, before the app (after 0267). Contains 212.205 to 212.208. Staging first;
 production when the owner says, not Dec 29–31.

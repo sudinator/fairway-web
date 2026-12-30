@@ -11,7 +11,7 @@
 //
 // A scramble score belongs to the team: it is never an individual round (no handicap posting, no personal stats —
 // lib/round-rules countsForIndividualStats).
-import { holesClosed, MIN_MATCH_HOLES, allocateStrokes, holeOutcome, closedMask, mapInPlayOrder, playOrder } from "./golf";
+import { holesClosed, MIN_MATCH_HOLES, allocateStrokes, holeOutcome, closedMask, mapInPlayOrder, playOrder, playedThrough, resultHoles, sharedStartHole, withPlayStart } from "./golf";
 import { holeScore } from "./round-rules";
 
 export type ScrambleTeamSize = 2 | 3 | 4;
@@ -83,6 +83,34 @@ export function scrambleLeaderboard(holesMeta: Hole[], teams: LeaderboardTeam[],
 
 export type ScrambleMatch = { lead: number; thru: number; holesLeft: number; decided: boolean; result: string | null; noResult?: boolean; holesPlayed?: number };
 
+type MatchPlayer = { tee_group?: number | null; start_hole?: number | null } | null | undefined;
+type MatchHoles<H> = (H & { closed?: boolean; ended?: boolean; pos?: number; common?: boolean })[];
+const teeOf = (ps: MatchPlayer[]) => ps.find((p) => p?.tee_group != null)?.tee_group ?? null;
+/** 212.210: the two teams of a match are out in different tee groups. */
+export const splitTeams = (a: MatchPlayer[], b: MatchPlayer[]) => { const x = teeOf(a), y = teeOf(b); return x != null && y != null && x !== y; };
+/**
+ * The holes a scramble match is played over. Both teams in one tee group: the game's result holes in the group's play order.
+ * 212.210 (owner, Dec 30), the teams in DIFFERENT groups: `common` — the match counts only holes both teams have played,
+ * wherever each of them started. Holes are taken in the order the second of the two teams reaches them. Once the game has
+ * ended, a missing score loses a hole only where both teams' rounds had passed it (212.143, 212.198).
+ */
+export function scrambleMatchHoles<H extends { n: number; par: number; si?: number | null }>(game: { status?: string | null; holes_meta?: H[] | null }, a: MatchPlayer[], b: MatchPlayer[], scoresA: (number | null)[], scoresB: (number | null)[]): MatchHoles<H> {
+  if (!splitTeams(a, b)) return resultHoles(game, [...a, ...b]);
+  const base = (game.holes_meta || []) as H[], n = base.length;
+  const at = (ps: MatchPlayer[]) => { const s = sharedStartHole(ps), i = s == null ? -1 : base.findIndex((h) => h.n === s); return i < 0 ? null : i; };
+  const ia = at(a), ib = at(b);
+  let hs: MatchHoles<H>;
+  if (ia != null && ib != null && ia !== ib) {
+    const reached = base.map((_, i) => Math.max((i - ia + n) % n, (i - ib + n) % n));
+    const seq = base.map((_, i) => i).sort((x, y) => reached[x] - reached[y] || x - y);
+    hs = base.map((h, i) => ({ ...h, pos: seq.indexOf(i) }));
+  } else hs = withPlayStart(base, ia ?? ib) as MatchHoles<H>;
+  hs = hs.map((h) => ({ ...h, common: true }));
+  if (game.status !== "ended") return hs;
+  const pa = playedThrough([scoresA], n, true, ia).through, pb = playedThrough([scoresB], n, true, ib).through;
+  return hs.map((h, i) => ({ ...h, closed: pa[i] && pb[i], ended: true }));
+}
+
 /**
  * Team v team, hole by hole on net scores (each team's strokes allotted by stroke index — the owner's choice,
  * so the match can swing on stroke holes). lead > 0 = team A up. Decided when the lead can't be caught.
@@ -95,7 +123,9 @@ export function scrambleMatch(holesMeta: Hole[], a: { scores: unknown[]; handica
     const x = ca.holes[i].net, y = cb.holes[i].net;
     // 212.143: once the game has ended a missing team score loses the hole (lib/golf holeOutcome)
     const r = holeOutcome(x, y, closed[i]);
-    if (r == null) break;          // holes are played in order; stop at the first one not both scored
+    // holes are played in order; stop at the first one not both scored. 212.210: two teams in different groups — every hole
+    // both have played counts, so one not reached yet is passed over
+    if (r == null) { if ((holesMeta[i] as { common?: boolean }).common) continue; break; }
     thru++; lead += r;
     if (Math.abs(lead) > holesMeta.length - thru) break;
   }
