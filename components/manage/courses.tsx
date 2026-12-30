@@ -19,6 +19,9 @@ import { logActivity } from "@/lib/activity";
 import { diagEnabled, setDiagEnabled, reproduceBug, setReproduceBug, getDiagLog, clearDiagLog } from "@/lib/debuglog";
 import { AdminFeedbackTab } from "@/components/feedback";
 import { btn, inputStyle, Eyebrow, NumPicker, Avatar, BottomSheet, DifferentialSheet } from "@/components/ui";
+import { confirmDeleteTee, EditIcon, TeeEditor, TeeList } from "@/components/manage/tee-editor";
+import { dropPosition } from "@/lib/tee-order";
+import { ScorecardScan } from "@/components/scorecard-scan";
 import { YardageBackfill } from "@/components/yardage-backfill";
 import { AchievementsWall } from "@/components/achievements";
 import { PlayerCard, PeerCardModal, CardVisibilityToggle } from "@/components/player-card";
@@ -139,6 +142,8 @@ export function CoursesLibrary({ user, activeGroupId }: { user: any; activeGroup
   const [search, setSearch] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  const [scanning, setScanning] = useState(false);
+  const [scanned, setScanned] = useState<Course | null>(null);   // 212.206: a checked scan, opened in the editor to save
 
   // ── Course review queue (0167) ───────────────────────────────────────────────────────────────
   // Every course whose GolfCourseAPI listing has changed and awaits a decision, across EVERY club
@@ -392,7 +397,8 @@ export function CoursesLibrary({ user, activeGroupId }: { user: any; activeGroup
   const CourseRow = ({ c, source }: { c: LibCourse; source: "group" | "all" }) => {
     const inGroup = groupCourseIds.has(c.id);
     return (
-      <div key={c.id} style={{ display: "flex", alignItems: "stretch", marginTop: 10, background: C.greenLight, borderRadius: 12, overflow: "hidden" }}>
+      <div key={c.id} data-course-row style={{ marginTop: 10, background: C.greenLight, borderRadius: 12, overflow: "hidden" }}>
+        <div style={{ display: "flex", alignItems: "stretch" }}>
         {isAdmin && (
           <button title={c.vetted ? "Vetted course — tap to unmark" : "Mark as vetted"}
             onClick={() => toggleVetted(c)} disabled={busyId === c.id}
@@ -412,18 +418,22 @@ export function CoursesLibrary({ user, activeGroupId }: { user: any; activeGroup
             {c.group_override ? <span style={{ color: C.gold, fontSize: 11, fontWeight: 700 }}> · club edit pending review</span> : c.data?.corrected ? <span style={{ color: C.sage, fontSize: 11, fontWeight: 700 }}> · ⚑ corrected</span> : null}
           </div>
           <div style={{ color: C.sage, fontSize: 12, marginTop: 2 }}>
-            {c.location ? c.location + " · " : ""}{c.data.tees?.length || 0} tee{(c.data.tees?.length || 0) === 1 ? "" : "s"} · tap to view/edit{c.group_override ? " · this club sees a local correction" : ""}
+            {c.location ? c.location + " · " : ""}{c.data.tees?.length || 0} tee{(c.data.tees?.length || 0) === 1 ? "" : "s"}{c.group_override ? " · this club sees a local correction" : ""}
           </div>
         </button>
-        {source === "group" ? (
-          <button title="Remove from club library"
-            onClick={async () => { if ((await askConfirm(`Remove "${courseCardTitle(c)}" from this club's library?\n\nThe course remains in the global app library and can be added back later.`))) remove(c.id, courseCardTitle(c)); }}
-            style={{ background: "none", border: "none", borderLeft: `1px solid ${C.borderCard}`, color: C.overRedDark, fontSize: 16, fontWeight: 800, cursor: "pointer", padding: "6px 16px" }}>✕</button>
-        ) : inGroup ? (
-          <div style={{ display: "flex", alignItems: "center", borderLeft: `1px solid ${C.borderCard}`, padding: "0 14px", color: C.cream, fontSize: 12, fontWeight: 800, whiteSpace: "nowrap" }}>In Club ✓</div>
-        ) : (
-          <button style={{ ...btn(true), borderRadius: 6, padding: "9px 14px", fontSize: 12, opacity: busyId === c.id ? 0.5 : 1 }} disabled={busyId === c.id} onClick={() => addToMyGroup(c)}>＋ Add to Club</button>
-        )}
+        </div>
+        <div style={{ display: "flex", gap: 10, padding: "12px 14px", paddingTop: 0 }}>
+          <button type="button" data-course-edit onClick={() => openEditor({ id: c.id, data: c.data, user_id: c.user_id })} style={{ ...btn(false), flex: 1, minHeight: 44, padding: "8px 12px", fontSize: 13, border: `1px solid ${C.sage}` }}><EditIcon />View or edit</button>
+          {source === "group" ? (
+            <button type="button" data-course-remove
+              onClick={async () => { if ((await askConfirm(`Remove "${courseCardTitle(c)}" from this club's library?\n\nThe course remains in the global app library and can be added back later.`))) remove(c.id, courseCardTitle(c)); }}
+              style={{ ...btn(false), background: "none", flex: 1, minHeight: 44, padding: "8px 12px", fontSize: 13, color: C.overRedDark, border: `1px solid ${C.overRedDark}` }}>Remove from club</button>
+          ) : inGroup ? (
+            <div style={{ flex: 1, minHeight: 44, display: "flex", alignItems: "center", justifyContent: "center", color: C.cream, fontSize: 13, fontWeight: 800 }}>In club ✓</div>
+          ) : (
+            <button type="button" style={{ ...btn(true), flex: 1, minHeight: 44, padding: "8px 12px", fontSize: 13, opacity: busyId === c.id ? 0.5 : 1 }} disabled={busyId === c.id} onClick={() => addToMyGroup(c)}>＋ Add to club</button>
+          )}
+        </div>
       </div>
     );
   };
@@ -433,10 +443,10 @@ export function CoursesLibrary({ user, activeGroupId }: { user: any; activeGroup
       <CourseEditor
         user={user}
         activeGroupId={activeGroupId}
-        initial={editing === "new" ? null : editing.data}
+        initial={editing === "new" ? scanned : editing.data}
         existingId={editing === "new" ? null : editing.id}
-        onCancel={() => { clearActiveCourseEdit(); setEditing(null); }}
-        onSaved={() => { clearActiveCourseEdit(); setEditing(null); void load(); }}
+        onCancel={() => { clearActiveCourseEdit(); setScanned(null); setEditing(null); }}
+        onSaved={() => { clearActiveCourseEdit(); setScanned(null); setEditing(null); void load(); }}
       />
     );
   }
@@ -445,9 +455,18 @@ export function CoursesLibrary({ user, activeGroupId }: { user: any; activeGroup
     <div>
       <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
         <Eyebrow>COURSE LIBRARY</Eyebrow>
-        <div style={{ flex: 1 }} />
-        <button style={btn(true)} onClick={() => openEditor("new")}>＋ Add New Course</button>
       </div>
+      {/* 212.206 (owner, mockup 9): the scan was only in New Round */}
+      <div style={{ display: "flex", gap: 10, marginTop: 12 }}>
+        <button type="button" data-courses-scan style={{ ...btn(true), flex: 1.25, minHeight: 44, padding: "8px 12px", fontSize: 14 }} onClick={() => setScanning(true)}>📷 Scan a scorecard</button>
+        <button type="button" data-courses-add style={{ ...btn(false), flex: 1, minHeight: 44, padding: "8px 12px", fontSize: 14, border: `1px solid ${C.sage}` }} onClick={() => openEditor("new")}>＋ Add a course</button>
+      </div>
+      <div style={{ color: C.sage, fontSize: 13, marginTop: 8, lineHeight: 1.5 }}>Not in the directory? Take a photo of the scorecard and check what it read before saving.</div>
+      {scanning ? <ScorecardScan onCancel={() => setScanning(false)} onCourse={(c) => void (async () => {
+        const left = loadFormDraft<{ course?: Course }>(`bnn_course_draft:${activeGroupId}:new`)?.data.course?.name?.trim();
+        if (left && !(await askConfirm({ title: "Replace your unfinished course?", message: `You started "${left}" and haven\u2019t saved it. Using this scan deletes it from this phone.`, confirmLabel: "Use the scan", cancelLabel: "Not now", danger: true }))) return;
+        setScanning(false); setScanned(c); openEditor("new");
+      })()} /> : null}
       <div style={{ color: C.sage, fontSize: 12, marginTop: 8, lineHeight: 1.5 }}>
         Browse every course saved in Birdie Num Num, then add the ones your group plays to your club library. Your group library is what appears in New Round and Create Game.
       </div>
@@ -580,6 +599,7 @@ export function CourseEditor({ user, activeGroupId, initial, existingId, onCance
   const courseHydratedRef = React.useRef(false);
 
   useEffect(() => {
+    if (isNewCourse && initial) { courseHydratedRef.current = true; return; }   // 212.206: just scanned — it replaces an older unfinished course
     const d = loadFormDraft<Course | { course: Course; providerSource?: CourseProviderSource | null }>(courseDraftKey);
     const payload = d?.data && "course" in d.data ? d.data : d?.data ? { course: d.data as Course, providerSource: null } : null;
     if (d && payload?.course && (payload.course.name || "").trim()) {
@@ -754,14 +774,25 @@ export function CourseForm({ user, activeGroupId, course, setCourse, existingId,
     const n = parseFloat(raw);
     updateTee(i, { rating: isNaN(n) ? 0 : n });
   };
+  // the text as typed ("72."), while it is still this tee's rating: after a restored draft the positions can have moved
+  const ratingShown = (typed: string | undefined, rating: number | null | undefined) => (typed !== undefined && (parseFloat(typed) || 0) === (rating || 0) ? typed : rating ? String(rating) : "");
+  const [editTee, setEditTee] = useState<number | null>(null);   // 212.206: the tee open on its own screen (mockup 6)
+  const topRef = React.useRef<HTMLDivElement>(null);
+  const openTee = (i: number | null) => { setEditTee(i); requestAnimationFrame(() => topRef.current?.scrollIntoView?.({ block: "start" })); };
   const addTee = () => {
     const idx = course.tees.length;
     setRatingTexts((m) => ({ ...m, [idx]: "72" }));
     setCourse({ ...course, tees: [...course.tees, { name: "New tee", rating: 72, slope: 113, par: coursePar }] });
+    openTee(idx);
   };
-  const removeTee = (i: number) => setCourse({ ...course, tees: course.tees.filter((_, j) => j !== i) });
+  // 212.206: asks first, and the typed ratings move up with their tees (the next tee used to show the deleted one's)
+  const removeTee = async (i: number) => {
+    if (!(await confirmDeleteTee(course.tees[i]))) return;
+    setRatingTexts((m) => dropPosition(m, i));
+    setCourse({ ...course, tees: course.tees.filter((_, j) => j !== i) });
+    openTee(null);
+  };
   const updateHole = (i: number, patch: Partial<CourseHole>) => setCourse({ ...course, holes: course.holes.map((h, j) => j === i ? { ...h, ...patch } : h) });
-  const [yardTee, setYardTee] = useState<number | null>(null); // which tee's per-hole yardages are open
   const sourceMode: CourseSourceMode = providerSource?.selectedSource || (providerSource?.stored ? "stored" : "provider");
   const providerReviewHasChanges = Boolean(providerSource?.stored && sourceMode === "provider" && hasMaterialCourseChanges(providerSource.stored, course));
   const showCorrectionReason = shouldShowCourseCorrectionReason({
@@ -774,7 +805,7 @@ export function CourseForm({ user, activeGroupId, course, setCourse, existingId,
     const next = buildCourseSourceView(mode, sourceCourse);
     setCourse(next.course);
     setRatingTexts(next.ratingTexts);
-    setYardTee(null);
+    setEditTee(null);
     if (providerSource) setProviderSource({ ...providerSource, selectedSource: mode });
   };
   const updateTeeYardage = (ti: number, hi: number, val: string) => {
@@ -860,8 +891,13 @@ export function CourseForm({ user, activeGroupId, course, setCourse, existingId,
     } catch (e: any) { setErr(failureMessage("Couldn't save this course", e)); setSaving(false); }
   };
 
+  if (editTee != null && course.tees[editTee]) return <div ref={topRef}>
+    <TeeEditor course={course} i={editTee} ratingText={ratingShown(ratingTexts[editTee], course.tees[editTee].rating)} onPatch={(p) => updateTee(editTee, p)} onRating={(raw) => setRating(editTee, raw)}
+      onYard={(h, raw) => updateTeeYardage(editTee, h, raw)} onDone={() => openTee(null)} onDelete={() => void removeTee(editTee)} />
+  </div>;
+
   return (
-    <div style={{ maxWidth: 700 }}>
+    <div ref={topRef} style={{ maxWidth: 700 }}>
       <Eyebrow>{existingId ? "EDIT COURSE FOR THIS CLUB" : "NEW COURSE"}</Eyebrow>
       {existingId && (
         <div style={{ color: C.sage, fontSize: 12, marginTop: 8, lineHeight: 1.5 }}>
@@ -925,62 +961,8 @@ export function CourseForm({ user, activeGroupId, course, setCourse, existingId,
         </div>
       </div>
 
-      {/* Tees */}
-      <div style={{ marginTop: 16 }}>
-        <div style={{ display: "flex", alignItems: "center" }}>
-          <label style={{ color: C.sage, fontSize: 12 }}>Tees (rating &amp; slope differ per tee)</label>
-          <div style={{ flex: 1 }} />
-          <button style={{ ...btn(false), fontSize: 12, padding: "6px 12px" }} onClick={addTee}>＋ add tee</button>
-        </div>
-        {course.tees.map((t, i) => {
-          const yd = (t.yardages || []).reduce((sum: number, v) => sum + (v || 0), 0);
-          return (
-          <React.Fragment key={i}>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end", marginTop: 8, background: C.greenLight, borderRadius: 10, padding: 10 }}>
-            <div style={{ flex: 2, minWidth: 120 }}>
-              <label style={{ color: C.sage, fontSize: 11 }}>Name</label>
-              <input style={{ ...inputStyle, marginTop: 2 }} value={t.name} onChange={(e) => updateTee(i, { name: e.target.value })} />
-            </div>
-            <div style={{ flex: 1, minWidth: 80 }}>
-              <label style={{ color: C.sage, fontSize: 11 }}>Rating</label>
-              <input style={{ ...inputStyle, marginTop: 2 }} inputMode="decimal" placeholder="72.1"
-                value={ratingTexts[i] ?? ""} onChange={(e) => setRating(i, e.target.value)} />
-            </div>
-            <div style={{ flex: 1, minWidth: 80 }}>
-              <label style={{ color: C.sage, fontSize: 11 }}>Slope</label>
-              <input style={{ ...inputStyle, marginTop: 2 }} inputMode="numeric" placeholder="130"
-                value={t.slope ?? ""} onChange={(e) => updateTee(i, { slope: e.target.value === "" ? 0 : parseInt(e.target.value, 10) || 0 })} />
-            </div>
-            <div style={{ flex: 1, minWidth: 90 }}>
-              <label style={{ color: C.sage, fontSize: 11 }}>Yards</label>
-              <button type="button" onClick={() => setYardTee(yardTee === i ? null : i)}
-                title={yd > 0 ? "Total yardage for this tee — tap to edit per hole" : "Tap to enter per-hole yardages"}
-                style={{ marginTop: 4, width: "100%", background: C.green, border: `1px solid #37624f`, borderRadius: 8, padding: "6px 8px", color: yd > 0 ? C.cream : C.sage, fontSize: 13, fontWeight: 700, cursor: "pointer", textAlign: "left" }}>
-                {yd > 0 ? yd.toLocaleString() : "Add"} <span style={{ color: C.sage, fontSize: 11, fontWeight: 500 }}>{yardTee === i ? "· close" : "· edit"}</span>
-              </button>
-            </div>
-            {course.tees.length > 1 && (
-              <button onClick={() => removeTee(i)} style={{ background: "none", border: "none", color: C.overRedDark, cursor: "pointer", fontWeight: 800, padding: "10px 6px" }}>✕</button>
-            )}
-          </div>
-          {yardTee === i && (
-            <div style={{ background: C.card, borderRadius: 10, padding: 12, marginTop: 6 }}>
-              <div style={{ color: C.faint, fontSize: 11, marginBottom: 8 }}>Per-hole yardages for <b style={{ color: C.ink }}>{t.name}</b> — leave a hole blank if you don't know it.</div>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(64px, 1fr))", gap: 6 }}>
-                {course.holes.map((h, hi) => (
-                  <div key={hi} style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                    <span style={{ color: C.faint, fontSize: 11, fontWeight: 700, width: 20, textAlign: "right" }}>{h.n}</span>
-                    <input inputMode="numeric" value={t.yardages?.[hi] ?? ""} placeholder="—"
-                      onChange={(e) => updateTeeYardage(i, hi, e.target.value)}
-                      style={{ ...inputStyle, padding: "5px 4px", textAlign: "center", fontSize: 13, width: "100%", minWidth: 0 }} />
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-          </React.Fragment>
-        ); })}
-      </div>
+      {/* Tees (212.206, mockup 5) */}
+      <TeeList course={course} onAdd={addTee} onEdit={openTee} onDelete={(i) => void removeTee(i)} />
 
       {/* Par + stroke index */}
       <div style={{ marginTop: 16 }}>

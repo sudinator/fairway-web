@@ -41,3 +41,19 @@ export function missingScoreEffect(game: { game_type: string; scramble_mode?: st
   if (t === "lowdown") { const n = Number(game.lowdown_count) || 2; return `If the game ends with a score still missing, the team counts its best ${n === 1 ? "score" : `${n} scores`} from those who scored that hole; a hole with too few scores doesn't count.`; }
   return "If the game ends with a score still missing, that hole doesn't count.";
 }
+
+/** "10–18", "4, 7 and 12–14" (212.206): runs of holes, so a long list stays one line. */
+export function holeRanges(holes: number[]): string {
+  const h = [...new Set(holes)].sort((a, b) => a - b), runs: string[] = [];
+  for (let i = 0; i < h.length;) { let j = i; while (j + 1 < h.length && h[j + 1] === h[j] + 1) j++; if (j - i >= 2) runs.push(`${h[i]}–${h[j]}`); else for (let k = i; k <= j; k++) runs.push(String(h[k])); i = j + 1; }
+  return runs.length < 2 ? runs.join("") : `${runs.slice(0, -1).join(", ")} and ${runs[runs.length - 1]}`;
+}
+/** 212.206 (owner, mockup 4): players missing the same things share one row — twelve players used to be twelve rows. No scores last. */
+export function groupFinishGaps(gaps: FinishGap[]): { names: string[]; text: string; noScores: boolean }[] {
+  const by = new Map<string, { names: string[]; text: string; noScores: boolean }>();
+  for (const g of gaps) {
+    const text = g.noScores ? "no scores entered" : [g.missScores.length ? `scores on ${holeRanges(g.missScores)}` : null, g.missPutts.length ? `putts on ${holeRanges(g.missPutts)}` : null, g.missFw.length ? `fairways on ${holeRanges(g.missFw)}` : null].filter(Boolean).join(" · ");
+    const row = by.get(text) || { names: [], text, noScores: g.noScores }; row.names.push(g.name); by.set(text, row);
+  }
+  return [...by.values()].sort((a, b) => Number(a.noScores) - Number(b.noScores));
+}

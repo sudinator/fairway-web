@@ -14,7 +14,7 @@ import { altShotSides, chBasis, fullStrokes, opponentsOf, pkey, strokeSets, type
 import { allocateStrokes, computeSkins, sharedStartHole, stablefordPts, unplayedLabel, withPlayStart } from "./golf";
 import { playerHoles, posWithin, sortLeaderboard, tiedWithin } from "./player-scoring";
 import { liveSkins } from "./live-skins";
-import type { Game, Player } from "./game-types";
+import { inTheGame, type Game, type Player } from "./game-types";
 
 export type LiveCard = {
   gross: number; net: number; thru: number; toPar: number; points: number;
@@ -97,7 +97,7 @@ export function liveResults(feed: LiveFeed): LiveResults {
       if (s.lead === 0) { add(a, .5); add(b, .5); } else add(s.lead > 0 ? a : b, 1);
     }
     else if (sk) { if (sk.byTeam) Object.entries(sk.byTeam).forEach(([k, n]) => add(k, n)); else players.forEach((p) => add(p.team, sk.byPlayer[p.id] || 0)); unclaimed = sk.stillInPlay; }
-    else players.forEach((p) => add(p.team, cards[p.id].points));
+    else inTheGame(players).forEach((p) => add(p.team, cards[p.id].points));
     teamScore = { out, unclaimed, settled, rows: teams.map((t, i) => ({ key: t.key, name: t.name, index: i, score: pts[t.key] || 0,
       members: players.filter((p) => p.team === t.key).map((p) => p.display_name + (p.plays_along && !p.no_show ? " (plays along)" : "")) })).sort((x, y) => y.score - x.score) };
   }
@@ -123,7 +123,7 @@ export function liveResults(feed: LiveFeed): LiveResults {
   // 212.36: ties carry across the whole field ONLY in individual skins with ties carried
   let carry: LiveResults["carry"] = null;
   if (sk && game.skins_mode !== "split" && teams.length !== 2) {
-    const r = computeSkins(withPlayStart(game.holes_meta, sharedStartHole(players)), players.map((p) => ({ id: p.id, name: p.display_name, gross: p.scores, ch: cardHandicap(p, game) })), game.allowance_pct ?? 100);
+    const field = inTheGame(players), r = computeSkins(withPlayStart(game.holes_meta, sharedStartHole(field)), field.map((p) => ({ id: p.id, name: p.display_name, gross: p.scores, ch: cardHandicap(p, game) })), game.allowance_pct ?? 100);
     carry = { carried: r.holes.filter((h) => h.decided && h.winnerId === null).map((h) => h.hole), big: r.holes.filter((h) => h.decided && h.winnerId && h.value > 1).map((h) => ({ hole: h.hole, value: h.value, who: name(h.winnerId!) })), atEnd: r.carryAtEnd };
   }
   return { game, players, matches, legs: legsOf(game, matches), teams: teamScore, cards, status, sides, skins: sk?.byPlayer ?? {}, carry, scramble,
@@ -151,4 +151,20 @@ export function liveDots(r: LiveResults, playerId: string, si: number | null): S
   if (opps.length < 2) return first;
   const more = opps.slice(1).flatMap((o, i) => strokeSets(g, p as never, si, all, pkey(o)).filter((x) => x.key === "opponent").map((x) => ({ ...x, key: `opponent${i + 2}` as StrokeSet["key"] })));
   return [first[0], ...more, ...first.slice(1)];
+}
+
+/** 212.206 (owner, mockup 2): a group whose scores have stopped arriving. */
+export const QUIET_MIN = 30;
+export type LiveGroup = { n: number | null; thru: number; done: boolean; last: Date | null; /** minutes without a score, once past QUIET_MIN */ quiet: number | null };
+export function liveGroups(feed: LiveFeed, r: LiveResults): LiveGroup[] {
+  if (r.game.status === "ended" || !feed.groups?.length) return [];
+  const now = Date.parse(feed.as_of ?? "") || Date.now(), holes = r.game.holes_meta.length, oneBall = r.sides.length > 0;
+  return feed.groups.map((g) => {
+    const ps = r.players.filter((p) => (p.tee_group ?? null) === (g.tee_group ?? null) && !p.no_show && !p.plays_along), ids = new Set(ps.map((p) => p.id));
+    const sides = oneBall ? (r.game.foursomes || []).flatMap((f) => (["a", "b"] as const).filter((s) => f[s].some((id) => ids.has(id))).map((s) => r.sides.find((x) => x.key === `${f.id}:${s}`)?.card.thru ?? 0)) : ps.map((p) => r.cards[p.id].thru);
+    // finished: somebody's card is full (a single missed hole isn't a group still out), or every match in the group is over
+    const mine = r.matches.filter((m) => [...m.a, ...m.b].some((id) => ids.has(id)));
+    const last = g.last_score_at ? new Date(g.last_score_at) : null, done = Math.max(0, ...sides) >= holes || (mine.length > 0 && mine.every((m) => m.status.decided)), min = last ? Math.floor((now - last.getTime()) / 60000) : 0;
+    return { n: g.tee_group ?? null, thru: Math.max(0, ...sides), done, last, quiet: last && !done && min >= QUIET_MIN ? min : null };
+  }).filter((g) => g.last);
 }

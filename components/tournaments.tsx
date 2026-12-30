@@ -1,6 +1,8 @@
 "use client";
 import { GameIcon } from "@/components/game/game-icon";
 import { puttsKeyedAsPenalties, movePenaltiesToPutts } from "@/lib/putts-as-penalties";   // 212.150
+import { useKeepAwake } from "@/lib/keep-awake";
+import { TeeButtons, TeeOptions } from "@/components/tee-picker";
 import { askConfirm } from "@/components/confirm";
 import { trace } from "@/lib/save-trace";
 import { SaveTraceView, useSaveTraceOn } from "@/components/save-trace-view";
@@ -175,6 +177,7 @@ export default function Tournaments({
   openGameId,
   openCupId,
   onExitOpenGame,
+  onOpenTeeTime,
 }: {
   session: any;
   activeGroupId: string;
@@ -185,6 +188,7 @@ export default function Tournaments({
   /** 212.180: a tee time that feeds a Cup session hands off to the Cup (its pairings and "Set up this session's game") */
   openCupId?: string | null;
   onExitOpenGame?: () => void;
+  onOpenTeeTime?: (id: string) => void;
 }) {
   const [view, setView] = useState<"list" | "create" | { gameId: string; tab?: "play" | "setup"; setupTab?: SetupTab }>(
     seed ? "create" : openGameId ? { gameId: openGameId } : "list",
@@ -290,6 +294,7 @@ export default function Tournaments({
           onSelected={setCompetitionId}
           onOpenGame={(gameId) => setView({ gameId })}
           onCreateGame={(cupSeed) => { setCompetitionSeed(cupSeed); setView("create"); }}
+          onOpenTeeTime={onOpenTeeTime}
         />
       )}
     </div>
@@ -1369,23 +1374,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
           }}
         >
           <label style={{ color: C.sage, fontSize: 12 }}>Default tee for the field</label>
-          <div
-            style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 6 }}
-          >
-            {pickedFav.tees.map((t: any, i: number) => {
-              const yd = (t.yardages || []).reduce((s: number, v: any) => s + (v || 0), 0);
-              return (
-              <button
-                key={i}
-                onClick={() => setTeeIdx(i)}
-                style={{ ...btn(i === teeIdx), padding: "8px 12px", fontSize: 13, textAlign: "left", lineHeight: 1.25 }}
-              >
-                <div style={{ fontSize: 15, fontWeight: 700 }}>{t.name}</div>
-                <div style={{ fontSize: 11, opacity: 0.85, marginTop: 2 }}>{yd > 0 ? `${yd.toLocaleString()} yds · ` : ""}CR {t.rating} / SL {t.slope}</div>
-              </button>
-              );
-            })}
-          </div>
+          <TeeButtons tees={pickedFav.tees} value={teeIdx} onPick={setTeeIdx} />
           <div style={{ color: C.sage, fontSize: 11, marginTop: 8 }}>Applied to everyone unless a flight or individual player has a different tee.</div>
           {/* 212.41 (owner, Oct 25): no "your handicap index" here — a game always has several players, and every
               player's handicap (yours included, from your profile) can be updated together in Manage Game. */}
@@ -1487,7 +1476,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
                       style={{ ...inputStyle, flex: 1, minWidth: 0, padding: "6px 8px", fontSize: 12 }}
                     >
                       <option value="inherit">Use {resolved?.source === "flight" && resolved.flight ? `Flight ${resolved.flight}` : "default"} tee</option>
-                      {pickedFav.tees.map((t: any, i: number) => <option key={`${t.name}-${i}`} value={String(i)}>{t.name} · {t.rating}/{t.slope}</option>)}
+                      <TeeOptions tees={pickedFav.tees} />
                     </select>
                   </div>
                 ) : null}
@@ -1555,7 +1544,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
                       style={{ ...inputStyle, width: 110, minWidth: 0, padding: "5px 6px", fontSize: 11 }}
                     >
                       <option value="inherit">Inherited tee</option>
-                      {pickedFav.tees.map((t: any, i: number) => <option key={`${t.name}-${i}`} value={String(i)}>{t.name}</option>)}
+                      <TeeOptions tees={pickedFav.tees} ratings={false} />
                     </select>
                   ) : null}
                   <button
@@ -1974,7 +1963,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
                             style={{ ...inputStyle, flex: 1, minWidth: 0, padding: "6px 8px", fontSize: 12 }}
                           >
                             <option value="inherit">Use game default ({tee?.name || "tee"})</option>
-                            {pickedFav.tees.map((t: any, ti: number) => <option key={`${t.name}-${ti}`} value={String(ti)}>{t.name} · {t.rating}/{t.slope}</option>)}
+                            <TeeOptions tees={pickedFav.tees} />
                           </select>
                         </div>
                       ) : null}
@@ -2217,6 +2206,7 @@ function GameRoom({
   const [roomTab, setRoomTab] = useState<"play" | "setup">(
     () => initialTab || loadActiveGame()?.tab || "play",
   );
+  useKeepAwake(roomTab === "play" && !!game && game.status !== "ended");   // 212.206: the screen stays on while scoring
   useEffect(() => { saveActiveGame(gameId, roomTab); }, [gameId, roomTab]);
   // Desktop-only affordance: surface the organizer-console link on wide viewports.
   const [orgWide, setOrgWide] = useState(false);
@@ -4060,7 +4050,6 @@ function GameRoom({
   };
 
   // Pre-conclusion completeness: list what's missing for the players being locked.
-  const finishListFmt = (a: number[]) => FG.finishListFmt(a);
   const computeFinishGaps = (scope: Player[]): FinishGap[] => {
     if (!game || (game.game_type !== "alt_shot" && game.game_type !== "scramble") || !Array.isArray(game.foursomes)) return FG.computeFinishGaps(scope, game?.holes_meta || []);
     // 212.11: a scramble's scores are its TEAMS' (players' own cards are always empty) — it said "no scores entered"
@@ -4787,28 +4776,22 @@ function GameRoom({
         const complete = fp.gaps.length === 0;
         return (
           <div {...backdropDismiss(() => setFinishPrompt(null))} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", padding: 18, zIndex: 1000 }}>
-            <div onClick={(e) => e.stopPropagation()} style={{ background: C.greenLight, color: C.cream, borderRadius: 14, padding: 20, maxWidth: 460, width: "100%", boxSizing: "border-box", maxHeight: "calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 32px)", overflowY: "auto" }}>
-              <div style={{ fontFamily: "Georgia, serif", fontSize: 20, fontWeight: 800, color: C.cream }}>
+            <div onClick={(e) => e.stopPropagation()} style={{ background: C.greenLight, color: C.cream, borderRadius: 14, maxWidth: 460, width: "100%", boxSizing: "border-box", maxHeight: "calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 32px)", display: "flex", flexDirection: "column", overflow: "hidden" }}>
+              {/* 212.206 (owner, mockup 4): the title and buttons stay put, only the list between them scrolls */}
+              <div style={{ fontFamily: "Georgia, serif", fontSize: 20, fontWeight: 800, color: C.cream, padding: "16px", flex: "none" }}>
                 {fp.kind === "group" ? `Finish Group ${fp.teeGroup}'s round?` : "End the game for everyone?"}
               </div>
+              <div data-finish-scroll style={{ flex: "1 1 auto", minHeight: 0, overflowY: "auto", overscrollBehavior: "contain", WebkitOverflowScrolling: "touch", padding: "16px", paddingTop: 0, borderTop: `1px solid ${C.borderGreen}` }}>
               {complete ? (
                 <div style={{ color: C.sage, fontSize: 14, marginTop: 10, lineHeight: 1.5 }}>Everything's entered. {lockMsg}</div>
               ) : (
                 <>
                   <div style={{ color: C.cream, fontSize: 14, marginTop: 10, lineHeight: 1.5 }}>Some things aren't filled in yet:</div>
                   <div style={{ marginTop: 10, display: "flex", flexDirection: "column", gap: 8 }}>
-                    {fp.gaps.map((g) => (
-                      <div key={g.name} style={{ background: C.greenLight, borderRadius: 10, padding: "9px 12px", fontSize: 13, lineHeight: 1.45 }}>
-                        <b>{g.name}</b>{" \u2014 "}
-                        {g.noScores ? <span style={{ color: C.overRedDark }}>no scores entered</span> : (
-                          <span style={{ color: C.sage }}>
-                            {[
-                              g.missScores.length ? `scores on ${finishListFmt(g.missScores)}` : null,
-                              g.missPutts.length ? `putts on ${finishListFmt(g.missPutts)}` : null,
-                              g.missFw.length ? `fairways on ${finishListFmt(g.missFw)}` : null,
-                            ].filter(Boolean).join(" \u00b7 ")}
-                          </span>
-                        )}
+                    {FG.groupFinishGaps(fp.gaps).map((g) => (
+                      <div key={g.text} data-finish-gap style={{ background: C.green, borderRadius: 10, padding: "9px 12px", fontSize: 14, lineHeight: 1.45 }}>
+                        <b>{g.names.join(", ")}</b>
+                        <div style={{ color: g.noScores ? C.overRedDark : C.sage, fontSize: 13 }}>{g.text}</div>
                       </div>
                     ))}
                   </div>
@@ -4817,9 +4800,10 @@ function GameRoom({
                   <div style={{ color: C.sage, fontSize: 12.5, marginTop: 12, lineHeight: 1.5 }}>{lockMsg} You can finish anyway. {game ? FG.missingScoreEffect(game as never) : ""}</div>
                 </>
               )}
-              <div style={{ display: "flex", gap: 10, marginTop: 16, justifyContent: "flex-end" }}>
-                <button onClick={() => setFinishPrompt(null)} style={{ ...btn(false), padding: "9px 16px" }}>{complete ? "Cancel" : "Go back"}</button>
-                <button onClick={async () => { const run = fp.kind === "group" ? finishMyGroup : endGame; setFinishPrompt(null); await run(); }} style={{ ...btn(true), padding: "9px 16px", background: C.danger, color: C.cream }}>
+              </div>
+              <div data-finish-buttons style={{ flex: "none", display: "flex", gap: 10, padding: "16px", borderTop: `1px solid ${C.borderGreen}` }}>
+                <button onClick={() => setFinishPrompt(null)} style={{ ...btn(false), flex: 1, minHeight: 48, border: `1px solid ${C.sage}` }}>{complete ? "Cancel" : "Go back"}</button>
+                <button onClick={async () => { const run = fp.kind === "group" ? finishMyGroup : endGame; setFinishPrompt(null); await run(); }} style={{ ...btn(true), flex: 1, minHeight: 48, background: C.danger, color: C.cream }}>
                   {complete ? (fp.kind === "group" ? "Finish group" : "End game") : "Finish anyway"}
                 </button>
               </div>

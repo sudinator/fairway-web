@@ -11,7 +11,7 @@ import * as PS from "@/lib/player-scoring";
 import { membersOf, altShotInputsFor, playerLookup } from "@/lib/game-results";
 import { rankTies, type Ranked, type Highlights } from "@/lib/game-highlights";
 import type { AltShotScoreRow } from "@/lib/alt-shot-side-scores";
-import type { Game, Player } from "@/lib/game-types";
+import { inTheGame, type Game, type Player } from "@/lib/game-types";
 import { isFullCard } from "@/lib/round-rules";
 import { scrambleResults } from "@/lib/scramble-game";
 import { colosseumStandings } from "@/lib/colosseum";
@@ -281,8 +281,8 @@ export function buildRecapSections(game: Game, players: Player[], altShotScores:
         : `${teamName(dayWinner)} won ${won(dayWinner)} of ${rows.length} head-to-heads · ${teamName(other(dayWinner))} ${won(other(dayWinner))}${split ? ` · ${split} split` : ""}`;
       const top = ord[0]; if (top && top.winnerTeam) { const w = top.aSkins > top.bSkins; tiles.push({ label: shape.skinsStyle === "team_2v2" ? "Biggest group win" : "Most skins in a match", who: (w ? top.a : top.b).join(" & "), what: `${fmtSkins(Math.max(top.aSkins, top.bSkins))}–${fmtSkins(Math.min(top.aSkins, top.bSkins))}` }); }
     } else {
-      const sh = withPlayStart(game.holes_meta || [], sharedStartHole(players));   // 212.149: the field's shared start hole, if any
-      const r = computeSkins(sh, players.map((p) => ({ id: pkey(p), name: p.display_name, gross: p.scores || [], ch: ch(p) })), game.allowance_pct ?? 100, game.skins_mode === "split" ? "split" : "carryover");
+      const field = inTheGame(players), sh = withPlayStart(game.holes_meta || [], sharedStartHole(field));   // 212.149: the field's shared start hole, if any
+      const r = computeSkins(sh, field.map((p) => ({ id: pkey(p), name: p.display_name, gross: p.scores || [], ch: ch(p) })), game.allowance_pct ?? 100, game.skins_mode === "split" ? "split" : "carryover");
       const byWinner = new Map<string, SkinRow>();
       // 212.37: with ties halved a tied hole has no single winner — it is SHARED (splitIds), each taking an equal part.
       // Only outright winners were credited, so the body said "Raj 1 skin" under a headline of "Raj won 6⅔ skins".

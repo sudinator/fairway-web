@@ -2,12 +2,12 @@
 
 import { unplayedLabel, C, clinchState, toParStr, trifectaRowState } from "@/lib/golf";
 import { noSplit } from "@/lib/no-split";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { fmtSkins } from "@/lib/skins-format";
 import { useParams } from "next/navigation";
-import { createClient } from "@/lib/supabase";
+import { clockOf, ConnectionNotice, usePublicFeed } from "@/lib/public-feed";
 import { Avatar, strokeGlyph } from "@/components/ui";
-import { liveResults, liveOrder, liveDots, type LiveResults, type LiveCard } from "@/lib/live-results";   // 212.205: every result on this page
+import { liveResults, liveGroups, liveOrder, liveDots, type LiveGroup, type LiveResults, type LiveCard } from "@/lib/live-results";   // 212.205: every result on this page
 import type { LiveFeed } from "@/lib/live-game";
 import type { LiveLeg } from "@/lib/live-scoring";
 import type { Game, Player } from "@/lib/game-types";
@@ -18,7 +18,6 @@ import { shortNamer } from "@/lib/short-names";
 import type { TrifectaRowSide } from "@/lib/golf";
 
 export const dynamic = "force-dynamic";
-const supabase = createClient();
 
 type LiveMeta = { n: number; par: number; si: number | null };
 type PStat = LiveCard;
@@ -66,25 +65,8 @@ export default function LiveScorecardPage() {
   // Next 16: the params prop is async; useParams() returns it synchronously in a client component.
   const params = useParams();
   const token = String((params as any)?.token || "");
-  const [data, setData] = useState<LiveFeed | null>(null);
-  const [state, setState] = useState<"loading" | "ok" | "missing" | "error">("loading");
-
-  const load = useCallback(async () => {
-    try {
-      const { data: res, error } = await supabase.rpc("get_live_scorecard", { p_token: token });
-      if (error) { setState("error"); return; }
-      if (!res) { setState("missing"); return; }
-      setData(res as LiveFeed); setState("ok");
-    } catch { setState("error"); }
-  }, [token]);
-
-  useEffect(() => {
-    load();
-    const t = setInterval(load, 25000);
-    const onVis = () => { if (document.visibilityState === "visible") load(); };
-    document.addEventListener("visibilitychange", onVis);
-    return () => { clearInterval(t); document.removeEventListener("visibilitychange", onVis); };
-  }, [load]);
+  const feed = usePublicFeed<LiveFeed>("get_live_scorecard", token), { data, state } = feed;   // 212.206
+  const final = data?.game.status === "ended";   // nothing in a finished game goes out of date
 
   return (
     // The public route renders OUTSIDE .app-shell, and globals.css locks the document for iOS bounce
@@ -100,8 +82,8 @@ export default function LiveScorecardPage() {
         </div>
         {state === "loading" && <Centered text="Loading the live scorecard…" />}
         {state === "missing" && <Centered text="This live scorecard isn't available. The link may have been turned off, or the game ended more than 3 days ago." />}
-        {state === "error" && <Centered text="Couldn't load this scorecard. Please try again in a moment." />}
-        {state === "ok" && data && <Scorecard data={data} />}
+        {final ? null : <ConnectionNotice feed={feed} what="These scores are" />}
+        {state === "ok" && data && <Scorecard data={data} asOf={feed.stale && !final ? feed.at : null} />}
         <div style={{ textAlign: "center", color: C.sage, fontSize: 11, marginTop: 28, opacity: 0.7 }}>Read-only live view · refreshes automatically</div>
       </div>
     </div>
@@ -115,7 +97,7 @@ function SectionTitle({ children }: { children: string }) {
   return <div style={{ color: C.gold, fontSize: 11, letterSpacing: 2, fontWeight: 800, margin: "24px 4px 10px" }}>{children.toUpperCase()}</div>;
 }
 
-function Scorecard({ data }: { data: LiveFeed }) {
+function Scorecard({ data, asOf }: { data: LiveFeed; asOf: Date | null }) {
   // 212.205: one set of results for the whole page; everything below only lays it out
   const r = useMemo(() => liveResults(data), [data]);
   const { game, players, teams: ts, cards } = r, gt = game.game_type, meta = game.holes_meta;
@@ -142,7 +124,7 @@ function Scorecard({ data }: { data: LiveFeed }) {
     <div>
       <div style={{ background: C.greenLight, borderRadius: 14, padding: "18px 18px 16px", marginTop: 18 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: 1.5, padding: "3px 8px", borderRadius: 999, background: ended ? "#3F3414" : "#1f7a52", color: ended ? "#E4CF86" : "#CFF5E2" }}>{ended ? "FINAL" : "\u25cf LIVE"}</span>
+          <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: 1.5, padding: "3px 8px", borderRadius: 999, background: ended || asOf ? "#3F3414" : "#1f7a52", color: ended || asOf ? "#E4CF86" : "#CFF5E2" }}>{ended ? "FINAL" : asOf ? `AS OF ${clockOf(asOf).toUpperCase()}` : "\u25cf LIVE"}</span>
           <span style={{ color: C.gold, fontSize: 11, letterSpacing: 1.5, fontWeight: 700 }}>{(label || gt).toUpperCase()}</span>
         </div>
         <div style={{ fontFamily: "Georgia, serif", fontSize: 22, fontWeight: 800, color: C.cream, marginTop: 10 }}>{game.name}</div>
@@ -189,7 +171,7 @@ function Scorecard({ data }: { data: LiveFeed }) {
                       {unclaimed > 0 ? <><b style={{ color: C.ink }}>{unclaimed}</b> {noun(unclaimed)} {tail}</> : ts.settled ? "All matches in" : r.matches.length ? "No match has a result" : "No matches set yet"}
                     </div>
                     {(cs.clinched || cs.canTie || (cs.decided && ts.settled > 0)) && (
-                      <div style={{ marginTop: 10, background: cs.canTie ? "#FBF1D2" : cs.decided && !cs.leader ? "#F1EFE6" : "#E2F3E8", border: `1px solid ${cs.canTie ? C.gold : cs.decided && !cs.leader ? C.borderCard : "#5BB98A"}`, borderRadius: 10, padding: "9px 12px", textAlign: "center" }}>
+                      <div style={{ marginTop: 10, background: cs.canTie ? C.noticeBg : cs.decided && !cs.leader ? "#F1EFE6" : "#E2F3E8", border: `1px solid ${cs.canTie ? C.gold : cs.decided && !cs.leader ? C.borderCard : "#5BB98A"}`, borderRadius: 10, padding: "9px 12px", textAlign: "center" }}>
                         <div style={{ fontWeight: 800, fontSize: 14, color: cs.canTie ? "#7A5A12" : cs.decided && !cs.leader ? C.ink : "#1A7A3C" }}>
                           {cs.decided ? (cs.leader ? `${top.name} wins, ${fmtHalf(top.score)}–${fmtHalf(bot.score)}` : "Match tied") : cs.canTie ? `${top.name} can’t be caught` : `${top.name} has won`}
                         </div>
@@ -215,6 +197,7 @@ function Scorecard({ data }: { data: LiveFeed }) {
 
       <MatchupsBlock r={r} colorOfTeam={colorOf} />
       <SkinsCarry r={r} />
+      <LatestScores groups={asOf ? [] : liveGroups(data, r)} />
 
       <SectionTitle>Scorecards</SectionTitle>
       {oneBall && r.sides.map((sd) => (
@@ -401,6 +384,23 @@ function teamLegLabel(st: { lead: number; thru: number; result: string; settled:
   if (result && result !== "") return { text: `${(lead > 0 ? teamA : teamB) || "Team"} won ${result}`, color: WIN };
   if (lead === 0) return { text: "all square", color: TIE };
   return { text: `${(lead > 0 ? teamA : teamB) || "Team"} ${Math.abs(lead)} up`, color: WIN };
+}
+
+/** 212.206 (owner, mockup 2): when each group's scores last arrived, and a notice once they stop for half an hour. Not shown while
+ * this phone itself has lost its connection: then nothing can be said about the groups. */
+const agoText = (m: number) => (m < 60 ? `${m} minutes` : `${Math.floor(m / 60)} ${m < 120 ? "hour" : "hours"}${m % 60 ? ` ${m % 60} min` : ""}`);
+function LatestScores({ groups }: { groups: LiveGroup[] }) {
+  if (!groups.length) return null;
+  return <>
+    <SectionTitle>Latest scores</SectionTitle>
+    <div data-latest-scores style={{ background: C.card, borderRadius: 14, color: C.ink, padding: "8px 12px" }}>
+      {groups.map((g, i) => <div key={g.n ?? "all"} data-group={g.n ?? "all"} style={{ borderTop: i ? "1px solid #E8E2CE" : "none", padding: "8px 0" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", gap: 10, fontSize: 14 }}><b>{g.n != null ? `Group ${g.n}` : "Everyone"} · {g.done ? "finished" : `thru ${g.thru}`}</b>{g.quiet == null ? <span style={{ color: C.faint }}>Last score {clockOf(g.last!)}</span> : null}</div>
+        {g.quiet != null ? <div data-no-new-scores style={{ background: C.noticeBg, border: `1px solid ${C.gold}`, borderRadius: 10, padding: "8px 12px", marginTop: 8, fontSize: 14, lineHeight: 1.4 }}><b>No new scores for {agoText(g.quiet)}</b><br />Last score received {clockOf(g.last!)}</div> : null}
+      </div>)}
+    </div>
+    <div style={{ color: C.sage, fontSize: 12, lineHeight: 1.5, margin: "8px 4px 0" }}>Scores appear when a group’s phone has signal. Some courses have weak spots.</div>
+  </>;
 }
 
 function MatchupsBlock({ r, colorOfTeam }: { r: LiveResults; colorOfTeam: (key: string | null | undefined) => string | null }) {

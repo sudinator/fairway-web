@@ -7,6 +7,7 @@
 //   altShotSides    — side handicaps and strokes in alternate shot
 // The former card printed the course handicap in bold with no allowance applied, no slope or
 // rating, and no opponent: a player on a 90% game read "15" and played off 14 without being told.
+import { lowdownCountOf, lowdownModeOf } from "./lowdown";
 import { applyAllowance, applyAllowanceExact, matchAllowance, trifectaSingles } from "./golf";
 import { chBasis, pkey, altShotSides, hasCourseHandicap } from "./game-shape";
 import type { CourseTee } from "./courses";
@@ -249,4 +250,17 @@ export function buildLineupText(game: LineupGame, lineup: Lineup): string {
     }
   }
   return lines.join("\n");
+}
+
+/** 212.206 (owner): what the format does with the scores, after its name on the line-up. Empty when the name says it all. */
+export function formatDetail(g: { game_type?: string | null; team_score_mode?: string | null; skins_mode?: string | null; stroke_basis?: string | null; lowdown_count?: number | null; lowdown_mode?: string | null; teams?: unknown }): string {
+  const both = g.team_score_mode === "aggregate";
+  switch (g.game_type) {
+    case "fourball": return both ? "both partners\u2019 scores count" : "better ball counts";
+    case "trifecta": return both ? "team match: both scores count" : "team match: better ball";
+    case "stroke": return g.stroke_basis === "gross" ? "gross" : "net";
+    case "skins": return g.skins_mode === "split" ? "ties share the skin" : "ties carry over";
+    case "lowdown": { const n = lowdownCountOf(g as never); return `best ${n === 1 ? "score counts" : `${n} scores count`}, ${lowdownModeOf(g as never) === "match" ? "match play" : "stroke play"}`; }
+    default: return "";
+  }
 }

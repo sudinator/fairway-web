@@ -9,7 +9,7 @@ import { pkey, chBasis, altShotSides } from "./game-shape";
 import { readAltShotSideScores } from "./alt-shot-scores";
 import { canonicalAltShotGross, type AltShotScoreRow } from "./alt-shot-side-scores";
 import { pointsOutlook } from "./points-outlook";
-import type { Game, Player } from "./game-types";
+import { inTheGame, type Game, type Player } from "./game-types";
 
 /** Match points as golfers write them: 2, 2½, ½ (never "0½"). ONE formatter for screens and recap (207.2). */
 export const fmtPoints = (n: number): string => Number.isInteger(n) ? String(n) : `${Math.floor(n) === 0 ? "" : Math.floor(n)}½`;
@@ -149,7 +149,8 @@ export function skinsTotals(game: Game, players: Player[]): { byPlayer: Record<s
     players.forEach((p) => { if (p.team === "A" || p.team === "B") byTeam[p.team] += byPlayer[pkey(p)] || 0; });
     return { byPlayer, byTeam, carry };
   }
-  const r = computeSkins(withPlayStart(game.holes_meta || [], sharedStartHole(players)), players.map((p) => ({ id: p.id, name: p.display_name, gross: p.scores || [], ch: chBasis(p, game.course_par, game.holes_meta?.length) })), game.allowance_pct ?? 100, game.skins_mode === "split" ? "split" : "carryover");
+  const field = inTheGame(players);   // 212.206
+  const r = computeSkins(withPlayStart(game.holes_meta || [], sharedStartHole(field)), field.map((p) => ({ id: p.id, name: p.display_name, gross: p.scores || [], ch: chBasis(p, game.course_par, game.holes_meta?.length) })), game.allowance_pct ?? 100, game.skins_mode === "split" ? "split" : "carryover");
   const byPlayer: Record<string, number> = {};
   players.forEach((p) => { byPlayer[pkey(p)] = r.skinsByPlayer[p.id] || 0; });
   return { byPlayer, byTeam: null, carry: r.carryAtEnd };

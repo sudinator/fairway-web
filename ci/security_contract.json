@@ -245,6 +245,7 @@
   "sweep_friction(boolean)": "authenticated",
   "sweep_stale_games()": "",
   "team_rounds_in_year(integer)": "",
+  "tee_time_field(uuid)": "",
   "tee_time_group_of(uuid,uuid)": "",
   "tee_time_readable_to(uuid,uuid)": "authenticated",
   "tee_time_visible_to(uuid,uuid)": "authenticated",

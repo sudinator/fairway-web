@@ -11,6 +11,7 @@
  *
  * The points are checked against `expected` below, worked out here from the scores by hand-written rules, never by the
  * app's own scoring code. Run: ci/test_cup_e2e.sh (needs PostgreSQL + PostgREST, so it is not part of `npm test`). */
+import { teeField } from "@/lib/tee-field";
 import { renderScreen, ok, report } from "./screen-harness";
 class InertSocket { readyState = 3; onopen: unknown = null; onclose: unknown = null; onerror: unknown = null; onmessage: unknown = null; send() {} close() {} addEventListener() {} removeEventListener() {} }
 (globalThis as { WebSocket: unknown }).WebSocket = InertSocket;
@@ -455,8 +456,50 @@ async function matchups() {
     await must("tidy up", service.from("games").delete().eq("id", r.game_id!).select()); done.push(`${L}: trifecta 6 v 6`);
   } catch (e) { ok(false, `${L}: stopped at ${stage} — ${(e as Error).message}${refused.length ? ` | refused: ${refused.slice(-4).join(" | ")}` : ""}`); document.body.innerHTML = ""; }
 }
+/** 212.206 (owner, Dec 29): ten In, eight spots. The Cup, the captains, the tee time, Create and the public page all use the same eight. */
+async function waitlist() {
+  const L = "waitlist", org = uid(1), A = [1, 2, 3, 4, 5, 6].map(uid), B = [7, 8, 9, 10, 11, 12].map(uid); let stage = "the Cup"; refused.length = 0;
+  const check = (cond: unknown, what: string) => ok(cond, `${L}: ${what}`), nb = (x: string) => x.replace(/\u00a0/g, " ");
+  try {
+    await pickUp(org);
+    const cup = await must("create the Cup", db.rpc("create_team_competition", { p_group: CLUB, p_name: "Waitlist Cup", p_location: "Oak Hollow", p_start_date: "2027-03-22", p_team_a_name: "Red", p_team_b_name: "Blue", p_roster: [...A, ...B].map((id) => ({ user_id: id, team_key: A.includes(id) ? "A" : "B", display_name: nameOf(id) })) })) as unknown as string;
+    for (const id of [A[0], B[0]]) await must("captain", db.from("competition_players").update({ is_captain: true }).eq("competition_id", cup).eq("user_id", id).select());
+    const tt = (await must("tee time", db.from("tee_times").insert({ group_id: CLUB, created_by: org, title: "Waitlist day", course: "Oak Hollow", play_date: "2027-03-22", tee_off_times: ["08:00", "08:10"], competition_id: cup, max_spots: 8 }).select("id").single()) as { id: string }).id;
+    const ses = (await must("session", db.from("competition_sessions").insert({ competition_id: cup, name: "Day 1", format: "match", session_order: 1, play_date: "2027-03-22", points_per_match: 1, planned_match_count: 4, tee_time_id: tt }).select("id").single()) as { id: string }).id;
+    const order = [0, 1, 2, 3, 4].flatMap((i) => [A[i], B[i]]);
+    for (const id of order) { await pickUp(id); await must(`sign-up ${nameOf(id)}`, db.rpc("upsert_tee_time_rsvp", { p_tee_time: tt, p_user: id, p_choice: "in", p_guest_names: [] })); }
+    const seeds: GameSeed[] = []; let toTee = "";
+    const page = () => screen(<Competitions user={{ id: current }} activeGroupId={CLUB} canManage={current === org} isSystemAdmin={false} selectedId={cup} onSelected={() => {}} onOpenGame={() => {}} onCreateGame={(x) => { seeds.push(x); }} onOpenTeeTime={(id) => { toTee = id; }} />);
+    // the screens' rule and the database's, on the same rows — with guests and a mover too
+    // bounded: one tee time and its answers
+    const same = async (what: string) => { const rs = (await must("answers", db.from("tee_time_rsvps").select("id, user_id, choice, guest_names, signup_order").eq("tee_time_id", tt))) as { id: string; user_id: string; choice: string; guest_names: string[]; signup_order: number }[], max = ((await must("spots", db.from("tee_times").select("max_spots").eq("id", tt).single())) as { max_spots: number }).max_spots;
+      const f = teeField(rs, max), sv = (await must("the server's", service.rpc("tee_time_field", { p_tee: tt }))) as unknown as { user_id: string; waitlisted: boolean; wait_no: number | null }[]; const x = [f.playing.map((r) => r.user_id), f.waiting.map((r) => `${r.user_id}#${f.place.get(r.user_id)}`)], y = [sv.filter((r) => !r.waitlisted).map((r) => r.user_id), sv.filter((r) => r.waitlisted).map((r) => `${r.user_id}#${r.wait_no}`)];
+      check(JSON.stringify(x) === JSON.stringify(y), `the app and the database agree on who plays: ${what} (${x[0].length} + ${x[1].length})`); };
+    await pickUp(org); await same("10 in, 8 spots");
+    stage = "the Cup's field"; let s = await page(), t = nb(txt(s.el.querySelector("[data-session-field]"))); check(t.includes("8 playing · 2 on the waitlist") && t.includes("Red 4") && t.includes("Blue 4") && t.includes(`#1 ${nameOf(A[4])}`) && t.includes(`#2 ${nameOf(B[4])}`), `the Cup says so, by name (${t.slice(0, 220)})`);
+    await press(s.el.querySelector("[data-field-waitlist]")!, /Open tee time/); check(toTee === tt, "and opens the tee time"); s.unmount();
+    stage = "the captains"; for (const side of ["A", "B"] as const) { await pickUp(side === "A" ? A[0] : B[0]); s = await page(); const sels = () => [...s.el.querySelectorAll<HTMLSelectElement>(`[data-pairing-side="${side}"] select`)], wl = side === "A" ? A[4] : B[4];
+      check(sels().length === 4 && sels().every((x) => !options(x).some((o) => o.value === wl)), `${side === "A" ? "Red" : "Blue"}: four matches, and ${nameOf(wl)} isn't offered (${sels().length})`);
+      for (let i = 0; i < 4; i++) await choose(sels()[i], side === "A" ? A[i] : B[(i + 3) % 4]); await press(s.el, `Confirm ${side === "A" ? "Red" : "Blue"}'s side`); s.unmount(); }
+    stage = "a spot is lost"; await pickUp(org); await must("seven spots", db.from("tee_times").update({ max_spots: 7 }).eq("id", tt).select()); await same("7 spots"); s = await page(); t = nb(txt(s.el));
+    check(t.includes(`${nameOf(B[3])} is on the waitlist but is in match 1.`) && t.includes("Fix match 1 first.") && !!([...s.el.querySelectorAll("button")].find((b) => /Set up this session/.test(txt(b))) as HTMLButtonElement)?.disabled, "the player and the match are named, and the game can't be set up");
+    // Undo after a Remove: he can't come back without a spot, but nobody else may end up against somebody new
+    const plan = async () => ((await must("the plan", db.from("competition_session_pairings").select("matches").eq("session_id", ses).single())) as { matches: { n: number; a: string[]; b: string[] }[] }).matches.map((m) => `${m.a.map((x) => A.indexOf(x) + 1)}v${m.b.map((x) => B.indexOf(x) + 1)}`).join();
+    const before = await plan(); await press(s.el.querySelector('[data-remove-match="1"]')!.parentElement!, "Remove"); await press(s.el.querySelector("[data-match-removed]")!, "Undo"); check(before === "1v4,2v1,3v2,4v3" && (await plan()) === "1v,2v1,3v2,4v3" && nb(txt(s.el)).includes(`is back without ${nameOf(B[3])}`), `Undo puts everybody back against the same player, and says who is missing (${await plan()})`); s.unmount();
+    await must("back as it was", db.from("tee_times").update({ max_spots: 8 }).eq("id", tt).select()); await must("Blue again", db.rpc("set_session_pairings", { p_session: ses, p_side: "B", p_slots: [3, 0, 1, 2].map((k, i) => ({ n: i + 1, ids: [B[k]] })) })); await must("seven again", db.from("tee_times").update({ max_spots: 7 }).eq("id", tt).select());
+    const tee = async () => screen(<TeeTimes user={{ id: org }} activeGroupId={CLUB} activeGroupName="E2E Club" canManage initialTeeId={tt} onConsumedDeepLink={() => {}} onSpawnGame={(x) => { seeds.push(x as GameSeed); }} onOpenGame={() => {}} onOpenCup={() => {}} />);
+    let tm = await tee(); await press(tm.el, /^Create the Cup session.s game/); check(!seeds.length && nb(txt(tm.el)).includes("is on the waitlist but is in match 1"), "nor from the tee time"); tm.unmount();
+    stage = "room again"; await must("a guest", service.from("tee_time_rsvps").update({ guest_names: ["Bob"] }).eq("tee_time_id", tt).eq("user_id", A[1]).select()); await must("nine spots", db.from("tee_times").update({ max_spots: 9 }).eq("id", tt).select()); await same("9 spots, one a guest's");
+    const pub = await must("share", service.from("competitions").update({ share_token: "e2e-waitlist-token-0123456789" }).eq("id", cup).select()); check(!!pub, "shared");
+    const live = (await must("the public page", db.rpc("get_live_competition", { p_token: "e2e-waitlist-token-0123456789" }))) as { sessions: { field: string[]; waitlisted: number }[] }; check(live.sessions[0].field.length === 8 && live.sessions[0].waitlisted === 2, `the public Cup page has the same eight (${live.sessions[0].field.length}, ${live.sessions[0].waitlisted})`);
+    tm = await tee(); await press(tm.el, /^Create the Cup session.s game/); tm.unmount(); check(seeds.length === 1 && seeds[0].memberIds?.length === 8 && !seeds[0].memberIds.includes(A[4]) && !seeds[0].memberIds.includes(B[4]), `the tee time hands over the eight (${seeds[0]?.memberIds?.length})`);
+    seeds.length = 0; s = await page(); await press(s.el, /Set up this session.s game/); check((seeds as GameSeed[])[0]?.memberIds?.length === 8, `so does the Cup (${(seeds as GameSeed[])[0]?.memberIds?.length})`); s.unmount();
+    await must("tidy up", service.from("competition_sessions").delete().eq("id", ses).select()); done.push("waitlist: 10 in, 8 spots");
+  } catch (e) { ok(false, `${L}: stopped at ${stage} — ${(e as Error).message}${refused.length ? ` | refused: ${refused.slice(-4).join(" | ")}` : ""}`); document.body.innerHTML = ""; }
+}
 (async () => {
   if (!ONLY || ONLY === "matchups") await matchups();
+  if (!ONLY || ONLY === "waitlist") await waitlist();
   let n = 0;
   for (const c of CASES) { n++; if (ONLY && !`${c.f} ${c.a}v${c.b}${c.along ? "+" : ""}${c.stops ? " stopped" : ""}${c.live ? ` ${c.live}` : ""}`.includes(ONLY)) continue; const t0 = Date.now(); await run(c, n); console.log(`  … ${c.f} ${c.a} v ${c.b}${c.along ? " + along" : ""}: ${Math.round((Date.now() - t0) / 1000)}s`); }
   for (const l of done) console.log("  · " + l);

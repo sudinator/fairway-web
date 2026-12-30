@@ -33,7 +33,8 @@ export type FeedGame = {
 export type FeedPairing = { a: string | null; b: string | null };
 export type FeedFoursome = { id: string; name: string; swap?: boolean; a: (string | null)[]; b: (string | null)[]; a_hcp?: number | null; b_hcp?: number | null };
 export type FeedSideScore = { game_id?: string; foursome_id: string; side: "a" | "b"; hole_index: number; strokes: number | null };
-export type LiveFeed = { game: FeedGame; players: FeedPlayer[]; pairings: FeedPairing[]; foursomes: FeedFoursome[]; alt_shot_scores?: FeedSideScore[] };
+export type LiveFeed = { game: FeedGame; players: FeedPlayer[]; pairings: FeedPairing[]; foursomes: FeedFoursome[]; alt_shot_scores?: FeedSideScore[];
+  /** 0267: the server's clock, and when each group's last score reached it (null = none yet) */ as_of?: string; groups?: { tee_group: number | null; last_score_at: string | null }[] };
 export type AppGame = { game: Game; players: Player[]; sideScores: AltShotScoreRow[] };
 
 export function appPlayer(p: FeedPlayer): Player {

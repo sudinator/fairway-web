@@ -1047,7 +1047,7 @@ export function Home({ session }: { session: any }) {
         ) : tab === "money" && activeGroup ? (
           <MoneyTab user={user} activeGroup={activeGroup} onChanged={loadOwed} initialTab={moneyInitialTab} />
         ) : tab === "games" && activeGroup ? (
-          <Tournaments key={scoreCorrectionVisit} session={session} activeGroupId={activeGroup.id} isAdmin={!!profile?.is_admin} isGroupAdmin={activeGroup.role === "admin"} seed={gameSeed} openGameId={openGameId} openCupId={openCupId}
+          <Tournaments key={scoreCorrectionVisit} session={session} activeGroupId={activeGroup.id} isAdmin={!!profile?.is_admin} isGroupAdmin={activeGroup.role === "admin"} seed={gameSeed} openGameId={openGameId} openCupId={openCupId} onOpenTeeTime={(id) => setDeepTeeId(id)}
             onExitOpenGame={openGameReturnTab ? () => { const back = openGameReturnTab; setOpenGameId(null); setOpenGameReturnTab(null); setTab(back); } : undefined} />
         ) : loading ? (
           <div style={{ color: C.sage, textAlign: "center", padding: 40 }}>Loading your rounds…</div>

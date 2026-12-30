@@ -3,6 +3,7 @@
 // confirmed. This file is the arithmetic: how many a side the format wants, what is still wrong with a plan, and how a
 // finished plan becomes the game's line-up (tee groups, and singles pairings) for the Create Game flow.
 import type { CompetitionPlayer, CompetitionSession } from "@/lib/competition";
+import { waitingInMatches } from "@/lib/tee-field";
 import { groupShapesOk, teamSizesFitGroups } from "@/lib/grouping";
 
 export type PlanMatch = { n: number; a: string[]; b: string[] };
@@ -80,7 +81,7 @@ export type PlanCheck = {
   oneVTwo: number[];
 };
 
-export function checkPlan(plan: PairingsPlan, format: SessionFormat, inA: string[], inB: string[], names: Record<string, string>, teamSize?: number | null): PlanCheck {
+export function checkPlan(plan: PairingsPlan, format: SessionFormat, inA: string[], inB: string[], names: Record<string, string>, teamSize?: number | null, /** 212.206: signed up, but on the waitlist */ waiting: Iterable<string> = []): PlanCheck {
   const size = sideSize(format, teamSize);
   const rule = unevenRule(format);
   const nm = (id: string) => names[id] || "a player";
@@ -88,7 +89,8 @@ export function checkPlan(plan: PairingsPlan, format: SessionFormat, inA: string
   const along = new Set(plan.play_along);
   const field = new Set([...inA, ...inB]);
   // a placed player who has since gone out (or left the roster) must be replaced
-  const dropped = plan.matches.flatMap((m) => [...m.a, ...m.b]).filter((id) => !field.has(id));
+  const wait = new Set(waiting), queued = waitingInMatches(plan.matches, wait);
+  const dropped = plan.matches.flatMap((m) => [...m.a, ...m.b]).filter((id) => !field.has(id) && !wait.has(id));
   const overlap = plan.play_along.filter((id) => placedA.has(id) || placedB.has(id));
   // 212.191 (owner, Dec 27): singles — ONE player of the smaller side may play two matches, so nobody sits out; the
   // captains agree by confirming. Anyone else twice, or a bigger-side player twice, is a problem.
@@ -102,6 +104,7 @@ export function checkPlan(plan: PairingsPlan, format: SessionFormat, inA: string
   if (!size) return { ok: true, problems, unplacedA, unplacedB, oneVTwo };
   const matches = plan.matches.filter((m) => m.a.length || m.b.length);
   if (!matches.length) problems.push("No matches yet.");
+  if (queued.length) problems.push(`On the waitlist: ${queued.map((q) => nm(q.id)).join(", ")} — pick someone else, or make room on the tee time.`);
   if (dropped.length) problems.push(`Dropped out: ${dropped.map(nm).join(", ")} — replace them.`);
   if (overlap.length) problems.push(`In a match and playing along: ${overlap.map(nm).join(", ")} — one or the other.`);
   if (doubled.length) {
@@ -146,7 +149,8 @@ export function planToLineup(plan: PairingsPlan, format: SessionFormat, inA: str
     if (format === "match") for (let k = 0; k < Math.min(m.a.length, m.b.length); k++) pairs.push({ a: m.a[k], b: m.b[k] });
   });
   const placed = new Set(Object.keys(groups));
-  const exclude = [...plan.play_along, ...inA.filter((id) => !placed.has(id) && !plan.play_along.includes(id)), ...inB.filter((id) => !placed.has(id) && !plan.play_along.includes(id))];
+  const along = plan.play_along.filter((id) => field.has(id));   // 212.206: not somebody who has since lost their spot or gone out
+  const exclude = [...along, ...inA.filter((id) => !placed.has(id) && !plan.play_along.includes(id)), ...inB.filter((id) => !placed.has(id) && !plan.play_along.includes(id))];
   return { groups, pairs, exclude: Array.from(new Set(exclude)) };
 }
 

@@ -45,7 +45,8 @@ is**, not by how important it feels or where it sits in the component tree.
 
 **1 · Scorecards and score entry.**
 The hole grid, per-hole cards, the hole-score sheet, the round scorecard table, the public live
-card. Surface `C.card` (`#FFFDF6`); text `C.ink`; secondary `C.faint`; dividers `C.line`.
+card. Surface `C.card` (`#FFFDF6`); text `C.ink`; secondary `C.faint`; dividers `C.line`. A notice someone has to read: surface
+`C.noticeBg` (`#FBF1D2`), text `C.ink`, border `C.gold` (212.206).
 
 This is the paper-scorecard metaphor, and it is not decorative. Dark-on-light is measurably easier
 for dense grids of numerals, and it is the only combination that survives direct sunlight on a

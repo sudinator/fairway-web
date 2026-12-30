@@ -29,8 +29,7 @@ export type LiveSkins = {
 
 export function liveSkins(game: LiveSkinsGame, players: LiveSkinsPlayer[], pairings: { a: string | null; b: string | null }[],
   foursomes: { id: string; name: string; a: (string | null)[]; b: (string | null)[] }[]): LiveSkins {
-  // 212.205: the feed's rows become the app's in one place (lib/live-game). Somebody playing along wins no TEAM skins (in individual
-  // skins the app itself still counts him: logged for January).
+  // 212.205: the feed's rows become the app's in one place (lib/live-game). Somebody playing along wins no skins.
   const app = appGame({ game: game as never, players, pairings: pairings || [], foursomes: foursomes || [] }), g = app.game;
   const ps = app.players.map((p) => ({ ...p, no_show: p.no_show || !!p.plays_along })) as Player[];
   const style = (shapeOf(g as never).skinsStyle ?? "individual") as LiveSkins["style"];

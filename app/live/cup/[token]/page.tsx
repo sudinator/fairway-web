@@ -1,15 +1,14 @@
 "use client";
 
 import { cupScoreLine, type CupState } from "@/lib/cup-report";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useParams } from "next/navigation";
-import { createClient } from "@/lib/supabase";
+import { clockOf, ConnectionNotice, usePublicFeed } from "@/lib/public-feed";
 import { unplayedLabel, C, fmtDate } from "@/lib/golf";
 import { teamAccent } from "@/lib/game-colors";
 import { liveCupContext, type LiveCupSession, type LiveCupMatch, type LiveCupPlayer } from "@/lib/live-competition";
 
 export const dynamic = "force-dynamic";
-const supabase = createClient();
 
 type LiveCup = {
   competition: {
@@ -75,20 +74,13 @@ function MatchRow({ m, nameOf, aColor, bColor }: {
 export default function CupLivePage() {
   const params = useParams<{ token: string }>();
   const token = params?.token as string;
-  const [data, setData] = useState<LiveCup | null>(null);
-  const [state, setState] = useState<"loading" | "ok" | "missing">("loading");
-
-  const load = useCallback(async () => {
-    const { data: d } = await supabase.rpc("get_live_competition", { p_token: token });
-    if (!d) { setState("missing"); return; }
-    setData(d as LiveCup); setState("ok");
-  }, [token]);
-
-  useEffect(() => { void load(); const t = setInterval(() => void load(), 45000); return () => clearInterval(t); }, [load]);
+  const feed = usePublicFeed<LiveCup>("get_live_competition", token, 45000), { data, state } = feed;   // 212.206: a failed refresh said "This link isn't available"
+  const stale = feed.stale && data?.competition.status !== "complete";
 
   const ctx = useMemo(() => (data ? liveCupContext(data.sessions, data.competition.tie_rule, data.players) : null), [data]);
 
   if (state === "loading") return <Shell><div style={{ color: C.sage, padding: 20 }}>Loading&hellip;</div></Shell>;
+  if (state === "error") return <Shell><ConnectionNotice feed={feed} what="These scores are" /></Shell>;
   if (state === "missing" || !data || !ctx) {
     return <Shell><div style={{ ...card, textAlign: "center" }}>This link isn&rsquo;t available.</div></Shell>;
   }
@@ -107,9 +99,10 @@ export default function CupLivePage() {
 
   return (
     <Shell>
+      {stale ? <ConnectionNotice feed={feed} what="These scores are" /> : null}
       <div style={{ ...card, background: C.greenLight, color: C.cream }}>
         <div style={{ color: C.gold, fontSize: 11, fontWeight: 800, letterSpacing: 1.2 }}>
-          {cup.status === "complete" ? "FINAL" : "LIVE"} &middot; TEAM COMPETITION
+          {cup.status === "complete" ? "FINAL" : stale && feed.at ? `AS OF ${clockOf(feed.at).toUpperCase()}` : "LIVE"} &middot; TEAM COMPETITION
         </div>
         <div style={{ fontSize: 22, fontWeight: 800, marginTop: 4, fontFamily: "Georgia, serif" }}>{cup.name}</div>
         <div style={{ color: C.sage, fontSize: 12, marginTop: 4 }}>
@@ -184,6 +177,9 @@ function SessionCard({ s, sc, nameOf, userName, rosterIds, aColor, bColor, aName
   nameOf: (id: string) => string; userName: (userId: string) => string; rosterIds: string[]; aColor: string; bColor: string; aName: string; bName: string;
 }) {
   // 212.178: who is in the field but in no planned match and not playing along
+  // 212.206: a planned player who has lost their spot (or gone out) since — the captains have to change it
+  const inField = new Set(s.field || []), lost = (id: string) => !!s.tee_time && !inField.has(id), planName = (id: string) => `${userName(id)}${lost(id) ? " (to be replaced)" : ""}`;
+  const settled = !(s.plan?.matches || []).some((m) => [...m.a, ...m.b].some(lost)), along = (s.plan?.play_along || []).filter((id) => !lost(id));
   const sitOut = (x: LiveCupSession) => (x.field || []).filter((id) => !(x.plan?.matches || []).some((m) => m.a.includes(id) || m.b.includes(id)) && !(x.plan?.play_along || []).includes(id) && rosterIds.includes(id));
   // Not-started sessions still render, and still open: a viewer should be able to see WHO is playing
   // and what the format is before a ball is struck (product decision, Sep 2026).
@@ -227,21 +223,21 @@ function SessionCard({ s, sc, nameOf, userName, rosterIds, aColor, bColor, aName
               </div>
               {s.plan.matches.filter((m) => m.a.length || m.b.length).map((m) => (
                 <div key={m.n} data-plan-match={m.n} style={{ display: "flex", gap: 8, fontSize: 13, padding: "8px 0", borderTop: "1px solid rgba(255,255,255,0.08)" }}>
-                  <span style={{ flex: 1, color: aColor, fontWeight: 700 }}>{m.a.map(userName).join(" & ") || "—"}</span>
+                  <span style={{ flex: 1, color: aColor, fontWeight: 700 }}>{m.a.map(planName).join(" & ") || "—"}</span>
                   <span style={{ color: C.faint }}>v</span>
-                  <span style={{ flex: 1, textAlign: "right", color: bColor, fontWeight: 700 }}>{m.b.map(userName).join(" & ") || "—"}</span>
+                  <span style={{ flex: 1, textAlign: "right", color: bColor, fontWeight: 700 }}>{m.b.map(planName).join(" & ") || "—"}</span>
                 </div>
               ))}
               <div style={{ color: C.faint, fontSize: 11, marginTop: 6 }}>
-                Planned by the captains{s.plan.a_confirmed_at && s.plan.b_confirmed_at ? ", both confirmed" : s.plan.a_confirmed_at || s.plan.b_confirmed_at ? ", one side confirmed" : ""}.
-                {s.plan.play_along.length ? ` Plays along, not scored: ${s.plan.play_along.map(userName).join(", ")}.` : ""}
+                Planned by the captains{!settled ? ", not final" : s.plan.a_confirmed_at && s.plan.b_confirmed_at ? ", both confirmed" : s.plan.a_confirmed_at || s.plan.b_confirmed_at ? ", one side confirmed" : ""}.
+                {along.length ? ` Plays along, not scored: ${along.map(userName).join(", ")}.` : ""}{s.waitlisted ? ` ${s.waitlisted} on the waitlist.` : ""}
                 {!s.tee_time && (s.plan.absent ?? []).length ? ` Not playing this round: ${(s.plan.absent ?? []).map(userName).join(", ")}.` : ""}
                 {s.plan.a_confirmed_at && s.plan.b_confirmed_at && sitOut(s).length ? ` Sitting out: ${sitOut(s).map(userName).join(", ")}.` : ""}
               </div>
             </div>
           ) : (
             <div style={{ color: C.faint, fontSize: 12, marginTop: 8 }}>
-              Matchups aren&rsquo;t set yet.{s.field && s.field.length ? ` ${s.field.length} signed up${s.tee_time?.course ? ` for ${s.tee_time.course}` : ""}.` : ""}
+              Matchups aren&rsquo;t set yet.{s.field && s.field.length ? ` ${s.field.length} playing${s.tee_time?.course ? ` at ${s.tee_time.course}` : ""}${s.waitlisted ? `, ${s.waitlisted} on the waitlist` : ""}.` : ""}
             </div>
           )}
         </>

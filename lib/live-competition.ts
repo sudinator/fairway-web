@@ -30,7 +30,7 @@ export type LiveCupSession = {
   foursomes: { id: string; name: string; swap: boolean; a: (string | null)[]; b: (string | null)[] }[];
   /** 212.178 (0259): before the game exists — the session's tee time, who is in (user ids) and the captains' plan */
   tee_time?: { seq: number | null; course: string | null; play_date: string | null; tee_off_times: string[] } | null;
-  field?: string[];
+  field?: string[]; /** 0267 */ waitlisted?: number;
   plan?: { matches: { n: number; a: string[]; b: string[] }[]; play_along: string[]; absent?: string[]; a_confirmed_at: string | null; b_confirmed_at: string | null } | null;
   alt_shot_scores?: LiveAltShotScore[];
 };

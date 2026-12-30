@@ -82,7 +82,7 @@ import {
   Avatar,
 } from "@/components/ui";
 import type { TrifectaRowSide } from "@/lib/golf";
-import type { Game, Player } from "@/lib/game-types";
+import { inTheGame, type Game, type Player } from "@/lib/game-types";
 import { singlesTeamStandings, foursomeTeamStandings, trifectaResults, membersOf, altShotInputsFor, fmtPoints } from "@/lib/game-results";
 import { teamAccent, teamColour, TEAM_COLOR_BY_NAME } from "@/lib/game-colors";
 import { addPairing as nextPairingAdd, removePairing as nextPairingRemove, addFoursome as nextFoursomeAdd, removeFoursome as nextFoursomeRemove, renameFoursome as nextFoursomeRename, assignFoursomePlayer, unassignFoursomePlayer, deriveTeeGroupsFromFoursomes } from "@/lib/game-structure";
@@ -346,14 +346,15 @@ export function SkinsView({ game, players, user, isCreator, mode, onChanged }: {
   // Fallback for old skins games that have not yet been configured with pairings.
   const nameById: Record<string, string> = {};
   players.forEach((p) => (nameById[p.id] = p.display_name));
-  const skinPlayers: SkinPlayer[] = players.map((p) => ({ id: p.id, name: p.display_name, gross: p.scores || [], ch: chBasis(p, game.course_par, game.holes_meta?.length) }));
+  const field = inTheGame(players);   // 212.206: whoever plays along wins no skins and isn't listed
+  const skinPlayers: SkinPlayer[] = field.map((p) => ({ id: p.id, name: p.display_name, gross: p.scores || [], ch: chBasis(p, game.course_par, game.holes_meta?.length) }));
   const isSplit = game.skins_mode === "split";
-  const sh = withPlayStart(game.holes_meta || [], sharedStartHole(players));   // 212.149: carry-overs in play order
+  const sh = withPlayStart(game.holes_meta || [], sharedStartHole(field));   // 212.149: carry-overs in play order
   const result = computeSkins(sh, skinPlayers, game.allowance_pct ?? 100, isSplit ? "split" : "carryover");
   const firstUndecided = playOrder(sh).map((i) => result.holes[i]).find((h) => !h.decided);
   const carrying = firstUndecided ? firstUndecided.carriedIn : result.carryAtEnd;
   const intoHole = firstUndecided ? firstUndecided.hole : null;
-  const totals = [...players].sort((a, b) => (result.skinsByPlayer[b.id] || 0) - (result.skinsByPlayer[a.id] || 0));
+  const totals = [...field].sort((a, b) => (result.skinsByPlayer[b.id] || 0) - (result.skinsByPlayer[a.id] || 0));
 
   return (
     <div style={{ marginTop: 18 }}>

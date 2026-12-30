@@ -438,6 +438,15 @@ with a migration or SQL test, say so in the hand-off. 212.124 shipped after skip
 - **A game round's email is at the game's allowance throughout** (net, position, net birdies, scorecard) and adds the net at the full course handicap; a solo round or 100% game is at the full course handicap and says so. The email's change fingerprint keeps the full-handicap figures.
 - **Rounds, the dashboard, personal bests and Season standings are at the full course handicap.** Beside a game's net, the net personal best is labelled "(full handicap)"; the standings say so under the table.
 - **A player with two opponents has a column for each** (212.202): the lone player of a Trifecta 2 v 1, and a singles player with a second match. One score, entered once; the strokes and net are that match's. The strokes come from strokeSets with the opponent named, never from the first pairing found.
+- **Tees are listed Men's then Women's, hardest first** (212.206, owner Dec 29): rating, then slope, then yardage; one shared list
+  (lib/tee-order, components/tee-picker). A tee is picked by its position in the saved list, so the saved list is never reordered.
+- **A public page keeps its last good copy** (212.206): one failed refresh changes nothing; from the second it says how old it is. Only the
+  server's own answer makes a link "not available" (lib/public-feed).
+- **The waitlist isn't playing** (212.206, owner Dec 29): In, in signup order, one spot each plus one per guest, up to the tee time's spots; the
+  rest wait. One rule: 0267 `tee_time_field` decides, lib/tee-field shows it. Nobody waiting is newly paired; one already paired is
+  named, never dropped quietly, and blocks Confirm and Create.
+- **Whoever plays along is not in the game** (212.206, owner Dec 29: "they win nothing"): in every format no skin, place, point, match or
+  side contest, and their score can't tie anyone else's. The card is kept. Engines score `inTheGame(players)` (lib/game-types).
 - **Public pages lay results out, they never work one out** (212.205). The feed becomes the app's rows in lib/live-game only, typed so a
   forgotten field fails the build; results come from the app's engines through lib/live-results. When two screens report the same
   match they use the same calculated result. CI: check_live_page_one_result.

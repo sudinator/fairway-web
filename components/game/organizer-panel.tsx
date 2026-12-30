@@ -1,4 +1,5 @@
 "use client";
+import { TeeOptions } from "@/components/tee-picker";
 import { noSplit } from "@/lib/no-split";
 import { gameTeeOptions } from "@/lib/game-tee-options";
 import { ScrambleSettings, type ScramblePatch } from "@/components/game/scramble-settings";
@@ -469,11 +470,7 @@ export function OrganizerPanel({
                       style={{ ...inputStyle, ...COMPACT, marginTop: 2, width: "100%", opacity: teeOptions.length && !blocked({ type: "set_tee", player: p, teeName: p.tee_name || "selected tee" }) ? 1 : 0.65 }}
                     >
                       <option value="" disabled>{teeOptions.length ? "Select tee" : "No tee data available"}</option>
-                      {teeOptions.map((t) => (
-                        <option key={`${t.name}-${t.rating}-${t.slope}`} value={t.name}>
-                          {t.name} · {t.rating != null && t.slope != null ? `${t.rating}/${t.slope}` : "rating/slope missing"}
-                        </option>
-                      ))}
+                      <TeeOptions tees={teeOptions} byName />
                     </select>
                     {teeOptions.length === 0 ? (
                       <div style={{ color: C.gold, fontSize: 11, marginTop: 4 }}>

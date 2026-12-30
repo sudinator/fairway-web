@@ -134,4 +134,7 @@ export type GameSeed = {
 
 /** 212.186: a player who counts for nothing in the game's contest — a no-show, or one who plays along (0261). Their card
  *  is still theirs (a plays-along round posts to their history); every team, match and result reads skip them. */
+/** 212.206 (owner, Dec 29: "playing along by definition is not a part of any game being played so they win nothing"): who the game is
+ * scored over. A rider's score can't win a skin, tie a hole or set where the field started. */
+export const inTheGame = <T extends { plays_along?: boolean | null }>(players: T[]): T[] => players.filter((p) => !p.plays_along);
 export const outOfPlay = (p: { no_show?: boolean | null; plays_along?: boolean | null } | null | undefined) => !!p?.no_show || !!p?.plays_along;

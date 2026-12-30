@@ -1,3 +1,20 @@
+## 212.206.261230 — The waitlist, courses and tees, and the public pages on a bad signal (owner, Dec 29–30)
+**One migration: 0267_waitlist_and_public_details.sql**, before the app. Contains 212.205. Staging first; production when the owner says, not
+Dec 29–31.
+- **The waitlist isn't playing.** Everyone who answered In counted as in the Ryder Cup field, whatever the number of spots. One rule now, the
+  same on the server and every screen (guests take spots): the Cup's field and matchups, Create game, the captain, the reminders, the WhatsApp
+  texts and the public Cup page. The Cup lists who waits. A paired player who loses their spot stays in the match, marked, and the game
+  can't be set up until it's fixed. A game already made doesn't change.
+- **Plays along wins nothing** in individual skins too (nor in an old team Stableford total on the public link).
+- **Courses:** tees grouped Men's / Women's, hardest first, wherever one is picked; OUT / IN / TOTAL; one tee edited at a time; labelled buttons;
+  deleting asks first; "Scan a scorecard" on the Courses tab. Fixed: after a delete the next tee showed the deleted one's rating.
+- **Public pages:** a failed refresh keeps the last scores and, from the second failure, says when they're from. It used to wipe the
+  scorecard and line-up, and the Cup said "This link isn't available". The scorecard shows when each group's last score arrived, with a
+  notice after 30 minutes without one. The line-up shows each group's tee time and what the format counts.
+- **End game:** the buttons always stay on screen; players missing the same things share a row. **The screen stays on** while scoring, until 15
+  minutes after the last touch.
+Tests: ci/assert-waitlist.sql; lib/waitlist, public-feed, tees-and-finish, plays-along (.test.tsx); lib/cup-e2e.tsx "waitlist" (real database).
+
 ## 212.205.261229 — The public links show the app's results (owner, Dec 29)
 **No migration.** Built during the freeze: staging any time, production when the owner says, not Dec 29–31.
 - **One result per page.** The public scorecard worked the same match out up to three ways. The feed now becomes the app's own game and

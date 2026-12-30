@@ -41,6 +41,8 @@ export const C = {
   // Colour is NOT the only channel. No trio of hues clears the bar for colour-blind readers at 6px
   // (best achievable was dE ~12 against the ~35 needed), so each basis also has its own SHAPE.
   // Shape survives greyscale, every CVD type, and a phone screen in sunlight.
+  // 212.206 (DISPLAY_RULES): a notice someone has to read, on a card or on green; ink text (13:1), gold border
+  noticeBg: "#FBF1D2",
   basisCourse: "#E37116", basisCourseDark: "#FF7F19",        // 3.02:1 cream / 4.93:1 green — circle
   basisOpponent: "#6F8EE2", basisOpponentDark: "#7DA1FF",    // 3.02:1 cream / 5.00:1 green — triangle
   basisGroupLow: "#10A47C", basisGroupLowDark: "#14CC9A",    // 3.03:1 cream / 6.02:1 green — square

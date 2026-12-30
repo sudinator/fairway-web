@@ -1,5 +1,5 @@
 {
-  "total": 448282,
+  "total": 448332,
   "suites": {
     "(unnamed suites)": 522,
     "add player blocked": 4,
@@ -98,6 +98,7 @@
     "phone diagnostic export": 26,
     "play order": 18,
     "player-scoring": 71,
+    "public pages on a bad signal": 50,
     "putts as penalties": 14,
     "recap additions": 50,
     "recap stat contract": 59,

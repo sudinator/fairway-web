@@ -1,5 +1,6 @@
 "use client";
 
+import { useKeepAwake } from "@/lib/keep-awake";
 import { askConfirm } from "@/components/confirm";
 import { useScoringDevice } from "@/components/scoring-device";
 import { isPrimaryScoringDevice, isDeviceRejection, markScoringDeviceRevoked } from "@/lib/scoring-device";
@@ -31,6 +32,7 @@ export function RoundEditor({ round: suppliedRound, onSaved, onCancel }: { round
   const deviceState = useScoringDevice();
   const primary = deviceState === "primary";
   const isRecordedFinal = !!round.id && (round.status ?? "final") !== "in_progress";
+  useKeepAwake(!isRecordedFinal);   // 212.206
   const [sessionId] = useState(() => round.id || round.draft_session_id || crypto.randomUUID());
   const editKey = `round:${sessionId}`;
   const recovered = React.useMemo(() => {

@@ -15,7 +15,7 @@ required = [
     'Return to stored BNN data',
     'buildCourseSourceView(mode, sourceCourse)',
     'setRatingTexts(next.ratingTexts)',
-    'setYardTee(null)',
+    'setEditTee(null)',
     'selectedSource: mode',
     'NEW COURSE FROM GOLFCOURSEAPI',
     'saveFormDraft(courseDraftKey, { course, providerSource })',
