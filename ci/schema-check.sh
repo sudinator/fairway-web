@@ -9,8 +9,13 @@
 # staging must already be migrated before CI can approve the migration.
 set -euo pipefail
 if [ -z "${DATABASE_URL:-}" ]; then
-  echo "No DATABASE_URL — skipping DB schema guard. Add the SUPABASE_DB_URL repo secret to enable it."
+  echo "No DATABASE_URL — skipping DB schema guard. Set BNN_PRODUCTION_DB_URL on the production environment to enable it."
   exit 0
+fi
+# 212.205: libpq's error can contain pieces of a mis-encoded password (GitHub masks only the whole secret), so a failed connection
+# says so without it, as backup-production does.
+if ! psql -X -At "$DATABASE_URL" -c 'select 1' >/dev/null 2>&1; then
+  echo "::error::Could not connect to the database (the message is withheld: it can contain parts of the password). Check BNN_PRODUCTION_DB_URL."; exit 1
 fi
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 echo "== NOT-NULL columns with no default (informational) =="

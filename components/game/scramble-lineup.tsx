@@ -40,6 +40,12 @@ export function scrambleLineupTeams(game: Game, players: Player[]): LineupTeam[]
   });
 }
 
+/** 212.205: whoever is in the game but on no team — playing along on their own card. They were missing from the line-up. */
+export function scrambleRiders(game: Game, players: Player[]): string[] {
+  const on = new Set(((game.foursomes || []) as { a?: string[]; b?: string[] }[]).flatMap((f) => [...(f.a || []), ...(f.b || [])]));
+  return players.filter((p) => p.plays_along && !p.no_show && !on.has(pkey(p))).map((p) => p.display_name).sort((a, b) => a.localeCompare(b));
+}
+
 /** The method in one plain sentence, with the percentages actually used for the team sizes in this game. */
 export function scrambleLineupMethod(game: Game, teams: LineupTeam[]): string {
   const method = scrambleMethodOf(game);
@@ -117,6 +123,7 @@ export function ScrambleLineupCard({ game, players, title }: { game: Game; playe
           </div>
         </React.Fragment>
       ))}
+      {scrambleRiders(game, players).length ? <div data-lineup-riders style={{ color: C.sage, fontSize: 12, textAlign: "center", marginTop: 12 }}>Playing along, on their own card: <b style={{ color: C.cream }}>{scrambleRiders(game, players).join(", ")}</b></div> : null}
     </div>
   );
 }
@@ -132,5 +139,7 @@ export function scrambleLineupText(game: Game, players: Player[]): string {
     if (t.raw != null) out.push(`  ${t.lines.map((l) => f1(l.counts ?? 0)).join(" + ")} = ${t.raw.toFixed(2)} → ${t.handicap}`);
     out.push("");
   }
+  const along = scrambleRiders(game, players);
+  if (along.length) out.push(`Playing along: ${along.join(", ")}`);
   return out.join("\n").trim();
 }

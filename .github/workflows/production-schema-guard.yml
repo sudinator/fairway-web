@@ -30,5 +30,7 @@ jobs:
           fi
       - name: Run Production schema guard
         env:
-          DATABASE_URL: ${{ secrets.SUPABASE_DB_URL }}
-        run: bash ci/schema-check.sh
+          DATABASE_URL: ${{ secrets.BNN_PRODUCTION_DB_URL }}
+        run: |
+          [ -n "${DATABASE_URL:-}" ] || { echo "::error::BNN_PRODUCTION_DB_URL is not set on the production environment, so nothing was checked."; exit 1; }
+          bash ci/schema-check.sh

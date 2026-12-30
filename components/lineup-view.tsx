@@ -7,7 +7,8 @@ import { teamColour } from "@/lib/game-colors";
 // shipping, and so the per-group card and this page cannot drift — both draw from lib/lineup.ts.
 import React, { useState } from "react";
 import { C } from "@/lib/golf";
-import { buildLineup, strokesPhrase, type LineupRow } from "@/lib/lineup";
+import { buildLineup, strokesPhrase, allowanceLine, arithmeticLine, rowFigure, teamLabel, type LineupRow } from "@/lib/lineup";
+import { gameTypeLabel } from "@/lib/game-create";
 import { lineupTitle, fmtMatchDate } from "@/lib/lineup-meta";
 import { APP_VERSION } from "@/lib/app-version";
 import { tint } from "@/lib/team-tint";
@@ -67,7 +68,6 @@ export function LiveLineupView({ data, err, platform = "other", teamStyle = "ban
   if (data.game_type === "scramble") return shell(<ScrambleLineup data={data} />);
 
   const lineup = buildLineup(data, data.players || [], data.course_tees || []);
-  const pct = lineup.allowancePct;
   const teams: { key: string; name: string; color?: string | null }[] = Array.isArray(data.teams) ? data.teams : [];
   // 209.1: the same team colour as everywhere else (the organizer's choice, else the team's name / position).
   const teamColor = (key: string | null) => { if (key == null) return null; const i = teams.findIndex((t) => t.key === key); return teamColour(teams[i], i < 0 ? 0 : i); };
@@ -86,6 +86,8 @@ export function LiveLineupView({ data, err, platform = "other", teamStyle = "ban
         <div style={{ color: C.gold, fontSize: 11, letterSpacing: 2.4, fontWeight: 700 }}>LINE-UP</div>
         <div style={{ fontSize: 21, fontWeight: 800, fontFamily: "Georgia, serif", marginTop: 3 }}>{data.name || "Game"}</div>
         <div style={{ color: C.sage, fontSize: 13, marginTop: 2 }}>{[data.course, fmtMatchDate(data.played_on) || data.played_at].filter(Boolean).join(" · ")}</div>
+        {/* 212.205: the format, named — only the chat preview said it */}
+        <div data-lineup-format style={{ fontSize: 13, fontWeight: 700, marginTop: 4 }}>{gameTypeLabel(data.game_type)}</div>
         {lineup.tees.length ? (
           <div style={{ marginTop: 8, display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap" }}>
             {lineup.tees.map((t) => (
@@ -93,10 +95,10 @@ export function LiveLineupView({ data, err, platform = "other", teamStyle = "ban
             ))}
           </div>
         ) : null}
-        {pct !== 100 ? <div style={{ color: C.gold, fontSize: 12, marginTop: 6 }}>{pct}% allowance — Playing Handicap = Course Handicap × {pct / 100}, rounded (.5 up)</div> : null}
+        {allowanceLine(lineup) ? <div style={{ color: C.gold, fontSize: 12, marginTop: 6 }}>{allowanceLine(lineup)}</div> : null}
         {teams.length ? (
           <div style={{ marginTop: 8, display: "flex", gap: 14, justifyContent: "center", flexWrap: "wrap" }}>
-            {teams.map((t) => <span key={t.key} style={{ display: "inline-flex", alignItems: "center", gap: 5, color: C.sage, fontSize: 12 }}><span style={{ width: 14, height: 8, borderRadius: 6, background: teamColor(t.key) as string, display: "inline-block" }} />Team {t.name || t.key}</span>)}
+            {teams.map((t) => <span key={t.key} style={{ display: "inline-flex", alignItems: "center", gap: 5, color: C.sage, fontSize: 12 }}><span style={{ width: 14, height: 8, borderRadius: 6, background: teamColor(t.key) as string, display: "inline-block" }} />{teamLabel(t.name || t.key)}</span>)}
           </div>
         ) : null}
       </div>
@@ -128,8 +130,8 @@ export function LiveLineupView({ data, err, platform = "other", teamStyle = "ban
                     <div style={{ color: "#676253", fontSize: 12, marginTop: 1 }}>{[r.tee ? `${r.tee} tees` : null, r.teamName].filter(Boolean).join(" · ")}</div>
                   </div>
                   <div style={{ textAlign: "right", flex: "none" }}>
-                    <div style={{ color: C.green, fontSize: 19, fontWeight: 800, fontFamily: "Georgia, serif", lineHeight: 1 }}>{r.playingHandicap ?? "—"}</div>
-                    <div style={{ color: "#676253", fontSize: 11, letterSpacing: 0.6, marginTop: 2 }}>{pct === 100 ? "COURSE HCP" : "PLAYING HCP"}</div>
+                    <div style={{ color: C.green, fontSize: 19, fontWeight: 800, fontFamily: "Georgia, serif", lineHeight: 1 }}>{rowFigure(lineup, r).value ?? "—"}</div>
+                    <div style={{ color: "#676253", fontSize: 11, letterSpacing: 0.6, marginTop: 2 }}>{rowFigure(lineup, r).label}</div>
                   </div>
                 </div>
                 {r.contests.map((c, i) => (
@@ -148,9 +150,7 @@ export function LiveLineupView({ data, err, platform = "other", teamStyle = "ban
                 </button>
                 {isOpen ? (
                   <div style={{ color: "#676253", fontSize: 12, marginTop: 4, marginLeft: teamStyle === "band" ? 12 : 0, marginRight: teamStyle === "band" ? 12 : 0 }}>
-                    {r.courseHandicap == null ? `Index ${r.index ?? "—"} · course handicap not set`
-                      : pct === 100 ? `Index ${r.index ?? "—"} → Course Handicap ${r.courseHandicap}`
-                      : `Index ${r.index ?? "—"} → Course Handicap ${r.courseHandicapExact} × ${pct}% = ${r.playingExact} → plays off ${r.playingHandicap}`}
+                    {arithmeticLine(lineup, r)}
                     {r.contests.filter((c) => c.strokes).map((c, i) => <div key={i}>{c.label}: {c.basis}</div>)}
                   </div>
                 ) : null}

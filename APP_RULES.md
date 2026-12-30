@@ -119,8 +119,22 @@ their number; the running index exists to converge with it over time.
   an orphan is retired with a note in the release.
 
 ## Data safety
-8. **Never blank a screen on a query error.** A failed/empty query must not delete data or drop the user
-   onto a blank/new screen. Degrade gracefully (keep prior state, show a message). — manual
+8. **A failed database request is always made known (owner, Dec 29, 2026).** "If a database request fails this must be
+   made known to the user." It covers every read, write and server function a person's
+   screen depends on, and the app's own server calls (`fetch` does not throw on a server error: check the answer). — manual until
+   ci/check_db_errors ships
+   - **Writes.** Say what failed and what to do, beside the button or as a toast, through the shared helper
+     (lib/db-write `write` / `writeAll`). Put back anything the screen changed ahead of the save. Never say "Saved",
+     notify another person or write the activity log until the server has confirmed it. An update or delete that must hit
+     a row also asks for the row back: a refusal by the security rules returns NO error, only zero rows.
+   - **Reads.** "Nothing here" appears only after a read that succeeded. Otherwise keep the last good copy and say
+     "Couldn't refresh · Try again."; with no copy, "Couldn't load … · Try again.". A failed or empty query must not
+     delete data or drop the user onto a blank or different screen.
+   - **Acting on a failed read.** An action that depends on a list waits until that list has been read. Never save
+     anything built from a read that failed.
+   - **A lost reply is not a refusal.** When a write's outcome is unknown, check the real state before asking for a retry.
+   - **May stay quiet, with a comment saying why:** the activity log, usage analytics, "last active", the remembered
+     club, and a small notice to one other person. Nothing a person asked for, and never a results announcement.
 8a. **Ryder Cup deletion is format-aware and atomic.** Delete the Ryder Cup, its sessions, and every
     linked game in one permission-checked database operation. Preserve posted personal rounds only
     for own-ball formats (Four-Ball and Singles); remove posted Alternate Shot rounds because they
@@ -424,4 +438,7 @@ with a migration or SQL test, say so in the hand-off. 212.124 shipped after skip
 - **A game round's email is at the game's allowance throughout** (net, position, net birdies, scorecard) and adds the net at the full course handicap; a solo round or 100% game is at the full course handicap and says so. The email's change fingerprint keeps the full-handicap figures.
 - **Rounds, the dashboard, personal bests and Season standings are at the full course handicap.** Beside a game's net, the net personal best is labelled "(full handicap)"; the standings say so under the table.
 - **A player with two opponents has a column for each** (212.202): the lone player of a Trifecta 2 v 1, and a singles player with a second match. One score, entered once; the strokes and net are that match's. The strokes come from strokeSets with the opponent named, never from the first pairing found.
+- **Public pages lay results out, they never work one out** (212.205). The feed becomes the app's rows in lib/live-game only, typed so a
+  forgotten field fails the build; results come from the app's engines through lib/live-results. When two screens report the same
+  match they use the same calculated result. CI: check_live_page_one_result.
 - **Random scores are for testing only** (212.203): offered on staging and in the App Testing club's games (by its id), never in any other club; checked again before saving.

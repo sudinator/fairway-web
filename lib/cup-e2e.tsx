@@ -28,6 +28,9 @@ import { checkScoringDevice, scoringDeviceState } from "@/lib/scoring-device";
 import type { GameSeed } from "@/lib/game-types";
 import { createClient as createServer } from "@supabase/supabase-js";
 import { announceCupFinal } from "@/lib/cup-announce";
+import { liveResults } from "@/lib/live-results";
+import type { LiveFeed } from "@/lib/live-game";
+import { liveCupStandings, type LiveCupSession } from "@/lib/live-competition";
 
 const REST = process.env.E2E_REST_URL!, SECRET = process.env.E2E_JWT_SECRET!, ONLY = process.env.E2E_ONLY || "";
 const NAMES = ["Amit Sud", "Raj Mehta", "Nihar Shah", "Karan Patel", "Sam Lee", "Vikram Rao", "Bo Li", "Lex Rivera", "Dev Kapoor", "Arjun Nair", "Mo Khan", "Arun Rao"];
@@ -344,6 +347,18 @@ async function run(c: Case, n: number) {
     const st = (await must("status", db.from("games").select("status").eq("id", gid).single())) as { status: string }; check(st.status === "ended", `the game is ended in the database (${st.status}; refused: ${refused.slice(-2).join(" | ") || "none"})`);
     const after = txt(rr.el); check(/final|ended/i.test(after), "the room says the game is final");
     if (c.stops) check(c.f === "scramble" ? after.replace(/\s+/g, "").includes(want.A > want.B ? `Red${pt(want.A)}–${pt(want.B)}Blue` : `Blue${pt(want.B)}–${pt(want.A)}Red`) : after.replace(/\s+/g, "").includes(line) && !/If every match ended now/.test(after), `once ended, Results reads ${line} with nothing still out (screen: ${(after.match(/Red[^A-Za-z]{0,12}Blue[^A-Za-z]{0,8}/) || [after.slice(300, 900)])[0]})`); rr.unmount();
+
+    // 5b. what a spectator is sent (212.205): the REAL public feed, through the public page's own results, against the hand-worked points
+    stage = "the public links"; const tok = (await must("share the game", db.rpc("set_game_share", { p_game: gid, p_on: true }))) as unknown as string;
+    const feed = (await must("the public feed", db.rpc("get_live_scorecard", { p_token: tok }))) as unknown as LiveFeed, pub = liveResults(feed), pubPts = (k: string) => pub.teams?.rows.find((r) => r.key === k)?.score;
+    check(pubPts("A") === want.A / (c.points ?? 1) && pubPts("B") === want.B / (c.points ?? 1) && pub.matches.filter((m) => !m.status.noResult).length === want.matches - want.noResult, `the public scorecard has Red ${want.A / (c.points ?? 1)}, Blue ${want.B / (c.points ?? 1)} (it says ${pubPts("A")}, ${pubPts("B")} over ${pub.matches.length} matches)`);
+    check(riders.every((x) => pub.status[x.id] === "plays along" && !pub.matches.some((m) => [...m.a, ...m.b].includes(x.id))), "whoever plays along is in no match on it");
+    // every column the feed promises is really there: a field missing from the database function fails here, not on a phone
+    const lacks = (["plays_along", "start_hole", "tee_group", "ch", "course_handicap_source", "no_show", "team", "scores"] as const).filter((k) => feed.players.some((x) => !(k in x))), lacksG = (["team_score_mode", "skins_mode", "status", "allowance_pct", "course_par", "scramble_mode", "scramble_handicap", "scramble_allowance", "lowdown_count", "lowdown_mode", "lowdown_rotation"] as const).filter((k) => !(k in feed.game));
+    check(!lacks.length && !lacksG.length, `the feed carries every field the page needs (missing: ${[...lacks, ...lacksG].join(", ") || "none"})`);
+    const cupTok = (await must("share the Cup", db.rpc("set_competition_share", { p_competition: cup, p_on: true }))) as unknown as string;
+    const cf = (await must("the public Cup feed", db.rpc("get_live_competition", { p_token: cupTok }))) as unknown as { sessions: LiveCupSession[] }, ctot = liveCupStandings(cf.sessions).total;
+    check(ctot.decidedA === want.A && ctot.decidedB === want.B, `the public Ryder Cup page has Red ${want.A}, Blue ${want.B} (it says ${ctot.decidedA}, ${ctot.decidedB})`);
 
     // 6. the tee time is closed, for the organizer and for a player — on screen and in the database
     stage = "the closed tee time"; for (const who of [org, B[0]]) {

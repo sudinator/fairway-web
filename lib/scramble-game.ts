@@ -1,12 +1,12 @@
 // A scramble game's results (211.1) — teams, the leaderboard or the matches — from the game, its players and the
 // team scores. ONE implementation for the game screen, the recap and the emails. Pure.
-import type { Game, Player } from "@/lib/game-types";
-import { unplayedLabel, resultHoles } from "@/lib/golf";
-import type { AltShotScoreRow } from "@/lib/alt-shot-side-scores";
-import { canonicalAltShotGross } from "@/lib/alt-shot-side-scores";
-import { pkey, scrambleTeamHandicapFor, scrambleMethodOf } from "@/lib/game-shape";
-import { scrambleLeaderboard, scrambleMatch, scrambleCard, type LeaderboardRow, type ScrambleMatch } from "@/lib/scramble";
-import { scrambleTeamsOf, cupSideNames, type ScrambleGroup } from "@/lib/scramble-teams";
+import type { Game, Player } from "./game-types";
+import { unplayedLabel, resultHoles } from "./golf";
+import type { AltShotScoreRow } from "./alt-shot-side-scores";
+import { canonicalAltShotGross } from "./alt-shot-side-scores";
+import { pkey, scrambleTeamHandicapFor, scrambleMethodOf } from "./game-shape";
+import { scrambleLeaderboard, scrambleMatch, scrambleCard, type LeaderboardRow, type ScrambleMatch } from "./scramble";
+import { scrambleTeamsOf, cupSideNames, type ScrambleGroup } from "./scramble-teams";
 
 export type ScrambleTeamResult = { key: string; name: string; short: string; groupId: string; side: "a" | "b"; memberNames: string[]; handicap: number; scores: (number | null)[] };
 export type ScrambleResults = {

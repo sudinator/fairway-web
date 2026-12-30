@@ -1,19 +1,16 @@
-#!/usr/bin/env python3
 """212.36 — the public live page scores skins through lib/live-skins (the app's rules, skinsTotals). It scored every skins
-game as individual carry-over across the field. The only field-wide computeSkins left is the Carryovers box, which shows
-ONLY for individual skins with ties carried — exactly where that IS the app's rule."""
+game as individual carry-over across the field. The only field-wide computeSkins left is the Carryovers box, worked out ONLY
+for individual skins with ties carried — exactly where that IS the app's rule. 212.205: both live in lib/live-results."""
 import pathlib, re, sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-s = (ROOT / "app/live/[token]/page.tsx").read_text(encoding="utf-8")
+page = (ROOT / "app/live/[token]/page.tsx").read_text(encoding="utf-8")
+s = (ROOT / "lib/live-results.ts").read_text(encoding="utf-8")
 bad = []
-if s.count("liveSkins(") < 2: bad.append("the team standings and the player list must both use liveSkins(...)")
+if "computeSkins(" in page or "liveSkins(" in page: bad.append("the page must read skins from lib/live-results, not work them out")
+if "liveSkins(" not in s: bad.append("lib/live-results.ts must score skins with liveSkins(...)")
 calls = [m.start() for m in re.finditer(r"computeSkins\(", s)]
-fn = s.find("function SkinsCarry(")
-guard = s.find('if (game.skins_mode === "split" || (game.teams || []).length === 2) return null;', fn)
-for c in calls:
-    nxt = s.find("\nfunction ", fn + 1)
-    if not (fn != -1 and fn < c < (nxt if nxt != -1 else len(s))): bad.append(f"computeSkins( outside SkinsCarry (line {s[:c].count(chr(10)) + 1})")
-if calls and (guard == -1 or guard > calls[0]): bad.append("SkinsCarry must return early for halved and team skins before computeSkins")
+guard = s.find('if (sk && game.skins_mode !== "split" && teams.length !== 2) {')
+if len(calls) != 1 or guard == -1 or not guard < calls[0] < s.find("\n  }", guard): bad.append("computeSkins only for individual skins with ties carried (the carry-over box)")
 lib = (ROOT / "lib/live-skins.ts").read_text(encoding="utf-8")
 if "skinsTotals(" not in lib: bad.append("lib/live-skins.ts must use the app's skinsTotals")
 if bad: print("LIVE SKINS: FAIL\n  " + "\n  ".join(bad)); sys.exit(1)

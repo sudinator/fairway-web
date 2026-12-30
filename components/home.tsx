@@ -588,11 +588,10 @@ export function Home({ session }: { session: any }) {
       rs = await fetchAll<any>((from, to) => supabase.from("rounds").select("*, groups(name)").eq("user_id", user.id).is("deleted_at", null)
         .order("played_at", { ascending: false }).order("id").range(from, to));
     } catch {
-      // The deleted_at column may not exist yet (migration 0058 not run). NEVER blank the
-      // rounds list on a query error — fall back to the unfiltered query so every round
-      // still loads. Data is never deleted; the filter only hides soft-deleted rows.
+      // 212.205 (owner, Dec 29): one more try, the SAME request. It used to retry without the deleted_at filter (from before
+      // migration 0058), so a deleted round came back into the history until the next good load.
       try {
-        rs = await fetchAll<any>((from, to) => supabase.from("rounds").select("*, groups(name)").eq("user_id", user.id)
+        rs = await fetchAll<any>((from, to) => supabase.from("rounds").select("*, groups(name)").eq("user_id", user.id).is("deleted_at", null)
           .order("played_at", { ascending: false }).order("id").range(from, to));
       } catch { rs = null; }
     }

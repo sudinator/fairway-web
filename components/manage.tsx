@@ -1052,7 +1052,7 @@ function SystemHealth() {
             cronBad ? (h.cron_failures || []).map((f: any) => `${f.job} ${when(f.at)}: ${f.message || ""}`).join("; ") : undefined)}
       {line("Database", `${mb(h.db_bytes)}${h.db_bytes > 400e6 ? " · nearly full" : h.db_bytes > 250e6 ? " · getting large" : ""}`, h.db_bytes > 400e6 ? "bad" : h.db_bytes > 250e6 ? "warn" : "ok",
             h.db_bytes == null ? "measured by each nightly backup · free plan allows 500 MB" : `${grow == null ? "" : `${grow >= 0 ? "+" : "−"}${mb(Math.abs(grow))} in 30 days · `}as of ${when(h.db_bytes_as_of)} · free plan allows 500 MB`)}
-      <div style={{ color: C.sage, fontSize: 11, marginTop: 4, opacity: 0.8 }}>Recorded by the nightly backup job (3:13 a.m. Eastern in winter, 4:13 in summer): the mirror line is the latest mirror that ran before it, the scheduled-job line is what it read from the job log. A failed backup, mirror or scheduled job also sends system admins a push.</div>
+      <div style={{ color: C.sage, fontSize: 11, marginTop: 4, opacity: 0.8 }}>Recorded by the nightly backup job (11:13 p.m. Eastern in winter, 12:13 a.m. in summer; GitHub can start it hours late): the mirror line is the latest mirror that ran before it, the scheduled-job line is what it read from the job log. A failed backup, mirror or scheduled job also sends system admins a push.</div>
     </div>
   );
 }
@@ -2124,7 +2124,7 @@ function AdminScoreEditor({ admin, player, onBack }: { admin: any; player: any; 
     // 210.4: every row, paged — a request stops at 1,000 rows (holes reach that at ~55 rounds).
     let rs: any[] | null = null;
     try { rs = await fetchAll<any>((f, t) => supabase.from("rounds").select("*").eq("user_id", player.id).is("deleted_at", null).order("played_at", { ascending: false }).order("id").range(f, t)); }
-    catch { try { rs = await fetchAll<any>((f, t) => supabase.from("rounds").select("*").eq("user_id", player.id).order("played_at", { ascending: false }).order("id").range(f, t)); } catch { rs = null; } }
+    catch { try { rs = await fetchAll<any>((f, t) => supabase.from("rounds").select("*").eq("user_id", player.id).is("deleted_at", null).order("played_at", { ascending: false }).order("id").range(f, t)); } catch { rs = null; } }
     if (!rs) { setRounds([]); return; }
     const ids = rs.map((r: any) => r.id);
     let hs: any[] = [];

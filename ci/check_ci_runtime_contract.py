@@ -24,7 +24,7 @@ if 'SUPABASE_DB_URL' in rob_text or 'schema-check.sh' in rob_text:
 prod_schema=(workflows/'production-schema-guard.yml').read_text(encoding='utf-8')
 if 'branches: [main]' not in prod_schema or 'pull_request:' in prod_schema or 'workflow_dispatch:' in prod_schema:
     errors.append('production-schema-guard.yml: live Production schema checks must be trusted main push/schedule only')
-if 'environment: production' not in prod_schema or 'secrets.SUPABASE_DB_URL' not in prod_schema:
+if 'environment: production' not in prod_schema or 'secrets.BNN_PRODUCTION_DB_URL' not in prod_schema or 'SUPABASE_DB_URL' in prod_schema:
     errors.append('production-schema-guard.yml: expected protected Production environment and database URL')
 if (ROOT/'.nvmrc').read_text().strip() != '26':
     errors.append('.nvmrc: expected pinned major 26')

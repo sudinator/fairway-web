@@ -11,7 +11,7 @@ import { strokeSets, scrambleTeamHandicapFor } from "@/lib/game-shape";
 import { buildRecap } from "@/lib/game-recap";
 import { scoreCompetitionGame } from "@/lib/competition";
 import { liveCupSessionScore } from "@/lib/live-competition";
-import { liveScrambleTeamHandicap } from "@/lib/live-scramble";
+import { liveResults } from "@/lib/live-results";
 import { scrambleLineupTeams } from "@/components/game/scramble-lineup";
 import { buildClubReport } from "@/lib/club-report";
 import { driveTally } from "@/lib/scramble";
@@ -148,10 +148,10 @@ for (let g = 0; g < 240; g++) {
   }
 
   // 6. live page, line-up and recap agree with the results
-  const byId = Object.fromEntries(players.map((p) => [p.user_id, p]));
+  const pub = liveResults({ game: game as never, players: players.map((p) => ({ id: p.user_id!, display_name: p.display_name, ch: p.course_handicap, course_handicap_source: p.course_handicap_source, team: p.team ?? null, no_show: false, scores: [] })),
+    pairings: [], foursomes: foursomes as never, alt_shot_scores: rows as never });
   teamDefs.forEach((t, i) => {
-    const entered = (foursomes.find((f) => f.id === t.fid) as any)?.[t.side === "a" ? "a_hcp" : "b_hcp"];
-    const live = liveScrambleTeamHandicap(game as never, t.members.map((m) => byId[m.user_id!].course_handicap as number), entered);
+    const live = pub.scramble!.teams[i].handicap;
     expect(live === expectedHcp[i], `g${g} team ${i + 1}: live page handicap ${live}, expected ${expectedHcp[i]}`);
   });
   const lu = scrambleLineupTeams(game, players);

@@ -1,3 +1,27 @@
+## 212.205.261229 — The public links show the app's results (owner, Dec 29)
+**No migration.** Built during the freeze: staging any time, production when the owner says, not Dec 29–31.
+- **One result per page.** The public scorecard worked the same match out up to three ways. The feed now becomes the app's own game and
+  players in one place (lib/live-game), and every figure comes from the functions the game room uses (lib/live-results). The Ryder Cup
+  link reads the same matches.
+- **Wrong results fixed:** the line under each player in an aggregate four-ball or Trifecta (scored as better ball, sometimes the wrong
+  winner); a Colosseum counting somebody who plays along, in the table, the champion and the team score; a Colosseum starting on
+  another hole; a singles player's line on nine holes with a calculated handicap; scramble team handicaps on nine holes (this link and
+  the Cup's); a team scramble's team score, which always read 0–0; Stableford's order while players are on different holes.
+- **Wording:** aggregate and halved ties are named in How it works, "ALT_SHOT" reads ALTERNATE SHOT, ties read T3, whoever plays along
+  is marked and has no place, no "wins it with 0 more matches".
+- **Also on the scorecard:** a player with two matches sees the strokes of both; whoever plays along on no team, or beside a scramble or
+  alternate shot, has his card there; no "All matches in" or "Match tied" before any match has a result; the handicap wording is right
+  for alternate shot, agreed or custom scramble handicaps and a Colosseum between two sides.
+- **Line-up link, card and copied text:** both matches of a singles player with two; whoever plays along in a scramble; the rating and
+  slope the handicaps really use; the format's name; a no-show marked on his partner's and opponents' lines; "Team USA" once; alternate
+  shot shows course handicaps and how the side's comes about, not a playing handicap nobody plays off.
+- **Deleted rounds** no longer come back into your history (or the admin's round editor) when the first load fails.
+- **Jobs:** the production schema guard uses the production environment's own secret; the backup is set for 11:13 p.m. Eastern (12:13 a.m. in summer) and
+  named for that evening. **Staging is wiped right after it**, so from about 11:30 p.m. on, not in the small hours.
+- APP_RULES rule 8: a failed request is always made known. The rule only; the fixes are 212.207.
+Tests: lib/live-page.test.tsx opens the public page in every format and situation and compares what it reads with the app (727 of its
+4,688 checks fail on 212.204); lib/cup-e2e.tsx reads the real public feeds. Guards: check_live_page_one_result, check_deleted_rounds_hidden.
+
 ## 212.204.261228 — Random scores come with believable stats (owner, Dec 28)
 **No migration.** Contains 212.203. App Testing on production, and staging; not Dec 29–31.
 - "Random scores for everyone" also fills putts, fairways (hit, left, right), greenside bunkers and penalties for each hole. They are

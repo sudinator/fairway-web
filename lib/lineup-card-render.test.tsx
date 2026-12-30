@@ -87,6 +87,29 @@ const wrap = (title: string, note: string, html: string) =>
   const card = s.el.querySelector("[data-lineup-row]")?.parentElement as HTMLElement | null;
   if (card) writeFileSync(".testout-screens/lineup-group-card.html", wrap("Per-group card (201.0)", "the real ShareLineupModal's image card for Group 1 — what 'Share this group' exports. One foursome per image.", card.outerHTML));
 }
+// 212.205 (audit, Dec 29) — what the line-up left out or got wrong, on the page, the card and the copied text
+{
+  const text = (g: any, ps: any[]) => { const s = renderScreen(<LiveLineupView data={{ ...g, ended: false, players: ps, course_tees: tees }} err={null} />); return s.text; };
+  // a second singles match (212.191): Amit plays Bob AND Dan
+  const one = { ...base, game_type: "match", foursomes: null, allowance_pct: 100, pairings: [{ a: "u1", b: "u2" }, { a: "u1", b: "u4" }] };
+  const sp = [players[0], players[1], players[3]].map((p) => ({ ...p, tee_group: 1 }));
+  let t = text(one, sp);
+  ok(t.includes("Singles vs Bob Jones — you get 9 strokes") && t.includes("Singles vs Dan Lee — you get 3 strokes"), `singles: both of Amit's matches (${t.slice(0, 600)})`);
+  ok(t.includes("Singles match play") || t.includes("Singles"), "the format is named");
+  // the header prints the rating and slope the handicaps use, not an edited course's
+  t = text(one, sp.map((p) => ({ ...p, rating: 70.1, slope: 128 }))); ok(t.includes("Blue tees · 70.1 / 128") && !t.includes("71.2 / 134"), "tees: the players' own rating and slope");
+  // a no-show is marked on his opponents' lines
+  t = text(base, players.map((p) => (p.id === "u2" ? { ...p, no_show: true } : p))); ok(t.includes("Singles vs Bob Jones (no-show)"), "a no-show opponent is marked");
+  ok(text({ ...base, teams: [{ key: "A", name: "Team USA" }, { key: "B", name: "Europe" }] }, players).includes("Team USA") && !text({ ...base, teams: [{ key: "A", name: "Team USA" }, { key: "B", name: "Europe" }] }, players).includes("Team Team"), "Team USA, once");
+  // alternate shot: the side's handicap, never "PLAYING HCP" for one player
+  const alt = { ...base, game_type: "alt_shot", allowance_pct: 50, foursomes: [base.foursomes[0]] }, ap = players.slice(0, 4);
+  t = text(alt, ap); ok(!t.includes("PLAYING HCP") && t.includes("COURSE HCP") && t.includes("each side plays off 50% of its two course handicaps added together") && t.includes("Alternate"), "alternate shot: course handicaps, and how the side's comes about");
+  const s = renderScreen(<LiveLineupView data={{ ...alt, ended: false, players: ap, course_tees: tees }} err={null} />); s.click("Tap for the handicap arithmetic"); ok(s.text.includes("your side: (12 + 6) × 50% = 9"), `alternate shot: the side's sum (${s.text.slice(s.text.indexOf("Hide"), s.text.indexOf("Hide") + 200)})`);
+  // a scramble's rider
+  const sc = { ...base, game_type: "scramble", scramble_mode: "match", scramble_handicap: "agreed", foursomes: [{ id: "f1", name: "Match 1", a: ["u1"], b: ["u2"] }] };
+  const rid = [players[0], players[1], { ...players[2], plays_along: true }];
+  ok(text(sc, rid).includes("Playing along, on their own card: Carl Diaz") && scrambleLineupText(sc as any, rid as any).includes("Playing along: Carl Diaz"), "scramble: whoever plays along is listed");
+}
 // 212.4 — a SCRAMBLE line-up: BY TEAM, each player's own handicap as an INPUT (index → course hcp), and the METHOD
 // with its working; the share card shows the same card, and its text says the same.
 {
