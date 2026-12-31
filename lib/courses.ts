@@ -137,6 +137,26 @@ export async function loadCoursesForGroup(supabase: any, groupId: string): Promi
     );
 }
 
+/** The name every course screen shows: the course's own data first, as Create Game and New Round read it. */
+const shown = (r: { name?: string | null; data?: any }): string => String(r.data?.name || r.name || "").trim();
+/** 212.216: a course list whose choice is kept as TEXT (a tee time's course). The course's own name, and when two of the club's courses share it, the
+ * club or the place after it, so they can be told apart — here and when the game is made from the tee time (courseOfChoice). A to Z. */
+export function courseChoices<T extends { name?: string | null; club?: string | null; location?: string | null; data?: any }>(rows: T[]): { value: string; row: T }[] {
+  const named = rows.filter((r) => shown(r)), low = (x: string) => x.trim().toLowerCase();
+  const count = (xs: string[]) => { const m = new Map<string, number>(); xs.forEach((x) => m.set(low(x), (m.get(low(x)) ?? 0) + 1)); return m; };
+  const names = count(named.map(shown)), full = (r: T) => courseLabel({ club: r.club ?? r.data?.club, name: shown(r) }), fulls = count(named.map(full));
+  const seen = new Set<string>();
+  return named.map((r) => {
+    const name = shown(r); if (names.get(low(name)) === 1) return { value: name, row: r };
+    const label = full(r), where = String(r.location || "").trim();
+    return { value: label !== name && fulls.get(low(label)) === 1 ? label : where ? `${name} (${where})` : name, row: r };
+  }).filter((c) => !seen.has(low(c.value)) && seen.add(low(c.value))).sort((a, b) => a.value.localeCompare(b.value, undefined, { sensitivity: "base" }));
+}
+/** The course a tee time's text means; an older tee time has just the name. */
+export function courseOfChoice<T extends { name?: string | null; club?: string | null; location?: string | null; data?: any }>(rows: T[], value: string | null | undefined): T | undefined {
+  return value ? courseChoices(rows).find((c) => c.value === value)?.row ?? rows.find((r) => r.name === value || shown(r) === value) : undefined;
+}
+
 // Ensure a course (by id) is linked to a group. Safe to call repeatedly.
 export async function linkCourseToGroup(supabase: any, groupId: string, courseId: string, addedBy: string | null): Promise<void> {
   const { error } = await supabase.from("group_courses").upsert(

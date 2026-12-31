@@ -27,7 +27,7 @@ const baseGame = (o: Partial<Game> = {}): Game => ({
 
 // Frozen pre-extraction implementations copied from 177.47 runtime logic.
 function oldFormatPatch(game: Game, next: Game["game_type"]): Record<string, unknown> {
-  const suggested = next === "fourball" ? 90 : next === "trifecta" ? 85 : 100;   // 212.215: four-ball 90 (was 85)
+  const suggested = next === "fourball" || next === "trifecta" ? 90 : 100;   // 212.215, 212.216: both 90 (were 85)
   const patch: Record<string, unknown> = { game_type: next, allowance_pct: suggested };
   if (next === "trifecta" && !game.team_score_mode) patch.team_score_mode = "best_ball";
   if (next === "trifecta" && game.trifecta_scoring !== "match") patch.trifecta_scoring = "match"; // 183.0: one rule; baseline mirrors it

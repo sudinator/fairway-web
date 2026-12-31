@@ -138,6 +138,8 @@
   "group_roster(uuid)": "authenticated",
   "invite_tee_time_members(uuid,uuid[],boolean)": "authenticated",
   "is_admin()": "authenticated",
+  "is_club_admin_correcting(uuid)": "authenticated",
+  "is_game_club_admin(uuid)": "authenticated",
   "is_game_member(uuid)": "authenticated",
   "is_game_organizer(uuid)": "authenticated",
   "is_group_admin(uuid,uuid)": "authenticated",
@@ -536,6 +538,12 @@
    "roles": "public",
    "using": "is_admin()"
   },
+  "game_alt_shot_scores.club_admins_read_team_scores": {
+   "check": null,
+   "cmd": "r",
+   "roles": "authenticated",
+   "using": "is_game_club_admin(game_id)"
+  },
   "game_alt_shot_scores.drafts_private": {
    "check": "game_announced_or_mine(game_id)",
    "cmd": "*",
@@ -565,6 +573,18 @@
    "cmd": "r",
    "roles": "public",
    "using": "can_see_game(game_id)"
+  },
+  "game_players.admins_correct_ended_scores": {
+   "check": "((EXISTS ( SELECT 1\n   FROM games g\n  WHERE ((g.id = game_players.game_id) AND (g.status = 'ended'::text)))) AND (is_admin() OR is_game_club_admin(game_id)))",
+   "cmd": "w",
+   "roles": "authenticated",
+   "using": "((EXISTS ( SELECT 1\n   FROM games g\n  WHERE ((g.id = game_players.game_id) AND (g.status = 'ended'::text)))) AND (is_admin() OR is_game_club_admin(game_id)))"
+  },
+  "game_players.club_admins_read_players": {
+   "check": null,
+   "cmd": "r",
+   "roles": "authenticated",
+   "using": "is_game_club_admin(game_id)"
   },
   "game_players.drafts_private": {
    "check": "game_announced_or_mine(game_id)",
@@ -633,10 +653,10 @@
    "using": "((auth.uid() = user_id) OR (EXISTS ( SELECT 1\n   FROM games g\n  WHERE ((g.id = game_players.game_id) AND (g.created_by = auth.uid())))))"
   },
   "game_players.scoring_holder_can_update": {
-   "check": "(EXISTS ( SELECT 1\n   FROM games g\n  WHERE ((g.id = game_players.game_id) AND (game_players.tee_group IS NOT NULL) AND (g.status IS DISTINCT FROM 'ended'::text) AND (game_players.tee_group = ANY (g.organizer_scoring_groups)) AND (COALESCE(((g.organizer_scoring_holders ->> (game_players.tee_group)::text))::uuid, g.created_by) = auth.uid()))))",
+   "check": "(EXISTS ( SELECT 1\n   FROM games g\n  WHERE ((g.id = game_players.game_id) AND (game_players.tee_group IS NOT NULL) AND (g.status IS DISTINCT FROM 'ended'::text) AND (game_players.tee_group = ANY (g.organizer_scoring_groups)) AND (COALESCE(((g.organizer_scoring_holders ->> (game_players.tee_group)::text))::uuid, g.created_by) = auth.uid()) AND ((g.created_by = auth.uid()) OR is_admin() OR is_game_club_admin(g.id)))))",
    "cmd": "w",
    "roles": "authenticated",
-   "using": "(EXISTS ( SELECT 1\n   FROM games g\n  WHERE ((g.id = game_players.game_id) AND (game_players.tee_group IS NOT NULL) AND (g.status IS DISTINCT FROM 'ended'::text) AND (game_players.tee_group = ANY (g.organizer_scoring_groups)) AND (COALESCE(((g.organizer_scoring_holders ->> (game_players.tee_group)::text))::uuid, g.created_by) = auth.uid()))))"
+   "using": "(EXISTS ( SELECT 1\n   FROM games g\n  WHERE ((g.id = game_players.game_id) AND (game_players.tee_group IS NOT NULL) AND (g.status IS DISTINCT FROM 'ended'::text) AND (game_players.tee_group = ANY (g.organizer_scoring_groups)) AND (COALESCE(((g.organizer_scoring_holders ->> (game_players.tee_group)::text))::uuid, g.created_by) = auth.uid()) AND ((g.created_by = auth.uid()) OR is_admin() OR is_game_club_admin(g.id)))))"
   },
   "game_players.see co-players": {
    "check": null,

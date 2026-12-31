@@ -1,5 +1,5 @@
 "use client";
-import { skipSaveNumbersAhead } from "@/lib/save-numbers";
+import { setCorrecting as saysCorrecting, skipSaveNumbersAhead } from "@/lib/save-numbers";
 import { hit, must, quiet, readOr } from "@/lib/db-read";
 import { write } from "@/lib/db-write";
 import { announce } from "@/lib/announce";
@@ -91,7 +91,7 @@ import { applyTeamGroupSlotMove, balancedTeamGroups, balancedTeamMatchups, rando
 import { notifyError, notifyInfo } from "@/components/toast";
 import { buildLegs, legResult, teamTally, fmtPt, legPoints, DEFAULT_LEG_CONFIG } from "@/lib/legs";
 import type { LegConfig, Leg } from "@/lib/legs";
-import { loadCoursesForGroup, courseLabel, type Course, type CourseTee } from "@/lib/courses";
+import { loadCoursesForGroup, courseLabel, courseOfChoice, type Course, type CourseTee } from "@/lib/courses";
 import { loadSetupDraft, saveSetupDraft, clearSetupDraft, draftHasProgress, draftAgeLabel, type SetupDraft } from "@/lib/setup-draft";
 import { buildGameSetupDraft, toLegacySetupData } from "@/lib/game-setup-draft";
 import { autoSplitFlights, flightForIndex, flightRangeLabel, flightTagColor, type FlightBand } from "@/lib/flights";
@@ -119,7 +119,8 @@ const supabase = createClient();
 import type { Game, Player, GameSeed } from "@/lib/game-types";
 export type { GameSeed } from "@/lib/game-types";
 import { teamAccent, teamColour, TEAM_COLOR_BY_NAME } from "@/lib/game-colors";
-import { TeamTag } from "@/components/game/team-tag";
+import { FixAScore } from "@/components/game/fix-a-score";
+import { TeamHead } from "@/components/game/team-tag";
 import type { ReplaceCandidate } from "@/components/game/replace-player";
 import { GroupTimesFor, useGroupTimes, groupTime, TeeOutLine } from "@/components/game/group-times";
 import { EarlyEndMatches } from "@/components/game/early-end-matches";
@@ -284,6 +285,7 @@ export default function Tournaments({
         user={user}
         displayName={displayName}
         isAdmin={!!isAdmin}
+        adminOfClub={isGroupAdmin ? activeGroupId : null}
         onBack={() => { clearActiveGame(); setView("list"); onExitOpenGame?.(); }}
         onOpenCompetition={(id) => { clearActiveGame(); setView("list"); setListMode("cups"); setCompetitionId(id); }}
       />
@@ -355,7 +357,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
   // Handicap allowance % (playing handicap = allowance% of course handicap).
   // Starts at the format's own figure (GC.defaultAllowanceFor). Resets to the standard when the
   // format changes; editable any time.
-  const seededAllowance = seed?.gameType === "alt_shot" || seed?.gameType === "fourball" ? GC.defaultAllowanceFor(seed.gameType) : 100;
+  const seededAllowance = seed?.gameType && seed.gameType !== "lowdown" ? GC.defaultAllowanceFor(seed.gameType as GC.GameTypeOpt) : 100;   // a Lowdown's follows its team size, set below
   const [allowancePct, setAllowancePct] = useState(seededAllowance);
   // Keep the custom allowance editor as text while the user is typing so deleting
   // the value can leave a genuinely blank field. Blank means no custom override
@@ -572,7 +574,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
   useEffect(() => {
     if (resumedRef.current) return;
     if (!seed?.course || pickedFav || favorites.length === 0) return;
-    const f = favorites.find((x) => x.name === seed.course);
+    const f = courseOfChoice(favorites, seed.course);   // 212.216: by the same text the tee time's own list uses
     if (f) { setPickedFav(f); setTeeIdx(defaultTeeIdx(f.tees, effectiveGroupId(activeGroupId) === TGC_GROUP_ID)); }
   }, [seed, favorites, pickedFav, activeGroupId]);
   useEffect(() => {
@@ -798,7 +800,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
   const session = seed?.competitionSession ?? null;
   const oneStep = isOneStep(gameType as GC.GameTypeOpt);
   // 212.195: the Cup side after each name on the Players step too — the hint says "Red: untick 1", so show who is Red
-  const cupSideTag = (id: string) => { const k = seed?.participantTeams?.[id]; if (k !== "A" && k !== "B") return null; const i = k === "A" ? 0 : 1; const name = i ? team2 : team1; return { key: k, name, colour: teamColour({ name, color: teamColours[i] }, i) }; };
+  const cupSide = (id: string) => { const k = seed?.participantTeams?.[id]; if (k !== "A" && k !== "B") return null; const i = k === "A" ? 0 : 1; const name = i ? team2 : team1; return { key: k as string, at: i, name, colour: teamColour({ name, color: teamColours[i] }, i) }; };
   // The steps in order — the step bar, Back and Continue all follow this one list.
   const createSteps = createSectionsFor(oneStep ? (gameType as GC.GameTypeOpt) : "stableford");
   // 212.41: a step is ticked only once you've been to it — Format and Players used to show ✓ before you'd seen them
@@ -1498,15 +1500,19 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
             </div>
           )}
           {/* 212.181: a Cup session lists the Cup's roster only (owner: players who didn't RSVP can still be added — from the roster, never the whole club) */}
-          {groupRoster.filter((p) => !outIds.has(p.id) && (!seed?.competitionSession || (seed.rosterIds ?? seed.memberIds).includes(p.id) || p.id === user.id)).map((p) => {
+          {groupRoster.filter((p) => !outIds.has(p.id) && (!seed?.competitionSession || (seed.rosterIds ?? seed.memberIds).includes(p.id) || p.id === user.id)).map((p) => ({ p, side: session ? cupSide(p.id) : null }))
+            // 212.216 (owner, mockup C): the two teams one under the other, each under its name — the tee stays on every player's row
+            .sort((x, y) => (session ? (x.side?.at ?? 2) - (y.side?.at ?? 2) : 0)).map(({ p, side }, i, all) => {
+            const head = session && (i === 0 || all[i - 1].side?.key !== side?.key) ? (side ?? { name: "Not on a team", colour: C.sage }) : null;
             const isMe = p.id === user.id;
             const checked = picked(p);
             const playerIndex = isMe ? idxVal : (hcpOverrides[p.id] ?? p.handicap_index);
             const resolved = checked ? resolveDraftTee(p.id, playerIndex) : null;
             const overrideIdx = teeAssignments.player[p.id];
             return (
+              <React.Fragment key={p.id}>
+              {head ? <TeamHead team={head} n={all.filter((x) => x.side?.key === side?.key && picked(x.p)).length} style={{ fontSize: 14, padding: "8px 12px", marginTop: i ? 12 : 0 }} /> : null}
               <div
-                key={p.id}
                 style={{
                   padding: "12px",
                   borderBottom: `1px solid ${C.borderGreen}`,
@@ -1526,7 +1532,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
                   />
                   <Avatar src={p.avatar_url} name={p.display_name} size={32} />
                   <span style={{ flex: 1, minWidth: 0, color: C.cream, fontWeight: 700, fontSize: 15 }}>
-                    {p.display_name}{isMe ? " (you)" : ""}{session ? <TeamTag team={cupSideTag(p.id)} /> : null}
+                    {p.display_name}{isMe ? " (you)" : ""}
                     {checked && resolved ? (
                       <span style={{ display: "block", color: C.sage, fontSize: 11, fontWeight: 500, marginTop: 2 }}>
                         {resolved.tee.name} · {teeSourceLabel(resolved.source, resolved.flight)}
@@ -1559,6 +1565,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
                   </div>
                 ) : null}
               </div>
+              </React.Fragment>
             );
           })}
         </div>
@@ -1961,7 +1968,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
             </div>
           </div>
           <div style={{ color: C.sage, fontSize: 11, marginTop: 6 }}>
-            Players play off this percentage of their course handicap. 100% for singles/Stableford/Skins, 90% for four-ball. The lower handicap still plays off the difference in match formats.
+            Players play off this percentage of their course handicap. 100% for singles/Stableford/Skins, 90% for four-ball and trifecta. The lower handicap still plays off the difference in match formats.
           </div>
         </div>
         {/* 18 / front nine / back nine. Renders nothing on a nine-hole course, where there is one
@@ -2199,6 +2206,7 @@ function GameRoom({
   user,
   displayName,
   isAdmin,
+  adminOfClub,
   onBack,
   onOpenCompetition,
 }: {
@@ -2208,6 +2216,8 @@ function GameRoom({
   user: any;
   displayName: string;
   isAdmin?: boolean;
+  /** 212.216: the open club, when the member is one of its admins */
+  adminOfClub?: string | null;
   onBack: () => void;
   onOpenCompetition: (id: string) => void;
 }) {
@@ -2357,7 +2367,8 @@ function GameRoom({
   // 212.150 (0248): a taken-over group is held by the organizer OR a system admin — whoever took it last
   const holderOf = (grp: number | null | undefined) => (grp == null ? null : game?.organizer_scoring_holders?.[String(grp)] ?? game?.created_by ?? null);
   const iHold = (grp: number | null | undefined) => organizerHolds(grp) && holderOf(grp) === user.id;
-  const canManageScoring = iAmOrganizer || !!isAdmin;
+  // 212.216 (owner, Dec 31: "it is after all their club"): and an admin of the game's own club (0272), live or ended
+  const canManageScoring = iAmOrganizer || !!isAdmin || (!!adminOfClub && game?.group_id === adminOfClub);
   const holderName = (grp: number | null | undefined) => { const h = holderOf(grp); const p = players.find((x) => x.user_id === h); return p?.display_name ?? (h === game?.created_by ? "The organizer" : "An admin"); };
   const myGroupHasMarker = teeGroupsInUse && myRow?.tee_group != null && (players.some((p) => p.tee_group === myRow!.tee_group && p.is_marker) || organizerHolds(myRow.tee_group));
   // Roll everyone up to the group card when group scoring turns ON, and drop
@@ -2392,11 +2403,13 @@ function GameRoom({
   })();
   const gameEnded = game?.status === "ended";
   // 212.54 (owner, Oct 27): after the game has ENDED, its organizer can switch on "Correct scores" and edit ANY score in any
-  // group — logged by the score audit — then re-post the players' rounds once they confirm. Nobody else can (0225).
+  // group — logged by the score audit — then re-post the players' rounds once they confirm (0225). 212.216: so can the club's admins and system admins (0272).
   const [correcting, setCorrecting] = useState(false);
-  const correctingScores = gameEnded && game?.created_by === user.id && correcting;
+  const correctingScores = gameEnded && canManageScoring && correcting;
   const correctingRef = React.useRef(false);
   correctingRef.current = correctingScores;
+  // 212.216: said with every save (a club admin's counts on a finished game only then); and what was held because the game had ended may go now
+  useEffect(() => { saysCorrecting(correctingScores); if (correctingScores) endedRejectedRef.current = false; return () => saysCorrecting(false); }, [correctingScores]);
   const viewedGroupLocked = teeGroupsInUse && cardPlayers.length > 0 && cardPlayers.some((p) => p.group_locked);
   const myGroupLocked = !!myRow?.group_locked;
   const iAmViewedMarker = !!myRow?.is_marker && myRow?.tee_group != null && myRow?.tee_group === viewGroup;
@@ -4647,33 +4660,35 @@ function GameRoom({
         <GameRecapCard game={game} players={players} altShotScores={altShotScores} userId={user.id} betStale={betStale}
           competition={competitionLink} onOpenCompetition={onOpenCompetition} />
       )}
-      {/* 212.150 (owner, Dec 13 — game 155630): on a LIVE game the organizer or an admin fixes a card by taking over the
-          group's scoring (one scorer at a time), fixing any score, putts or penalty, then handing it back */}
-      {roomTab === "play" && !isEnded && (isOrganizer || !!isAdmin) && teeGroupsInUse && !cardView && (
-        <div data-fix-live-score style={{ background: C.greenLight, border: `1px solid ${C.borderGreen}`, borderRadius: 14, padding: 14, marginTop: 16 }}>
-          <div style={{ color: C.cream, fontWeight: 800, fontSize: 14 }}>Need to fix a score?</div>
-          <div style={{ color: C.sage, fontSize: 12.5, marginTop: 6, lineHeight: 1.5 }}>
-            Open the Group Card, choose the group and take over its scoring — you can then change any player's score, putts or penalties. Hand it back when you're done; its scorer is told both times, and every change is logged.
-          </div>
+      {/* 212.150 (owner, Dec 13 — game 155630): on a LIVE game the organizer or an admin fixes a card by taking over the group's scoring (one scorer at a
+          time), then handing it back. 212.54: an ENDED game is corrected directly. 212.216 (owner, mockup D): one line until it's needed, and not
+          there at all for somebody who already keeps every group's score */}
+      {roomTab === "play" && !isEnded && canManageScoring && teeGroupsInUse && !cardView && !teeGroupList.every((n) => iHold(n) || (myRow?.is_marker && myRow.tee_group === n) || players.some((p) => p.tee_group === n && p.group_locked)) && (
+        <FixAScore kind="live">
+          <div style={{ color: C.sage, fontSize: 13, lineHeight: 1.5 }}>Take over a group&apos;s scoring, change what&apos;s wrong, then hand it back. Their scorer is told, and every change is logged.</div>
           {!primary ? <div data-fix-live-score-primary style={{ color: C.gold, fontSize: 12, marginTop: 6 }}>Taking over needs this device to be your scoring device — make it primary first.</div> : null}
-          <button onClick={() => setCardView(true)} style={{ ...btn(true), marginTop: 10, fontSize: 13 }}>Open the Group Card</button>
-        </div>
+          <button onClick={() => setCardView(true)} style={{ ...btn(true), width: "100%", minHeight: 44, marginTop: 10, fontSize: 13 }}>Open the Group Card</button>
+          {isOrganizer ? null : <ScoreHistory gameId={gameId} inTile />}
+        </FixAScore>
       )}
-      {/* 212.54: correcting an ENDED game's scores (the organizer only), then the re-post the organizer confirms */}
-      {roomTab === "play" && isEnded && isOrganizer && (
-        <div data-correct-scores style={{ background: C.greenLight, border: `1px solid ${correcting ? C.gold : C.borderGreen}`, borderRadius: 14, padding: 14, marginTop: 16 }}>
-          <div style={{ color: C.cream, fontWeight: 800, fontSize: 14 }}>{correcting ? "Correcting scores" : "Need to fix a score?"}</div>
-          <div style={{ color: C.sage, fontSize: 12.5, marginTop: 6, lineHeight: 1.5 }}>
-            {correcting
-              ? "Open the Group Card and tap any score, in any group, to change it. Every change is logged in Score history."
-              : "As the organizer you can correct any score after the game has ended. Every change is logged."}
+      {roomTab === "play" && isEnded && canManageScoring && (
+        <FixAScore kind="ended" busy={correcting}>
+          <div style={{ color: C.sage, fontSize: 13, lineHeight: 1.5 }}>
+            {correcting ? "Open the Group Card and tap any score, in any group, to change it. Every change is logged in Score history." : "You can correct any score. Every change is logged."}
           </div>
-          <button onClick={() => { setCorrecting((c) => !c); if (!correcting) setCardView(true); }} style={{ ...btn(!correcting), marginTop: 10, fontSize: 13 }}>
+          <button onClick={async () => {
+            if (correcting) { setCorrecting(false); void load(); return; }
+            // scores this phone kept because the game had ended would go out with the first correction: only if he says so
+            const kept = endedRejectedRef.current ? countPending() : 0;
+            if (kept && !(await askConfirm({ title: `Add the ${kept === 1 ? "score" : `${kept} scores`} kept on this phone?`, message: `The game had ended when ${kept === 1 ? "it" : "they"} arrived. Correcting scores adds ${kept === 1 ? "it" : "them"} now, in place of what is on the card.`, confirmLabel: "Add and correct", cancelLabel: "Not now" }))) return;
+            setCorrecting(true); setCardView(true);
+          }} style={{ ...btn(!correcting), ...(correcting ? { border: `1px solid ${C.sage}` } : null), width: "100%", minHeight: 44, marginTop: 10, fontSize: 13 }}>
             {correcting ? "Done correcting" : "✎ Correct scores"}
           </button>
-        </div>
+          {isOrganizer ? null : <ScoreHistory gameId={gameId} inTile />}{/* the organizer has it in Manage game, which nobody else can open */}
+        </FixAScore>
       )}
-      {roomTab === "play" && isEnded && isOrganizer && game.scores_corrected_at && (!game.rounds_reposted_at || game.scores_corrected_at > game.rounds_reposted_at) && (
+      {roomTab === "play" && isEnded && canManageScoring && game.scores_corrected_at && (!game.rounds_reposted_at || game.scores_corrected_at > game.rounds_reposted_at) && (
         <div data-repost-rounds style={{ background: "#5a3a10", border: `1px solid ${C.gold}`, borderRadius: 14, padding: 14, marginTop: 16 }}>
           <div style={{ color: "#f6d98a", fontWeight: 800, fontSize: 14 }}>Scores were corrected after the game ended</div>
           <div style={{ color: C.cream, fontSize: 13, marginTop: 6, lineHeight: 1.5 }}>
@@ -4973,7 +4988,7 @@ function GameRoom({
           <button onClick={() => setCardView(true)} style={{ ...btn(cardView), flex: 1, fontSize: 13 }}>Group Card</button>
         </div>
       )}
-      {roomTab === "setup" && (isOrganizer || isAdmin) && <ScoreHistory gameId={gameId} />}
+      {roomTab === "setup" && isOrganizer && <ScoreHistory gameId={gameId} />}
       {roomTab === "play" && cardView && (game.marker_user_id || myGroupHasMarker) && !isEnded && !(organizerHolds(myRow?.tee_group) && !iHold(myRow?.tee_group)) && (
         <div style={{ background: "#16302A", border: `1px solid ${C.borderCard}`, borderRadius: 12, padding: "12px 14px", marginTop: 10 }}>
           <div style={{ color: C.cream, fontSize: 13, fontWeight: 700 }}>Group scoring is on</div>
@@ -5062,9 +5077,10 @@ function GameRoom({
             groupLocked={correctingScores ? false : (viewedGroupLocked || gameEnded)}
             canClaim={primary && canClaimViewed}
             onClaimGroup={claimGroupMarker}
-            onReleaseGroup={releaseGroupMarker}
+            onReleaseGroup={iAmViewedMarker && !gameEnded ? releaseGroupMarker : undefined}
+            logsForOthers={iAmViewedMarker || iAmOrganizer || !!isAdmin}
             offline={offline}
-            onMarkOut={toggleNoShow}
+            onMarkOut={!gameEnded && (iAmOrganizer || isAdmin) ? toggleNoShow : undefined}
           />
           {/* 204.0: this group's Results card, directly under the scorecard — same component as the
               Results tab, header and pair boxes suppressed (the scorecard already names the group). */}

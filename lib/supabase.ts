@@ -1,7 +1,7 @@
 "use client";
 
 import { deviceIdentity } from "./device-identity";
-import { isScoreSave, nextSaveNumber, SAVE_WAIT_MS } from "./save-numbers";
+import { isScoreSave, isCorrecting, nextSaveNumber, SAVE_WAIT_MS } from "./save-numbers";
 import { scoringDeviceToken, markScoringDeviceRevoked } from "./scoring-device";
 
 import { createBrowserClient } from "@supabase/ssr";
@@ -45,6 +45,7 @@ export function createClient() {
         let signal = init?.signal, timer: ReturnType<typeof setTimeout> | undefined;
         if (token && isScoreSave(url)) {
           headers.set("x-bnn-save-seq", String(nextSaveNumber()));
+          if (isCorrecting()) headers.set("x-bnn-correcting", "1");
           if (!signal) { const stop = new AbortController(); signal = stop.signal; timer = setTimeout(() => stop.abort(), SAVE_WAIT_MS); }
         }
         let response: Response;

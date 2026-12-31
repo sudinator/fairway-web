@@ -87,17 +87,18 @@ import type { TrifectaRowSide } from "@/lib/golf";
 import { inTheGame, type Game, type Player } from "@/lib/game-types";
 import { singlesTeamStandings, foursomeTeamStandings, trifectaResults, membersOf, altShotInputsFor, fmtPoints } from "@/lib/game-results";
 import { teamAccent, teamColour, TEAM_COLOR_BY_NAME } from "@/lib/game-colors";
+import { TeamBar, TeamKey } from "@/components/game/team-tag";
 import { addPairing as nextPairingAdd, removePairing as nextPairingRemove, addFoursome as nextFoursomeAdd, removeFoursome as nextFoursomeRemove, renameFoursome as nextFoursomeRename, assignFoursomePlayer, unassignFoursomePlayer, deriveTeeGroupsFromFoursomes } from "@/lib/game-structure";
 
 const supabase = createClient();
 
-export function ScoreHistory({ gameId }: { gameId: string }) {
+export function ScoreHistory({ gameId, inTile = false }: { gameId: string; /** on a green tile the button needs its edge */ inTile?: boolean }) {
   const [open, setOpen] = useState(false);
   const [rows, setRows] = useState<any[] | null>(null);
   const [loading, setLoading] = useState(false);
   const toggle = async () => {
     const next = !open; setOpen(next);
-    if (next && rows === null) {
+    if (next) {   // 212.216: every time it is opened, so a correction just made is in it
       setLoading(true);
       // bounded: function returns at most 1,000 (latest edits, by design)
       const data = await readOr(supabase.rpc("admin_score_audit", { p_game: gameId }), "Couldn't load the score history", null);
@@ -111,7 +112,7 @@ export function ScoreHistory({ gameId }: { gameId: string }) {
   const fieldLabel: Record<string, string> = { score: "score", putts: "putts", penalties: "pen" };
   return (
     <div style={{ marginTop: 12 }}>
-      <button onClick={toggle} style={{ ...btn(false), fontSize: 12, padding: "8px 12px", width: "100%" }}>
+      <button onClick={toggle} style={{ ...btn(false), ...(inTile ? { border: `1px solid ${C.sage}`, minHeight: 44 } : null), fontSize: 12, padding: "8px 12px", width: "100%" }}>
         {open ? "▴" : "▾"} Score history
       </button>
       {open && (
@@ -147,6 +148,7 @@ export function SkinsView({ game, players, user, isCreator, mode, onChanged }: {
   const shortOf = shortNamer(players);
   const firstName = (uid: string) => shortOf(playerOf(uid), "—");
   const teamName = (key: string | null | undefined) => teams?.find((t) => t.key === key)?.name || "—";
+  const barOf = (key: string | null | undefined) => { const i = teams?.findIndex((t) => t.key === key) ?? -1; return i < 0 ? null : { name: teams![i].name, colour: teamColour(teams![i], i) }; };   // 212.216
   const skinPlayerOf = (uid: string): SkinPlayer | null => {
     const p = playerOf(uid);
     return p ? { id: pkey(p), name: p.display_name, gross: p.scores || [], ch: chBasis(p, game.course_par, game.holes_meta?.length), noShow: !!p.no_show || !!p.plays_along } : null;
@@ -306,13 +308,14 @@ export function SkinsView({ game, players, user, isCreator, mode, onChanged }: {
             <span style={{ color: "#F2C28A", fontSize: 13 }}>{carrying} unresolved skin{carrying > 1 ? "s" : ""} carrying across 1:1 skins matches</span>
           </div>
         )}
+        {isTeamSkins && teams ? <TeamKey teams={teams.map((t, i) => ({ name: t.name, colour: teamColour(t, i) }))} /> : null}
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
           {[...players].sort((a, b) => (totals[pkey(b)] || 0) - (totals[pkey(a)] || 0)).map((p) => {
             const n = totals[pkey(p)] || 0;
             return <div key={p.id} style={{ flex: 1, minWidth: 130, background: p.user_id === user.id ? C.greenMid : C.greenLight, borderRadius: 12, padding: "10px 14px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
               <span style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
                 <Avatar src={p.avatar_url} name={p.display_name} size={26} />
-                <span style={{ color: C.cream, fontWeight: 700, fontSize: 13, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.display_name}{p.user_id === user.id ? " (you)" : ""}{isTeamSkins && p.team ? ` · ${teamName(p.team)}` : ""}</span>
+                <span style={{ color: C.cream, fontWeight: 700, fontSize: 13, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{isTeamSkins ? <TeamBar team={barOf(p.team)} /> : null}{p.display_name}{p.user_id === user.id ? " (you)" : ""}</span>
               </span>
               <span style={{ color: n > 0 ? C.sage : C.cream, fontWeight: 800, fontSize: 20, fontFamily: "Georgia, serif", marginLeft: 8 }}>{fmtSkins(n)}</span>
             </div>;
@@ -321,7 +324,7 @@ export function SkinsView({ game, players, user, isCreator, mode, onChanged }: {
         {matchCards.map(({ idx, pa, pb, result }) => (
           <div key={idx} style={{ background: C.greenLight, borderRadius: 12, padding: 14, marginTop: 12, border: pa.id === myKey || pb.id === myKey ? `1px solid ${C.gold}` : "none" }}>
             <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
-              <div style={{ color: C.cream, fontWeight: 800, fontSize: 15 }}>{pa.name}{isTeamSkins ? ` (${teamName(playerOf(pa.id)?.team)})` : ""} <span style={{ color: C.sage, fontWeight: 500 }}>vs</span> {pb.name}{isTeamSkins ? ` (${teamName(playerOf(pb.id)?.team)})` : ""}</div>
+              <div style={{ color: C.cream, fontWeight: 800, fontSize: 15 }}>{isTeamSkins ? <TeamBar team={barOf(playerOf(pa.id)?.team)} /> : null}{pa.name} <span style={{ color: C.sage, fontWeight: 500 }}>vs</span> {isTeamSkins ? <TeamBar team={barOf(playerOf(pb.id)?.team)} /> : null}{pb.name}</div>
               <div style={{ flex: 1 }} />
               <div style={{ color: C.cream, fontWeight: 800, fontFamily: "Georgia, serif", whiteSpace: "nowrap" }}>{fmtSkins(result.skinsBySide[pa.id] || 0)}–{fmtSkins(result.skinsBySide[pb.id] || 0)}</div>
             </div>
@@ -413,8 +416,8 @@ export function MatchSetupBuilder({ game, players, teams, blocked, blockedReason
 
   const playerByKey = (key: string) => players.find((p) => pkey(p) === key) || null;
   const playingHandicap = (p: Player) => applyAllowance(chBasis(p, game.course_par, game.holes_meta?.length), game.allowance_pct ?? 100);
-  // 212.184: the team after the name in the pickers too (each side's picker already lists only that team)
-  const optionLabel = (p: Player) => `${p.display_name}${isTeam && p.team ? ` · ${(teams || []).find((t) => t.key === p.team)?.name || p.team}` : ""} · PH ${playingHandicap(p)}`;
+  // 212.216: no team after the name — each picker sits under its team's name and lists only that team, and so do the unassigned
+  const optionLabel = (p: Player) => `${p.display_name} · PH ${playingHandicap(p)}`;
   const used = new Set(drafts.flatMap((pair) => [pair.a, pair.b]).filter(Boolean));
   const unassigned = activePlayers.filter((p) => !used.has(pkey(p)));
   const readyCount = drafts.filter((pair) => pair.a && pair.b && pair.a !== pair.b).length;

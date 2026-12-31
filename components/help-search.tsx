@@ -215,6 +215,7 @@ const FAQ: Faq[] = [
       "Open the same hole on the Scorecard.",
       "Re-enter the correct strokes; it overwrites the old value.",
       "If a marker is keeping score, ask them to fix it, or take over scoring.",
+      "The game is over? The organizer or a club admin can still correct it: open the game, then tap 'Need to fix a score?'.",
     ],
   },
   {

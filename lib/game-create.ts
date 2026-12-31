@@ -142,13 +142,14 @@ export function buildGamePayload(o: GamePayloadOpts) {
  *
  * The handicap allowance a format starts at when it is chosen. Alternate shot is 50% of the partners' COMBINED course
  * handicaps — one ball in play, so half the strokes. Four-ball is match play: 90%, USGA Appendix C (212.215, owner,
- * Dec 31; it was 85%, the figure for four-ball STROKE play). Trifecta 85%; everything else 100%.
+ * Dec 31; it was 85%, the figure for four-ball STROKE play). A trifecta is that four-ball plus two singles off one card: 90% too (212.216, owner:
+ * "yes 90% default works for Trifecta"). Everything else 100%.
  * The one place these figures live: Create, a Ryder Cup session's game and Manage Game's format change all read them here.
  */
 export function defaultAllowanceFor(gameType: GameTypeOpt): number {
   // 212.141: a Lowdown's default is set from its scores-that-count and team size (lib/lowdown lowdownDefaultAllowance);
   // 90 here is its starting point — best 2 of 3, the Create screen's default.
-  return gameType === "alt_shot" ? 50 : gameType === "fourball" || gameType === "lowdown" ? 90 : gameType === "trifecta" ? 85 : 100;
+  return gameType === "alt_shot" ? 50 : gameType === "fourball" || gameType === "trifecta" || gameType === "lowdown" ? 90 : 100;
 }
 
 /** 212.141: the Lowdown settings Create saves (undefined for every other format). */

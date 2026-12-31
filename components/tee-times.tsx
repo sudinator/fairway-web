@@ -11,7 +11,8 @@ import { shortNamer } from "@/lib/short-names";
 
 import React, { useEffect, useState, useCallback } from "react";
 import { createClient } from "@/lib/supabase";
-import { C, courseHandicap, effectiveGroupId } from "@/lib/golf";
+import { C, effectiveGroupId } from "@/lib/golf";
+import { courseChoices, loadCoursesForGroup } from "@/lib/courses";
 import { DEFAULT_KINDS, defaultKind, kindOf as kindOfClub, kindsFor, type TeeKind } from "@/lib/tee-kinds";
 import type { GameSeed } from "@/lib/game-types";
 import { checkPlan, halfFilled, planToLineup, type PairingsPlan } from "@/lib/cup-pairings";
@@ -108,7 +109,6 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
   const [inviteMorePicked, setInviteMorePicked] = useState<Set<string>>(new Set());
   const [dutiesOpen, setDutiesOpen] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
-  const [courseData, setCourseData] = useState<Record<string, { slope: number; rating: number; par: number }>>({});
   const [activity, setActivity] = useState<any[]>([]);
   const [copied, setCopied] = useState(false);
   const [remindCopied, setRemindCopied] = useState(false);
@@ -130,15 +130,14 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
       const list = await fetchAll<any>((f, t) => supabase.from("tee_times").select("*").eq("group_id", activeGroupId).order("play_date", { ascending: false }).order("id").range(f, t)) as TeeTime[];
       const ids = list.map((t) => t.id), gameIds = Array.from(new Set(list.map((t) => t.game_id).filter(Boolean))) as string[], invIds = list.filter((t) => t.invite_only).map((t) => t.id);
       const inIds = <T,>(table: string, col: string, of: string[]): Promise<T[]> => (of.length ? fetchAllIn<T>(supabase, table, col, of) : Promise.resolve([]));
-      const [games, rs, sessions, invited, club, cs, roster, fc, act] = await Promise.all([
+      const [games, rs, sessions, invited, club, cs, roster, act] = await Promise.all([
         inIds<any>("games", "id", gameIds), inIds<Rsvp>("tee_time_rsvps", "tee_time_id", ids),
         inIds<CupSessionLite>("competition_sessions", "tee_time_id", ids),   // 212.177: the Cup a tee time is for, and the session it feeds
         inIds<{ tee_time_id: string; user_id: string }>("tee_time_invites", "tee_time_id", invIds),   // 212.179: who is invited to the invite-only ones
         must(supabase.from("groups").select("tee_kinds").eq("id", activeGroupId).maybeSingle()),
         must(supabase.from("competitions").select("id, name, status, created_by").eq("group_id", activeGroupId)),   // bounded: one club's Cups
         must(rpcAll<any>(supabase, "group_roster", { p_group: activeGroupId }, "id")),
-        // these two don't decide who is playing: without them the course handicaps or the history wait, and sign-ups still work
-        readOr(supabase.from("favorite_courses").select("name, data").eq("group_id", effectiveGroupId(activeGroupId)), "Couldn't load the course handicaps", null),   // bounded: one club's course library
+        // this doesn't decide who is playing: without it the history waits, and sign-ups still work
         readOr(supabase.from("group_activity").select("*").eq("group_id", activeGroupId).like("action", "tt%").order("created_at", { ascending: false }).limit(300), "Couldn't load the sign-up history", null),
       ]);
       const cups = (cs || []) as CupLite[], cupIds = cups.map((c) => c.id);
@@ -147,15 +146,6 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
       for (const r of (cp || []) as { competition_id: string; user_id: string }[]) (rosters[r.competition_id] ||= new Set()).add(r.user_id);
       const inv: Record<string, string[]> = {};
       for (const r of invited) (inv[r.tee_time_id] ||= []).push(r.user_id);
-      const cmap: Record<string, { slope: number; rating: number; par: number }> = {};
-      (fc || []).forEach((row: any) => {
-        const d = row?.data || {};
-        let holes = d.holes; const tees = Array.isArray(d.tees) ? d.tees : [];
-        if ((!holes || !holes.length) && tees.length) { const t = tees.find((x: any) => x.holes && x.holes.length); if (t) holes = t.holes; }
-        const tee = tees[0];
-        const par = Array.isArray(holes) ? holes.reduce((sum: number, h: any) => sum + (h.par || 0), 0) : (d.par || null);
-        if (tee && tee.rating != null && tee.slope != null && par) cmap[row.name] = { slope: Number(tee.slope), rating: Number(tee.rating), par: Number(par) };
-      });
       return () => {
         const ended = games.filter((g: any) => g.status === "ended");   // a tee time linked to a FINISHED game is done regardless of its date
         clubKinds = kindsFor((club as { tee_kinds?: unknown } | null)?.tee_kinds); setKinds(clubKinds);
@@ -164,7 +154,7 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
         setEndedGames(Object.fromEntries(ended.map((g: any) => [g.id, { name: String(g.name || ""), game_type: String(g.game_type || "") }])));
         setCupNames(Object.fromEntries(cups.map((c) => [c.id, c.name]))); setCupOwners(Object.fromEntries(cups.map((c) => [c.id, c.created_by ?? null]))); setCupRosters(rosters);
         setMembers(((roster || []) as any[]).map((m) => ({ id: m.id, display_name: m.display_name, avatar_url: m.avatar_url, handicap_index: m.handicap_index })));
-        if (fc) setCourseData(cmap); if (act) setActivity(act as any[]);
+        if (act) setActivity(act as any[]);
       };
     });
     setLoading(false);
@@ -317,7 +307,7 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
     }
     setBusy(false); await load();
   }
-  const copyExport = async (tt: TeeTime) => { if (locked()) return; try { await navigator.clipboard.writeText(teeExport(tt, inList(tt.id), memberOf, courseData, activeGroupName)); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { /* clipboard unavailable */ } };
+  const copyExport = async (tt: TeeTime) => { if (locked()) return; try { await navigator.clipboard.writeText(teeExport(tt, inList(tt.id), memberOf, activeGroupName)); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { /* clipboard unavailable */ } };
   const copyReminder = async (tt: TeeTime) => {
     if (locked()) return;
     const respondedIds = new Set(rsvpsFor(tt.id).map((r) => r.user_id));
@@ -439,8 +429,6 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
     const memberRow = (r: Rsvp, showOrg: boolean, wait?: boolean) => {
       const m = memberOf(r.user_id);
       const name = m?.display_name || "Member";
-      const cdSel = courseData[sel.course || ""];
-      const chSel = cdSel && m?.handicap_index != null ? courseHandicap(Number(m.handicap_index), cdSel.slope, cdSel.rating, cdSel.par) : null;
       return (
         <div key={r.user_id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderBottom: `1px solid ${C.borderCard}` }}>
           <Avatar src={m?.avatar_url || undefined} name={name} size={34} />
@@ -448,7 +436,7 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
             {/* 212.179 (owner: "my name in black … hard to read on a green background"): cream and sage on the green card */}
             <div style={{ fontSize: 14, fontWeight: 700, color: C.cream }}>{name}{r.user_id === user.id ? " (you)" : ""}</div>
             <div style={{ fontSize: 11, color: C.sage }}>
-              {m?.handicap_index != null ? `Idx ${m.handicap_index}${chSel != null ? ` · CH ${chSel}` : ""}` : "no idx"}
+              {m?.handicap_index != null ? `Idx ${m.handicap_index}` : "no idx"}
               {r.guest_names?.length && !canOrganizeTee ? ` · +${r.guest_names.length} guest: ${r.guest_names.join(", ")}` : ""}
             </div>
             {canOrganizeTee && r.guest_names?.length ? (
@@ -593,14 +581,14 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
         ) : detailTab === "signups" ? (
           <div>
             <div style={{ background: C.greenLight, borderRadius: 14, overflow: "hidden", display: "flex", marginBottom: 10 }}>
-              {[["In", ins.reduce((s, r) => s + 1 + (r.guest_names?.length || 0), 0), CHOICE.in.c], ["Maybe", maybes.length, CHOICE.maybe.c], ["Out", outs.length, CHOICE.out.c], ["Left", spotsLeft ?? "—", C.cream]].map(([l, n, col], i) => (
+              {[["In", teeField(ins, sel.max_spots).spots, CHOICE.in.c], ["Maybe", maybes.length, CHOICE.maybe.c], ["Out", outs.length, CHOICE.out.c], ["Left", spotsLeft == null ? "—" : Math.max(0, spotsLeft), C.cream]].map(([l, n, col], i) => (
                 <div key={l as string} style={{ flex: 1, textAlign: "center", padding: "12px 0", borderRight: i < 3 ? `1px solid ${C.line}` : "none" }}>
                   <div style={{ fontSize: 22, fontWeight: 800, fontFamily: "Georgia, serif", color: col as string }}>{n as any}</div>
                   <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: 0.6, color: C.sage, textTransform: "uppercase" }}>{l}</div>
                 </div>
               ))}
             </div>
-            {ins.length > 0 && <><Eyebrow>{`IN — ${ins.reduce((s, r) => s + 1 + (r.guest_names?.length || 0), 0)}${sel.max_spots != null ? ` OF ${sel.max_spots} SPOTS` : ""}`}</Eyebrow><div style={{ background: C.greenLight, borderRadius: 14, overflow: "hidden" }}>{ins.map((r) => memberRow(r, true, waitSet.has(r.user_id)))}</div></>}
+            {ins.length > 0 && <><Eyebrow>{/* 212.216: it read "3 OF 2 SPOTS" and "-1 left" with somebody on the waitlist */`IN — ${teeField(ins, sel.max_spots).spots}${sel.max_spots != null ? ` OF ${sel.max_spots} SPOTS` : ""}${waiting.length ? ` · ${waiting.reduce((n, r) => n + 1 + (r.guest_names?.length || 0), 0)} ON THE WAITLIST` : ""}`}</Eyebrow><div style={{ background: C.greenLight, borderRadius: 14, overflow: "hidden" }}>{ins.map((r) => memberRow(r, true, waitSet.has(r.user_id)))}</div></>}
             {maybes.length > 0 && <><Eyebrow>{`MAYBE (${maybes.length})`}</Eyebrow><div style={{ background: C.greenLight, borderRadius: 14, overflow: "hidden" }}>{maybes.map((r) => memberRow(r, true))}</div></>}
             {outs.length > 0 && <><Eyebrow>{`OUT (${outs.length})`}</Eyebrow><div style={{ background: C.greenLight, borderRadius: 14, overflow: "hidden" }}>{outs.map((r) => memberRow(r, true))}</div></>}
             {sel.invite_only && (() => {
@@ -831,7 +819,7 @@ function RsvpSheet({ tt, mine, spotsLeft, warn, busy, onClose, onSubmit }: {
 function CreateForm({ user, groupId, editing, existingSeqs, members, kinds, invited, lockedToCup, onCancel, onCreated }: {
   user: { id: string }; groupId: string; editing?: TeeTime | null; existingSeqs: number[]; members: Member[]; kinds: TeeKind[]; invited: string[]; lockedToCup?: boolean; onCancel: () => void; onCreated: () => void;
 }) {
-  const [courses, setCourses] = useState<string[]>([]);
+  const [courses, setCourses] = useState<string[]>([]);   // what a tee time stores: courseChoices
   const [kind, setKind] = useState(editing?.kind || defaultKind(kinds).k);
   // 212.179: "Who's it for" — the whole club, a Cup's roster, or people you pick
   const [audience, setAudience] = useState<"club" | "cup" | "invite">(editing?.invite_only ? "invite" : editing?.competition_id ? "cup" : "club");
@@ -861,10 +849,11 @@ function CreateForm({ user, groupId, editing, existingSeqs, members, kinds, invi
 
   useEffect(() => {
     (async () => {
-      // bounded: one club's course library
-      const data = await readOr(supabase.from("favorite_courses").select("name").eq("group_id", effectiveGroupId(groupId)), "Couldn't load the club's courses", []);
-      const names = Array.from(new Set(((data as any[]) || []).map((c) => c.name).filter(Boolean)));
-      setCourses(names);
+      // 212.216: the club's courses as every other screen reads them. This list still asked for courses by the club that FIRST added them, from before
+      // courses were shared between clubs, so a course another club had added first — Francis Byrne — was missing
+      const gid = effectiveGroupId(groupId);
+      const rows = gid ? await readOr(loadCoursesForGroup(supabase, gid).then((data) => ({ data, error: null })), "Couldn't load the club's courses", []) : [];
+      setCourses(courseChoices(rows).map((c) => c.value));
     })();
   }, [groupId]);
 
@@ -1040,6 +1029,8 @@ function CreateForm({ user, groupId, editing, existingSeqs, members, kinds, invi
       {label("Course")}
       <select value={course} onChange={(e) => setCourse(e.target.value)} style={{ ...inputStyle, width: "100%" }}>
         <option value="">— none —</option>
+        {/* a course that has since left the club's list stays on the tee times that have it */}
+        {course && !courses.includes(course) ? <option value={course}>{course}</option> : null}
         {courses.map((c) => <option key={c} value={c}>{c}</option>)}
       </select>
       {label("Max spots")}
@@ -1141,14 +1132,13 @@ function DutiesModal({ onClose }: { onClose: () => void }) {
 let teeMembers: { display_name?: string | null }[] = [];
 export function setTeeNameSet(m: { display_name?: string | null }[]) { teeMembers = m; }
 function shortName(n: string) { return shortNamer(teeMembers)(n, n); }
-function teeExport(tt: TeeTime, ins: Rsvp[], memberOf: (id: string) => Member | undefined, courseData: Record<string, { slope: number; rating: number; par: number }>, groupName: string): string {
-  const cd = courseData[tt.course || ""];
+function teeExport(tt: TeeTime, ins: Rsvp[], memberOf: (id: string) => Member | undefined, groupName: string): string {
   const { playing: field, waiting: wait, spots: used } = teeField(ins, tt.max_spots);
   const line = (r: Rsvp) => {
     const m = memberOf(r.user_id);
     const idx = m?.handicap_index;
-    const ch = cd && idx != null ? courseHandicap(Number(idx), cd.slope, cd.rating, cd.par) : null;
-    const hcp = idx != null ? `Idx ${idx}${ch != null ? ` · CH ${ch}` : ""}` : (ch != null ? `CH ${ch}` : "—");
+    // 212.216 (owner, Dec 31: "using what tees?"): the index only. A course handicap needs a tee, and nobody has picked one yet
+    const hcp = idx != null ? `Idx ${idx}` : "—";
     const g = r.guest_names?.length ? ` +${r.guest_names.length} guest: ${r.guest_names.join(", ")}` : "";
     return `${shortName(m?.display_name || "Member")} (${hcp})${g}`;
   };

@@ -1,3 +1,18 @@
+## 212.216.261231 — The owner's list of Dec 31: teams said once, Ryder Cup set-up in columns, club admins can fix scores
+**Two migrations: 0272_club_admins_fix_scores.sql, then 0273_club_story_at_nine.sql**, before the app. Contains 212.205 to 212.215. Staging first; production when the owner says.
+- **The team's name once** instead of after every player: Create Game's Players step (each team under its name; the tee choice is unchanged), the Groups screen (Red on the left of every match, each team under its name in the group cards), Pick my own for a Cup scramble or Lowdown, trifecta's singles choices, and the pickers that already sit under a team's name. It stays where a list mixes both teams and can't be split.
+- **Ryder Cup report: a table per team** (mockup B2), and best pairs per team. A Cup Colosseum's standings and team skins stay one ranking, with the team's colour in front of the name and a key above (B1).
+- **Ryder Cup session set-up**: "In this round" and "Plays along" are two columns, a checkbox per player with a gold border. Plays along lists only players without a match.
+- **Tee time course list**: the club's own courses, A to Z. It still read an old column (the club that FIRST added a course), so Francis Byrne and others were missing. Two courses with one name have their club after it. An older tee time keeps its course. ci/check_course_lists.py fails the build if a screen reads that column again.
+- **No course handicaps on tee times** or in the WhatsApp summary: nobody has picked a tee yet. The index stays.
+- **Ryder Cup page**: the sign-ups and waitlist show until the session's game is made, then one line with the tee time, then nothing once it's over; the "planned matches" notes go then too.
+- **"Need to fix a score?" is one line** until tapped, and isn't shown to somebody already keeping every group's score.
+- **Club admins** can take over scoring in their own club's live games, and correct an ended game and post its rounds again (system admins too). They see all of their club's games in the Games list. 0272: scores, stats and the clock only, own club only, checked on every save; the organizer is told when the rounds are posted again.
+- **Score history has team scores too** (scramble, alternate shot): they were never logged. Admins who aren't the organizer open it under "Need to fix a score?".
+- **Trifecta starts at 90%**, from a Ryder Cup session too (it was 85%, and 100% there). New games only.
+- **The club's year story goes out at 9 a.m. Eastern** with Season Wrapped, from Dec 31, 2027 (0273; it was noon). 2026's keeps its noon, whenever the migration is run.
+- Found while testing: a tee time with a waitlist read "3 of 2 spots" and "-1 left". Now "2 of 2 spots · 1 on the waitlist" and 0 left.
+
 ## 212.215.261231 — Four-ball starts at 90% (owner, Dec 31: "Yes do it")
 **No migration.** Contains 212.205 to 212.214 (last migration 0271). Staging first; production when the owner says.
 - BNN's four-ball is match play, and USGA's figure for that is 90% (Rules of Handicapping, Appendix C). BNN started it at 85%, which is the four-ball STROKE play figure.

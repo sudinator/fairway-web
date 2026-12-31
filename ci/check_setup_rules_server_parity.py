@@ -52,7 +52,7 @@ for needle, what in [('const isOrganizer = game.created_by === user.id;', "the o
     if needle not in t: bad.append(f"who: {what} (components/tournaments.tsx) — if this changes, change the server's rules and ci/assert-game-permissions.sql to match")
 if "BNN_ALLOWED" not in (R / "ci/assert-game-permissions.sql").read_text(encoding="utf-8"): bad.append("who: ci/assert-game-permissions.sql is missing its who-can-do-what matrix")
 # 212.54 (owner, Oct 27): after the END, the organizer corrects any score (0225) and re-posts on confirmation
-for needle, what in [('const correctingScores = gameEnded && game?.created_by === user.id && correcting;', "only the organizer, only after the end, can switch on correcting"),
+for needle, what in [('const correctingScores = gameEnded && canManageScoring && correcting;', "only the organizer or an admin (0272), only after the end, can switch on correcting"),
                      ('if (correctingRef.current) return false;   // 212.54', "while correcting, the organizer may save any row"),
                      ('groupLocked={correctingScores ? false : (viewedGroupLocked || gameEnded)}', "the Group Card unlocks only while correcting"),
                      ('if (!(await askConfirm("Re-post every player\'s round for this game from the corrected scores?"))) return;', "the re-post asks the organizer to confirm"),

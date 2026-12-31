@@ -83,9 +83,16 @@ begin
       -- 212.150 (0248, owner Dec 13): the holder of a taken-over tee group (organizer or system admin) scores that group only
       ('game_players'::text, 'scoring_holder_can_update'::text, 'PERMISSIVE'::text, 'authenticated'::text, 'UPDATE'::text, '(EXISTS ( SELECT 1
    FROM games g
-  WHERE ((g.id = game_players.game_id) AND (game_players.tee_group IS NOT NULL) AND (g.status IS DISTINCT FROM ''ended''::text) AND (game_players.tee_group = ANY (g.organizer_scoring_groups)) AND (COALESCE(((g.organizer_scoring_holders ->> (game_players.tee_group)::text))::uuid, g.created_by) = auth.uid()))))'::text, '(EXISTS ( SELECT 1
+  WHERE ((g.id = game_players.game_id) AND (game_players.tee_group IS NOT NULL) AND (g.status IS DISTINCT FROM ''ended''::text) AND (game_players.tee_group = ANY (g.organizer_scoring_groups)) AND (COALESCE(((g.organizer_scoring_holders ->> (game_players.tee_group)::text))::uuid, g.created_by) = auth.uid()) AND ((g.created_by = auth.uid()) OR is_admin() OR is_game_club_admin(g.id)))))'::text, '(EXISTS ( SELECT 1
    FROM games g
-  WHERE ((g.id = game_players.game_id) AND (game_players.tee_group IS NOT NULL) AND (g.status IS DISTINCT FROM ''ended''::text) AND (game_players.tee_group = ANY (g.organizer_scoring_groups)) AND (COALESCE(((g.organizer_scoring_holders ->> (game_players.tee_group)::text))::uuid, g.created_by) = auth.uid()))))'::text),
+  WHERE ((g.id = game_players.game_id) AND (game_players.tee_group IS NOT NULL) AND (g.status IS DISTINCT FROM ''ended''::text) AND (game_players.tee_group = ANY (g.organizer_scoring_groups)) AND (COALESCE(((g.organizer_scoring_holders ->> (game_players.tee_group)::text))::uuid, g.created_by) = auth.uid()) AND ((g.created_by = auth.uid()) OR is_admin() OR is_game_club_admin(g.id)))))'::text),
+      -- 212.216 (0272, owner Dec 31): and an admin of the game's own club; ended games corrected; read by him though he isn't in it
+      ('game_players'::text, 'admins_correct_ended_scores'::text, 'PERMISSIVE'::text, 'authenticated'::text, 'UPDATE'::text, '((EXISTS ( SELECT 1
+   FROM games g
+  WHERE ((g.id = game_players.game_id) AND (g.status = ''ended''::text)))) AND (is_admin() OR is_game_club_admin(game_id)))'::text, '((EXISTS ( SELECT 1
+   FROM games g
+  WHERE ((g.id = game_players.game_id) AND (g.status = ''ended''::text)))) AND (is_admin() OR is_game_club_admin(game_id)))'::text),
+      ('game_players'::text, 'club_admins_read_players'::text, 'PERMISSIVE'::text, 'authenticated'::text, 'SELECT'::text, 'is_game_club_admin(game_id)'::text, null::text),
       ('game_players'::text, 'tee_group_marker_can_update'::text, 'PERMISSIVE'::text, 'authenticated'::text, 'UPDATE'::text, 'is_tee_group_marker(game_id, tee_group)'::text, 'is_tee_group_marker(game_id, tee_group)'::text),
       ('games'::text, 'create games'::text, 'PERMISSIVE'::text, 'public'::text, 'INSERT'::text, null::text, '(auth.uid() = created_by)'::text),
       ('games'::text, 'find or member games'::text, 'PERMISSIVE'::text, 'public'::text, 'SELECT'::text, '(is_game_member(id) OR is_group_member(group_id, auth.uid()) OR (created_by = auth.uid()) OR is_admin())'::text, null::text),
@@ -176,4 +183,4 @@ begin
   end loop;
 end $$;
 
-select 'core RLS live structural contract PASS: 12 tables / 60 policy identities+metadata / least-privilege grants' as result;
+select 'core RLS live structural contract PASS: 12 tables / 62 policy identities+metadata / least-privilege grants' as result;

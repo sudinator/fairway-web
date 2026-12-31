@@ -2,7 +2,7 @@
  * Games list — the richer row (212.126, owner, Nov 18): "we should add some more description like how many players,
  * once the game is FINAL, the person score and stableford points, differential, perhaps some summary stats".
  * Rules already decided: no money in any summary (game recap rule); shared-ball formats (scramble, alternate shot) show
- * the team result, no personal score or differential (shared-ball rule); the list only shows games the viewer plays in.
+ * the team result, no personal score or differential (shared-ball rule); a member's list shows the games they play in, an admin's all of the club's.
  * Everything is derived from what the app already computes: the viewer's posted round for the game (the Rounds tab's
  * figures) and the standings engine's per-game ranking — no new scoring arithmetic.
  */

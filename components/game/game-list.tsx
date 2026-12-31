@@ -112,24 +112,21 @@ export function GameList({
   const load = useCallback(async () => {
     await runLoad(activeGroupId, async () => {
     // 212.209 (owner, Dec 30): in batches. One request stops at 1,000 rows, and this asked for every player of every game, so past about 125
-    // games of 8 some were missing without a word. Now: this club's games, and which of them are mine (a system admin sees them all).
+    // games of 8 some were missing without a word. Now: this club's games, and which of them are mine (a system admin sees them all; 212.216: so do the club's own admins).
     const { fetchAll } = await import("@/lib/fetch-all");
     const who = (await supabase.auth.getUser()).data.user?.id ?? null;
-    const [all, mine, prof] = await Promise.all([
+    const [all, mine, prof, role] = await Promise.all([
       fetchAll<any>((from, to) => supabase.from("games").select("id, name, code, course, game_type, status, played_at, created_at, created_by, players_notified_at, alt_shot_scoring_started_at, group_id").eq("group_id", activeGroupId).order("id").range(from, to)),
       fetchAll<{ game_id: string }>((from, to) => supabase.from("game_players").select("game_id").eq("user_id", who).order("id").range(from, to)),
       must(supabase.from("profiles").select("is_admin").eq("id", who).maybeSingle()),
+      must(supabase.from("group_members").select("role").eq("group_id", activeGroupId).eq("user_id", who).eq("status", "active").maybeSingle()),   // 212.216: a club's admins see its games, or they couldn't fix a score in one they didn't play
     ]);
-    const own = new Set(mine.map((m) => m.game_id)), everything = !!(prof as { is_admin?: boolean } | null)?.is_admin;
+    const own = new Set(mine.map((m) => m.game_id)), everything = !!(prof as { is_admin?: boolean } | null)?.is_admin || (role as { role?: string } | null)?.role === "admin";
     const data = all.filter((g) => everything || own.has(g.id) || g.created_by === who)
       .sort((x, y) => String(y.played_at ?? y.created_at ?? "").localeCompare(String(x.played_at ?? x.created_at ?? "")) || String(y.created_at ?? "").localeCompare(String(x.created_at ?? "")));
     // 212.41 (owner, Oct 25): a saved DRAFT shows only to its organizer and club admins until it is sent to players.
     const me = who;
-    const anyDraft = (data || []).some((g: any) => isDraftGame(g) && g.created_by !== me);
-    const adm = anyDraft && me
-      ? await must(supabase.from("group_members").select("role").eq("group_id", activeGroupId).eq("user_id", me).eq("status", "active").maybeSingle())
-      : null;
-    return () => setGames(visibleGames((data || []) as Listed[], me, (adm as { role?: string } | null)?.role === "admin"));
+    return () => setGames(visibleGames((data || []) as Listed[], me, (role as { role?: string } | null)?.role === "admin"));
     });
   }, [activeGroupId, runLoad]);
   useEffect(() => {

@@ -7164,7 +7164,7 @@
    "skinsMode": "carryover",
    "fmtFamily": "match",
    "matchKind": "team",
-   "allowancePct": 85,
+   "allowancePct": 90,
    "matchLength": "18",
    "scrambleTeamSize": 4,
    "scrambleHandicap": "usga",
@@ -7179,7 +7179,7 @@
    "course": "Baseline Course",
    "course_par": 72,
    "played_at": "2026-10-24",
-   "allowance_pct": 85,
+   "allowance_pct": 90,
    "holes_meta": [
     {
      "n": 1,
@@ -7963,7 +7963,7 @@
    "skinsMode": "carryover",
    "fmtFamily": "match",
    "matchKind": "team",
-   "allowancePct": 85,
+   "allowancePct": 90,
    "matchLength": "18",
    "scrambleTeamSize": 4,
    "scrambleHandicap": "usga",
@@ -7978,7 +7978,7 @@
    "course": "Baseline Course",
    "course_par": 72,
    "played_at": "2026-10-24",
-   "allowance_pct": 85,
+   "allowance_pct": 90,
    "holes_meta": [
     {
      "n": 1,
@@ -24239,7 +24239,7 @@
    "skinsMode": "carryover",
    "fmtFamily": "match",
    "matchKind": "team",
-   "allowancePct": 85,
+   "allowancePct": 90,
    "matchLength": "18",
    "scrambleTeamSize": 4,
    "scrambleHandicap": "usga",
@@ -24254,7 +24254,7 @@
    "course": "Baseline Course",
    "course_par": 72,
    "played_at": "2026-10-24",
-   "allowance_pct": 85,
+   "allowance_pct": 90,
    "holes_meta": [
     {
      "n": 1,

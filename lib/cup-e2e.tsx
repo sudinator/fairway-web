@@ -163,7 +163,7 @@ async function run(c: Case, n: number) {
     if (c.f !== "colosseum") for (const side of ["A", "B"] as const) {
       stage = `the ${side === "A" ? "Red" : "Blue"} captain's pairings`; await pickUp(side === "A" ? A[0] : B[0]);
       const s = await cupPage(); const el = s.el; const mine = side === "A" ? A : B;
-      if (side === "A" && c.along) await press(el.querySelector("[data-cup-pairings]")!, new RegExp(`^${nameOf(A[c.a - 1])}`));
+      if (side === "A" && c.along) { await tap(el.querySelector(`[data-play-along="${A[c.a - 1]}"]`)!); await settle(); }
       const sels = () => [...el.querySelectorAll<HTMLSelectElement>(`[data-pairing-side="${side}"] select`)];
       for (let i = 0; i < sels().length; i++) { const o = options(sels()[i]); const once = o.filter((x) => !x.label.includes("(2nd match)")), pick = (c.f === "scramble" || c.f === "lowdown" ? once.at(-1) : once[0]) ?? o[0]; if (pick) await choose(sels()[i], pick.value); }
       const placed = new Set(sels().map((x) => x.value).filter(Boolean));
@@ -420,8 +420,8 @@ async function run(c: Case, n: number) {
     const lp = await screen(<Competitions user={{ id: org }} activeGroupId={CLUB} canManage isSystemAdmin={false} selectedId={null} onSelected={() => {}} onOpenGame={() => {}} onCreateGame={() => {}} />);
     const cupRow = txt(lp.el.querySelector(`[data-cup-row="Cup ${n}"]`)); check(cupRow.includes("FINAL") && cupRow.includes(want.A === want.B ? `Shared, ${pt(want.A)} all` : `${want.A > want.B ? "Red" : "Blue"} won ${pt(Math.max(want.A, want.B))} to ${pt(Math.min(want.A, want.B))}`), `and FINAL in the list ("${cupRow}")`); lp.unmount();
     // the report adds up: in singles every point belongs to one player
-    if (c.f === "match" || c.f === "colosseum") { const rows = [...cp2.querySelectorAll("[data-cup-player]")].map((x) => [...x.querySelectorAll("td")].map(txt)); const val = (t: string) => Number((t.match(/^\d+/) || ["0"])[0]) + ({ "⅛": .125, "¼": .25, "⅜": .375, "½": .5, "⅝": .625, "¾": .75, "⅞": .875 } as Record<string, number>)[t.slice(-1)]! || Number(t);
-      const sumOf = (t: string) => rows.filter((r) => r[0].endsWith(t)).reduce((k, r) => k + (Number.isNaN(val(r[3])) ? 0 : val(r[3])), 0);
+    if (c.f === "match" || c.f === "colosseum") { const rows = [...cp2.querySelectorAll("[data-cup-player]")].map((x) => [x.closest("[data-cup-team-table]")!.getAttribute("data-cup-team-table")!, ...[...x.querySelectorAll("td")].slice(1).map(txt)]);   /* 212.216: a table per team */ const val = (t: string) => Number((t.match(/^\d+/) || ["0"])[0]) + ({ "⅛": .125, "¼": .25, "⅜": .375, "½": .5, "⅝": .625, "¾": .75, "⅞": .875 } as Record<string, number>)[t.slice(-1)]! || Number(t);
+      const sumOf = (t: string) => rows.filter((r) => r[0] === (t === "Red" ? "A" : "B")).reduce((k, r) => k + (Number.isNaN(val(r[3])) ? 0 : val(r[3])), 0);
       if (want.matches > want.noResult) check(Math.abs(sumOf("Red") - want.A) < 1e-9 && Math.abs(sumOf("Blue") - want.B) < 1e-9, `the players' points add up to the Cup's (Red ${sumOf("Red")} of ${want.A}, Blue ${sumOf("Blue")} of ${want.B})`); }
     await pickUp(B[0]); // bounded: one test member
     const told = ((await must("notices", db.from("notifications").select("message, link, type").eq("user_id", B[0]).eq("type", "cup_final"))) as unknown as { message: string; link: string }[]).filter((x) => x.link.includes(cup));

@@ -41,7 +41,7 @@ check("system-admin oversight RPC is bounded and read-only", all(x in oversight_
 check("system admins get SELECT-only game-player inspection", all(x in migration for x in [
     'create policy "system admins read game players"', "for select", "using (public.is_admin())",
 ]))
-check("live RLS contract includes system-admin inspection policy", "system admins read game players" in live_rls and "60 policy identities" in live_rls)
+check("live RLS contract includes system-admin inspection policy", "system admins read game players" in live_rls and "62 policy identities" in live_rls)
 check("fresh database behavior proves admin visibility and deletion preservation", all(x in behavior for x in [
     "ordinary member used system-admin Game oversight", "organizer deleted a completed game",
     "unrelated Game players are not visible", "removed an own-ball round",

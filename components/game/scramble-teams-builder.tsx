@@ -6,7 +6,7 @@
 // own team. (In Manage Game a Ryder Cup scramble builds its matches in Groups — 212.5, components/game/scramble-tee-groups.) Saving also sets tee groups.
 import { askConfirm } from "@/components/confirm";
 import { noSplit } from "@/lib/no-split";
-import { playerTeams, TeamTag } from "@/components/game/team-tag";
+import { playerTeams, TeamHead, TeamTag } from "@/components/game/team-tag";
 import React, { useState } from "react";
 import { sortByName } from "@/lib/names";
 import { C } from "@/lib/golf";
@@ -73,6 +73,7 @@ export function ScrambleTeamsBuilder({ game, players, readOnly, onSave, teamSize
   const cup = Array.isArray(game.teams) && game.teams.length === 2 ? cupSideNames(game) : null;
   // 212.184 / 212.195: the Cup side after the name. A club game's own teams are what this screen picks — each row's selector says it
   const sideOf = cup ? playerTeams(game, players) : () => null;
+  const bySideThenName = (ps: Player[]) => { const at = (p: Player) => (sideOf(p)?.key ?? "~") === game.teams?.[0]?.key ? 0 : sideOf(p) ? 1 : 2; return [...sortByName(ps)].sort((x, y) => at(x) - at(y)); };
   const nameOfKey = (k: string) => byKey.get(k)?.display_name;
   const slots = slotsOf(groups, mode, mode === "match" ? cup : null, nameOfKey);
   const slotOf = (key: string) => slots.findIndex((t) => t.members.includes(key));
@@ -235,12 +236,15 @@ export function ScrambleTeamsBuilder({ game, players, readOnly, onSave, teamSize
       {pickOwn || captains || live.some((p) => slotOf(pkey(p)) < 0) || out.length ? (<>
       <div style={{ color: C.gold, fontSize: 11, fontWeight: 800, letterSpacing: 1, marginTop: 14 }}>PLAYERS</div>
       <div data-scramble-players style={{ background: C.greenLight, borderRadius: 12, padding: "8px 12px", marginTop: 6 }}>
-        {sortByName(live).map((p, i) => {   /* 212.48: alphabetical by first name */
-          const k = pkey(p), at = slotOf(k);
+        {/* 212.48: alphabetical by first name. 212.216: a Cup game lists each side under its name */}
+        {bySideThenName(live).map((p, i, all) => {
+          const k = pkey(p), at = slotOf(k), side = sideOf(p), head = cup && (i === 0 || sideOf(all[i - 1])?.key !== side?.key) ? side ?? { name: "Not on a team", colour: C.sage } : null;
           return (
-            <div key={p.id} data-scramble-player={p.display_name} style={{ display: "flex", alignItems: "center", gap: 10, marginTop: i ? 8 : 0, paddingTop: i ? 8 : 0, borderTop: i ? `1px solid ${C.borderGreen}` : "none" }}>
+            <React.Fragment key={p.id}>
+            {head ? <TeamHead team={head} style={{ marginTop: i ? 14 : 4, marginBottom: 6 }} /> : null}
+            <div data-scramble-player={p.display_name} style={{ display: "flex", alignItems: "center", gap: 10, marginTop: i && !head ? 8 : 0, paddingTop: i && !head ? 8 : 0, borderTop: i && !head ? `1px solid ${C.borderGreen}` : "none" }}>
               <span style={{ flex: 1, minWidth: 0, color: C.cream, fontSize: 13.5, fontWeight: 700 }}>
-                {p.display_name}<TeamTag team={sideOf(p)} /><span style={{ display: "block", color: C.sage, fontSize: 11, fontWeight: 500 }}>course hcp {ch(p).toFixed(1)}</span>
+                {p.display_name}<span style={{ display: "block", color: C.sage, fontSize: 11, fontWeight: 500 }}>course hcp {ch(p).toFixed(1)}</span>
               </span>
               {!readOnly && onSetPlaysAlong ? (
                 <button data-plays-along={p.display_name} aria-pressed={false} title="Plays along: on the course on their own card, on no team" disabled={busy}
@@ -257,6 +261,7 @@ export function ScrambleTeamsBuilder({ game, players, readOnly, onSave, teamSize
                 </select>
               )}
             </div>
+            </React.Fragment>
           );
         })}
         {/* 212.33: no-shows — not playing; one tap takes them off their team (they can't be put on one) */}

@@ -69,7 +69,10 @@ ok(cupNotices(cup, S, roster, "updated")[0].message.startsWith("Trip Cup result 
   const flush = async () => { for (let i = 0; i < 5; i++) await act(async () => { await new Promise((x) => setTimeout(x, 0)); }); };
   const click = async (e: Element | null) => { await act(async () => { (e as HTMLElement).click(); }); await flush(); };
   { const s = renderScreen(<CupReport report={r} a={{ name: "Red", color: "#f00" }} b={{ name: "Blue", color: "#00f" }} roster={roster} meId="amit" />);
-    const first = s.el.querySelector("[data-cup-player]")!; ok((first.textContent || "").replace(/\s+/g, "") === "AmitSudRed32-0-12½", `the table's first row (${first.textContent})`);
+    const first = s.el.querySelector("[data-cup-player]")!; ok((first.textContent || "").replace(/\s+/g, "") === "AmitSud32-0-12½", `the table's first row (${first.textContent})`);
+    // 212.216 (owner, mockup B2): a table per team, the team said once over it
+    const tables = [...s.el.querySelectorAll("[data-cup-team-table]")].map((t) => [...t.querySelectorAll("[data-cup-player]")].map((x) => x.getAttribute("data-cup-player")).join("+")), of = (k: string) => r.players.filter((p) => p.team === k).map((p) => p.name).join("+");
+    ok(tables.length === 2 && tables[0] === of("A") && tables[1] === of("B") && [...s.el.querySelectorAll("[data-team-head]")].slice(0, 2).map((x) => x.textContent).join() === "Red,Blue", `a table per team, each ranked (${tables.join(" / ")})`);
     await click(first.querySelector("button")); const ms = [...s.el.querySelectorAll("[data-cup-match]")].map((x) => (x.textContent || "").replace(/\u00a0/g, " "));
     ok(ms.length === 3 && ms[0].includes("With Raj v Sam and Vikram") && ms[0].includes("Won 3 & 2") && ms[1].includes("v Vikram"), `a tap opens their matches (${ms.join(" | ")})`); s.unmount(); }
   // ── replace a player ──

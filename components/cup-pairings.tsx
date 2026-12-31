@@ -11,7 +11,7 @@ import { noSplit } from "@/lib/no-split";
 import React, { useMemo, useState } from "react";
 import { C } from "@/lib/golf";
 import { btn, inputStyle } from "@/components/ui";
-import { TeamTag } from "@/components/game/team-tag";
+import { TeamTicks } from "@/components/team-ticks";
 import { fmtCompetitionPoints, type CompetitionPlayer, type CompetitionSession } from "@/lib/competition";
 import { checkPlan, emptyPlan, matchesEach, planRows, planStatus, rosterNames, sideSize, unevenRule, type PairingsPlan, type PlanMatch } from "@/lib/cup-pairings";
 
@@ -96,8 +96,10 @@ export function PairingsPanel({ session, teamA, teamB, aColor, bColor, roster, i
   const open = Array.from({ length: shown }, (_, i) => matchAt(i + 1)).some((m) => m.a.length < Math.min(size, 1) || m.b.length < Math.min(size, 1));
   const over = !open && plan.matches.length ? [...check.unplacedA, ...check.unplacedB] : [];
 
-  // 212.195: chips mix both sides — the team after each name (in the button's own colour: a ticked chip is gold)
-  const sideTag = (id: string) => { const k = roster.find((p) => p.user_id === id)?.team_key; return k ? <TeamTag plain team={{ key: k, name: k === "A" ? teamA : teamB, colour: k === "A" ? aColor : bColor }} /> : null; };
+  // 212.216 (owner, mockup C): who is in, and who plays along — a column per team, a checkbox per player
+  const inAMatch = (id: string) => used("A").has(id) || used("B").has(id);
+  const sides = [{ key: "A" as const, name: teamA, colour: aColor }, { key: "B" as const, name: teamB, colour: bColor }];
+  const free = [...inA, ...inB].filter((id) => along.has(id) || !inAMatch(id));
 
   const sideBox = (side: "A" | "B", m: PlanMatch) => {
     const ids = side === "A" ? m.a : m.b;
@@ -148,14 +150,12 @@ export function PairingsPanel({ session, teamA, teamB, aColor, bColor, roster, i
       {/* 212.187: no tee time → the captains say who is playing; unticked = not in this round (the roster is 12, the field may be 9) */}
       {!session.tee_time_id && (onSetAbsent || (plan.absent ?? []).length) ? (() => {
         const absent = new Set(plan.absent ?? []);
-        const row = (p: CompetitionPlayer) => <button key={p.user_id} type="button" data-in-round={p.user_id} aria-pressed={!absent.has(p.user_id)} disabled={!onSetAbsent || !!busy || used("A").has(p.user_id) || used("B").has(p.user_id)}
-          title={used("A").has(p.user_id) || used("B").has(p.user_id) ? "In a match" : undefined}
-          onClick={() => void run(`ab${p.user_id}`, () => onSetAbsent!(absent.has(p.user_id) ? [...absent].filter((x) => x !== p.user_id) : [...absent, p.user_id]))}
-          style={{ ...btn(!absent.has(p.user_id)), border: `1px solid ${absent.has(p.user_id) ? C.sage : C.gold}`, fontSize: 12, minHeight: 44, padding: "6px 12px" }}>{names[p.user_id] || p.user_id}{sideTag(p.user_id)}{absent.has(p.user_id) ? "" : " ✓"}</button>;
-        return <div data-in-this-round style={{ marginTop: 10 }}>
-          <div style={{ color: C.sage, fontSize: 11, fontWeight: 800 }}>IN THIS ROUND — NO TEE TIME, SO TICK WHO IS PLAYING</div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 4 }}>{roster.filter((p) => p.team_key === "A").map(row)}</div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>{roster.filter((p) => p.team_key === "B").map(row)}</div>
+        return <div data-in-this-round style={{ marginTop: 12 }}>
+          <div style={{ color: C.sage, fontSize: 11, fontWeight: 800 }}>IN THIS ROUND</div>
+          <div style={{ color: C.sage, fontSize: 12, lineHeight: 1.45, marginTop: 4 }}>There&apos;s no tee time, so tick who is playing.{roster.some((p) => inAMatch(p.user_id)) ? " A player in a match stays in until they are taken out of it." : ""}</div>
+          <TeamTicks attr="data-in-round" sides={sides.map((t) => ({ ...t, ids: roster.filter((p) => p.team_key === t.key).map((p) => p.user_id) }))} name={nick} fullName={(id) => names[id] || "A player"}
+            on={(id) => !absent.has(id)} disabled={(id) => !onSetAbsent || !!busy || inAMatch(id)}
+            onToggle={(id) => void run(`ab${id}`, () => onSetAbsent!(absent.has(id) ? [...absent].filter((x) => x !== id) : [...absent, id]))} />
         </div>;
       })() : null}
       {/* 212.206 (owner, mockup 11) */}
@@ -194,11 +194,13 @@ export function PairingsPanel({ session, teamA, teamB, aColor, bColor, roster, i
       {(canEditA || canEditB) && <button type="button" data-add-match disabled={!!busy} onClick={() => setExtra((x) => x + 1)} style={{ ...btn(false), border: `1px solid ${C.sage}`, width: "100%", marginTop: 8, fontSize: 12, minHeight: 44 }}>＋ Add a {session.format === "trifecta" ? "group" : "match"}</button>}
       {canPlayAlong && (   /* 212.187: every format — on the course on their own card, in no match */
         <div style={{ marginTop: 10 }}>
-          <div style={{ color: C.sage, fontSize: 11, fontWeight: 800 }}>PLAYS ALONG — OWN CARD, IN NO MATCH</div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 4 }}>
-            {[...inA, ...inB].map((id) => <button key={id} type="button" data-play-along={id} disabled={!!busy || used("A").has(id) || used("B").has(id)} title={used("A").has(id) || used("B").has(id) ? "In a match" : undefined} onClick={() => void run(`pa${id}`, () => onPlayAlong(along.has(id) ? keepAlong.filter((x) => x !== id) : [...keepAlong, id]))}
-              style={{ ...btn(along.has(id)), border: `1px solid ${along.has(id) ? C.gold : C.sage}`, fontSize: 12, minHeight: 44, padding: "6px 12px" }}>{names[id] || id}{sideTag(id)}{along.has(id) ? " ✓" : ""}</button>)}
-          </div>
+          <div style={{ color: C.sage, fontSize: 11, fontWeight: 800 }}>PLAYS ALONG</div>
+          {free.length ? <>
+            <div style={{ color: C.sage, fontSize: 12, lineHeight: 1.45, marginTop: 4 }}>On the course with their own card, in no match.</div>
+            <TeamTicks attr="data-play-along" sides={sides.map((t) => ({ ...t, ids: (t.key === "A" ? inA : inB).filter((id) => free.includes(id)) }))} name={nick} fullName={(id) => names[id] || "A player"}
+              on={(id) => along.has(id)} disabled={(id) => !!busy || inAMatch(id)} empty={(k) => ((k === "A" ? inA : inB).length ? "Everyone has a match" : "Nobody is in yet")}
+              onToggle={(id) => void run(`pa${id}`, () => onPlayAlong(along.has(id) ? keepAlong.filter((x) => x !== id) : [...keepAlong, id]))} />
+          </> : <div data-all-in-matches style={{ color: C.cream, fontSize: 13, marginTop: 4 }}>{inA.length + inB.length ? "Everyone has a match." : "Nobody is in yet."}</div>}
         </div>
       )}
       {plan.play_along.length && !canPlayAlong ? <div style={{ color: C.sage, fontSize: 12, marginTop: 8 }}>Plays along, not scored: {plan.play_along.map((id) => names[id] || id).join(", ")}</div> : null}

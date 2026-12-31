@@ -17,5 +17,11 @@ export function nextSaveNumber(now = Date.now()): number { last = Math.max(last 
 /** The database called the newest save "late": this phone's count fell behind. Go well past anything it can have sent, then send again. */
 export function skipSaveNumbersAhead(now = Date.now()): void { last = Math.max(last, kept(), now) + 366 * 86400000; keep(); }
 
+/** 212.216: "Correct scores" is on in the open game. A club admin's save to a finished game counts only while it is (0272), so scores a phone kept while it
+ *  was offline can't change a finished result by themselves. */
+let correcting = false;
+export const setCorrecting = (on: boolean) => { correcting = on; };
+export const isCorrecting = () => correcting;
+
 /** How long an unanswered save may hold up the ones behind it. */
 export const SAVE_WAIT_MS = 25000;

@@ -36,7 +36,7 @@ export function AdminClubReport() {
   return (
     <div data-admin-club-report>
       <div style={{ color: C.sage, fontSize: 12.5, lineHeight: 1.5 }}>
-        Preview a club&apos;s report from its real games — nothing is sent. Reports are published on July 1 (January–June) and October 1 (July–September); the year edition is the club&apos;s story, published December 31 at noon Eastern (212.168).
+        Preview a club&apos;s report from its real games — nothing is sent. Reports are published on July 1 (January–June) and October 1 (July–September); the year edition is the club&apos;s story, published December 31 at 9 a.m. Eastern, with Season Wrapped (2026: at noon).
       </div>
       <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
         <select value={club} onChange={(e) => setClub(e.target.value)} style={{ ...inputStyle, width: "auto", flex: 1, minWidth: 160 }}>
