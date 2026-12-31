@@ -5,7 +5,8 @@ import { holeSkip } from "@/lib/hole-skip";
 import type { StrokeBasisKey } from "@/lib/game-shape";
 import React, { useState } from "react";
 import {
-  C, Hole, Round, stablefordPts, ptsColor, adjustedGross, roundDifferential, handicapView, isGrossOnly, played, fmtDate, roundHoleCount, expectedNineDifferential, maxHoleScore, holePenalties } from "@/lib/golf";
+  C, Hole, Round, stablefordPts, ptsColor, adjustedGross, roundDifferential, differentialParts, handicapView, isGrossOnly, played, fmtDate, roundHoleCount, maxHoleScore, holePenalties } from "@/lib/golf";
+import { ShortRoundSteps } from "@/components/ended-early";
 
 // Player avatar: circular photo when one exists, otherwise a colored circle with
 // the player's initials so the layout is always consistent (never a broken image).
@@ -287,18 +288,12 @@ export function BottomSheet({ onClose, children, header, panelStyle, bodyStyle, 
 // numbers substituted, step by step. Built on the BottomSheet perimeter primitive.
 export function DifferentialSheet({ round: saved, onClose }: { round: Round; onClose: () => void }) {
   const round = handicapView(saved);   // 212.213: nine holes of an eighteen are read on the nine's rating
-  const ownNine = !!saved.nines && round !== saved && (saved.nines.front?.rating === round.rating || saved.nines.back?.rating === round.rating);
+  const short = differentialParts(saved), isShort = !!short && (!!short.finish || short.played === 9);   // 212.214: 9 to 17 holes have their own two steps
   const ag = adjustedGross(round);
   const cr = round.rating;
   const sl = round.slope;
   const diff = roundDifferential(round);
-  // A nine's headline is its 18-HOLE EQUIVALENT, so the steps must show the conversion — otherwise
-  // the arithmetic and the headline disagree, which is exactly what was reported.
-  const isNine = roundHoleCount(round) === 9;
-  const expNine = isNine ? expectedNineDifferential(round.handicap_index ?? null) : null;
   const gross = isGrossOnly(round);
-  const playedN = played(round).length;
-  const partial = !gross && playedN > 0 && playedN < 18;
   const canCalc = ag != null && cr != null && sl != null && diff != null;
 
   const InputRow = ({ label, value, note }: { label: string; value: React.ReactNode; note?: string }) => (
@@ -324,7 +319,7 @@ export function DifferentialSheet({ round: saved, onClose }: { round: Round; onC
         <div style={{ color: C.sage, fontSize: 13, lineHeight: 1.6 }}>
           This round can’t show a differential — it needs a course rating, a slope, and an adjusted gross score. Add those to the round and it’ll appear here.
         </div>
-      ) : (
+      ) : isShort ? <ShortRoundSteps round={saved} /> : (
         <>
           <div style={{ color: C.cream, fontSize: 13.5, fontWeight: 700, textAlign: "center", fontFamily: "Georgia, serif", lineHeight: 1.5 }}>
             Differential = (113 ÷ Slope) × (Adjusted Gross − Course Rating)
@@ -332,9 +327,9 @@ export function DifferentialSheet({ round: saved, onClose }: { round: Round; onC
 
           <div style={{ background: C.greenLight, borderRadius: 12, padding: "8px 14px", marginTop: 14 }}>
             <InputRow label="Adjusted gross" value={ag}
-              note={gross ? "Total score entered (no per-hole cap available)" : partial ? "Each hole capped at net double bogey; unplayed holes filled at net par" : "Each hole capped at net double bogey (par + 2 + strokes received)"} />
+              note={gross ? "Total score entered (no per-hole cap available)" : "Each hole capped at net double bogey (par + 2 + strokes received)"} />
             <div style={{ height: 1, background: "rgba(255,255,255,0.10)" }} />
-            <InputRow label={isNine ? "Rating of the nine" : "Course rating"} value={cr} note={round !== saved ? (ownNine ? "This nine's own rating" : `Estimated from the 18-hole rating, ${saved.rating}`) : "The expected score for a scratch golfer"} />
+            <InputRow label="Course rating" value={cr} note="The expected score for a scratch golfer" />
             <div style={{ height: 1, background: "rgba(255,255,255,0.10)" }} />
             <InputRow label="Slope" value={sl} note="Difficulty for a bogey golfer (113 = standard)" />
           </div>
@@ -343,14 +338,7 @@ export function DifferentialSheet({ round: saved, onClose }: { round: Round; onC
             <div style={{ color: C.sage, fontSize: 11, fontFamily: "system-ui, sans-serif", letterSpacing: 0.4, textTransform: "uppercase", marginBottom: 2 }}>Step by step</div>
             <div>= (113 ÷ {sl}) × ({ag} − {cr})</div>
             <div>= {(113 / (sl as number)).toFixed(4)} × {((ag as number) - (cr as number)).toFixed(1)}</div>
-            <div>= {((113 / (sl as number)) * ((ag as number) - (cr as number))).toFixed(2)}{isNine ? " (this nine)" : ""}</div>
-            {isNine && expNine != null ? (
-              <>
-                <div style={{ color: C.sage, fontSize: 13 }}>
-                  + {expNine.toFixed(2)} expected for the nine not played (index {round.handicap_index})
-                </div>
-              </>
-            ) : null}
+            <div>= {((113 / (sl as number)) * ((ag as number) - (cr as number))).toFixed(2)}</div>
             <div style={{ color: C.gold, fontWeight: 800 }}>= {diff.toFixed(1)} <span style={{ color: C.sage, fontSize: 11, fontWeight: 500, fontFamily: "system-ui, sans-serif" }}>(rounded to one decimal)</span></div>
           </div>
 

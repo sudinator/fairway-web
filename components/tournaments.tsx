@@ -4925,7 +4925,12 @@ function GameRoom({
                   </div>
                   {/* 212.198 (owner, Dec 27): what an early end does to each match, before it's done */}
                   {fp.kind === "game" && game ? <EarlyEndMatches game={game} players={players} altShotScores={altShotScores} /> : null}
-                  <div style={{ color: C.sage, fontSize: 12.5, marginTop: 12, lineHeight: 1.5 }}>{lockMsg} You can finish anyway. {game ? FG.missingScoreEffect(game as never) : ""}</div>
+                  {/* 212.214 (owner, mockup 2): the game is never estimated; only each player's index is */}
+                  {[["The game", [`Uses only the holes played. Nothing is estimated. ${FG.missingScoreEffect(game as never)}`]], ["Each player's index", FG.indexEffect(fp.gaps.filter((g) => players.some((q) => q.display_name === g.name && q.user_id && q.rating != null && q.slope != null)), (game.holes_meta || []).length, game.game_type)]].map(([what, lines]) => fp.gaps.some((g) => g.missScores.length || g.noScores) && lines.length ? (
+                    <div key={what as string} data-end-effect={what} style={{ background: C.green, borderRadius: 10, padding: "8px 12px", marginTop: 12, fontSize: 14, lineHeight: 1.45 }}>
+                      <b>{what}</b>{(lines as string[]).map((t) => <div key={t} style={{ color: C.sage, fontSize: 13 }}>{t}</div>)}
+                    </div>) : null)}
+                  <div style={{ color: C.sage, fontSize: 12.5, marginTop: 12, lineHeight: 1.5 }}>{lockMsg} You can finish anyway.</div>
                 </>
               )}
               </div>

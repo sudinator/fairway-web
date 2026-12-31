@@ -1,5 +1,5 @@
 {
-  "total": 448991,
+  "total": 449027,
   "suites": {
     "(unnamed suites)": 522,
     "add player blocked": 4,
@@ -47,6 +47,7 @@
     "cup scramble": 13,
     "device identity": 9,
     "draft games": 11,
+    "ended early": 30,
     "explicit update banner and status": 76,
     "failure messages": 29,
     "failures shown": 364,
@@ -94,7 +95,7 @@
     "nine holes": 79,
     "nine-hole handicap": 14,
     "nine-hole payload": 12,
-    "nine-hole posting": 20,
+    "nine-hole posting": 26,
     "no split": 47,
     "odd field": 26,
     "one-step walkthrough": 156,

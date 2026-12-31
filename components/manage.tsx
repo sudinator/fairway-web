@@ -21,7 +21,7 @@ import { HScroll } from "@/components/hscroll";
 import { createClient } from "@/lib/supabase";
 import { chBasis } from "@/lib/game-shape";
 import { pushGate, subscribeToPush, unsubscribeFromPush, currentPermission, syncPushSubscription } from "@/lib/push";
-import { C, titleCaseName, Round, Hole, strokesReceived, stablefordPts, toParStr, fmtDate, played, strokesOf, validateStrokeIndexes, dedupeHoles, TGC_GROUP_ID, effectiveGroupId, runningHandicap, handicapRounds, adjustedGross, roundDifferential, nextRoundOutlook, maxHoleScore } from "@/lib/golf";
+import { C, titleCaseName, Round, Hole, strokesReceived, stablefordPts, toParStr, fmtDate, played, strokesOf, validateStrokeIndexes, dedupeHoles, TGC_GROUP_ID, effectiveGroupId, runningHandicap, handicapRounds, adjustedGross, roundDifferential, differentialParts, nextRoundOutlook, maxHoleScore } from "@/lib/golf";
 import capabilities from "@/lib/capabilities.json";
 import { BarChart, Bar, XAxis, YAxis, ResponsiveContainer, LabelList } from "recharts";
 import { write, writeAll } from "@/lib/db-write";
@@ -333,7 +333,7 @@ export function HandicapSummary({ rounds, profile, onOpen }: { rounds: Round[]; 
     return eligible.map((r, i) => ({
       r,
       date: new Date(r.played_at).toLocaleDateString(undefined, { month: "short", day: "numeric" }),
-      ag: adjustedGross(r),
+      ag: (() => { const f = differentialParts(r); return f?.finish ? Math.round(f.score * 10) / 10 : adjustedGross(r); })(),   // 212.214: 10 to 17 holes with their typical finish
       diff: roundDifferential(r) as number,
       used: hcp.recentDetail[i]?.used ?? false,
     }));

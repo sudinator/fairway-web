@@ -2,6 +2,7 @@
 
 import { useKeepAwake } from "@/lib/keep-awake";
 import { askConfirm } from "@/components/confirm";
+import { FinishEarlyBody } from "@/components/ended-early";
 import { useScoringDevice } from "@/components/scoring-device";
 import { isPrimaryScoringDevice, isDeviceRejection, markScoringDeviceRevoked } from "@/lib/scoring-device";
 import React, { useEffect, useState, useCallback } from "react";
@@ -369,6 +370,10 @@ export function RoundEditor({ round: suppliedRound, onSaved, onCancel }: { round
     if (manualCh != null && !Number.isFinite(manualCh)) { setErr("Enter a valid course handicap."); return; }
     if (ratingSlopeEdited && ratingSlopeError) { setErr(ratingSlopeError); return; }
     if (!(await confirmPastDate())) return;
+    // 212.214 (owner, mockup 1): stopping short says first what it means for the index
+    const scored = played(live).length;
+    if (!isRecordedFinal && scored > 0 && scored < holes.length && !(await askConfirm({ title: `Finish after ${scored} hole${scored === 1 ? "" : "s"}?`, message: `${holes.length - scored} of ${holes.length} holes have no score.`,
+      body: <FinishEarlyBody round={live} />, confirmLabel: "Finish round", cancelLabel: "Keep playing" }))) return;
     setSaving(true); setErr(null);
     try {
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);

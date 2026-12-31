@@ -57,3 +57,21 @@ export function groupFinishGaps(gaps: FinishGap[]): { names: string[]; text: str
   }
   return [...by.values()].sort((a, b) => Number(a.noScores) - Number(b.noScores));
 }
+
+/** 212.214 (owner, mockup 2): what an early end does to each player's index. Empty when nobody is short of a score, or when the format has one ball a side
+ *  (migration 0271 posts no rounds for those). Players in different positions are named. */
+export function indexEffect(gaps: FinishGap[], holeCount: number, gameType: string): string[] {
+  if (gameType === "alt_shot" || gameType === "scramble") return [];
+  const short = gaps.filter((g) => !g.noScores && g.missScores.length), at = (g: FinishGap) => holeCount - g.missScores.length;
+  const same = (l: FinishGap[]) => new Set(l.map((g) => g.missScores.join())).size === 1;
+  const typical = short.filter((g) => at(g) >= 10), oneNine = (g: FinishGap) => holeCount < 18 || g.missScores.every((h) => h <= 9) || g.missScores.every((h) => h >= 10);
+  const nine = short.filter((g) => at(g) === 9 && oneNine(g)), mixed = short.filter((g) => at(g) === 9 && !oneNine(g)), few = short.filter((g) => at(g) < 9);
+  const rows: [FinishGap[], string][] = [
+    [typical, `${typical.length && same(typical) ? `Hole${typical[0].missScores.length === 1 ? "" : "s"} ${holeRanges(typical[0].missScores)} count${typical[0].missScores.length === 1 ? "s" : ""}` : "Holes without a score count"} as a typical finish: 3 strokes worse than their handicap over 18 holes, or a sixth of a stroke a hole.`],
+    [nine, "Nine holes count as a nine-hole round."],
+    [mixed, "Nine holes count toward an index only when they're the front nine or the back nine."],
+    [few, "Fewer than 9 holes don't count toward an index."],
+  ];
+  const used = rows.filter(([l]) => l.length);
+  return used.map(([l, t]) => (used.length > 1 ? `${l.map((g) => g.name).join(", ")}: ${t}` : t));
+}

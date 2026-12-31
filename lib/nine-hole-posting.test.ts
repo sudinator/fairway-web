@@ -147,7 +147,7 @@ const eq = (n: string, a: unknown, b: unknown) => {
      Math.abs((roundDifferential(full) as number) - (113 / 130) * (ag - 71.5)) < 0.01);
 }
 {
-  // A PARTIAL round (10-17 holes) keeps the net-par fill and is not converted either.
+  // 212.214: a PARTIAL round (10-17 holes): a typical finish for the rest, par + (handicap + 3) / 18 a hole.
   const hole = (n: number, par: number, si: number, strokes: number) =>
     ({ hole_number: n, par, stroke_index: si, strokes, putts: null, fairway: null, penalties: 0 });
   const partial = {
@@ -157,7 +157,16 @@ const eq = (n: string, a: unknown, b: unknown) => {
   } as never;
   const d = roundDifferential(partial) as number;
   const ag = adjustedGross(partial) as number;
-  near("a 14-hole round is not converted either", d, (113 / 130) * (ag - 71.5));
+  eq("only the holes played are in the adjusted gross", ag, 70);
+  near("14 holes of 70, and four at par + 19/18", d, (113 / 130) * (70 + 16 + (4 * 19) / 18 - 71.5));
+  const net = (n: number) => roundDifferential({ id: "x", played_at: "2026-08-27", course: "C", tee_name: "B", rating: 72, slope: 113, course_par: 72, handicap_index: 18, course_handicap: 18, status: "final",
+    holes: Array.from({ length: n }, (_, i) => hole(i + 1, 4, i + 1, 5)) } as never) as number;
+  eq("net par throughout, handicap 18: each hole not played costs a sixth", [10, 12, 13, 17, 18].map((n) => Math.round(net(n) * 100) / 100).join(), "19.33,19,18.83,18.17,18");
+  const less = (x: object) => roundDifferential({ ...(partial as object), ...x } as never);
+  near("no handicap saved: worked out from the index", less({ course_handicap: null }) as number, (113 / 130) * (70 + 16 + (4 * (Math.round((14 * 130) / 113 - 0.5) + 3)) / 18 - 71.5));
+  eq("neither: not counted", less({ course_handicap: null, handicap_index: null }), null);
+  eq("no course par: not counted", less({ course_par: null }), null);
+  near("a plus 4: his typical finish is a sixth under his par", less({ course_handicap: -4 }) as number, (113 / 130) * (70 + 16 - 4 / 18 - 71.5));
 }
 
 console.log(`nine-hole posting: ${pass} passed, ${fail} failed`);

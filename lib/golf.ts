@@ -822,58 +822,47 @@ export function adjustedGross(r: Round): number | null {
     if (a == null) return null;
     adjusted += a;
   }
-  // 10-17 holes: fill each unplayed hole with net par (par + strokes received) — the
-  // WHS-permitted method. Derived from course totals so we don't need the missing holes'
-  // own par/stroke-index (which aren't stored): unplayed par = course_par - played par,
-  // and unplayed strokes = course handicap - strokes received on played holes.
-  // A deliberate NINE is not a partial round. It takes the nine-hole basis (rating and par halved,
-  // slope untouched) and its own gross, with nothing filled in — see roundDifferential. Only 10-17
-  // holes are treated as an eighteen with holes missing.
-  if (holes.length === 9) return adjusted;
-
-  if (holes.length < 18) {
-    const ch = r.course_handicap ?? courseHandicap(r.handicap_index as number, r.slope, r.rating, r.course_par as number);
-    if (ch == null || r.course_par == null) return null; // can't fill safely -> don't count
-    const playedPar = holes.reduce((s, h) => s + h.par, 0);
-    // Deliberately WITHOUT the hole list: this is an 18-hole round with holes missing, not a
-    // nine-hole round. WHS fills the unplayed holes with net par, and unplayedRecv = ch -
-    // playedRecv only balances if playedRecv counts strokes under the FULL 18-hole
-    // allocation. Re-allocating ch across just the played holes inflates playedRecv and
-    // drives unplayedRecv negative. See ci/check_single_stroke_allocator.py, which allows
-    // this one call by name.
-    const playedRecv = holes.reduce((s, h) => s + strokesReceived(h.stroke_index, ch), 0);
-    const unplayedPar = r.course_par - playedPar;
-    const unplayedRecv = ch - playedRecv;
-    if (unplayedPar < 0 || unplayedRecv < 0) return null; // inconsistent data -> don't count
-    adjusted += unplayedPar + unplayedRecv;
-  }
+  // 9-17 holes: only what was played. The holes not played are added in differentialParts, never here.
   return adjusted;
 }
 
-export function roundDifferential(round: Round): number | null {
-  const r = handicapView(round), ag = adjustedGross(r);   // 212.213: nine holes of an eighteen are read on the nine's rating
-  if (ag == null || r.rating == null || r.slope == null) return null;
-  if (roundHoleCount(r) === 9 && !ratedForNine(r.rating)) return null;   // nine holes are never set against an 18-hole rating
-  // The stored rating ALREADY matches the holes played — do NOT halve here.
-  //   posted from a game : migration 0139 halves at write time (stored 35.2 for a nine)
-  //   entered by hand    : the rating comes from a nine-hole course's own tee
-  // Halving again at read time turned a 2.43 differential into 17.7, and made the explainer's own
-  // arithmetic disagree with its headline. One rule, one place.
-  const raw = (113 / r.slope) * (ag - r.rating);
-
-  // A NINE returns its 18-HOLE EQUIVALENT. The raw figure is on a nine-hole scale — around 2.4
-  // where the same player's eighteens sit around 14 — and the Handicap Index averages the LOWEST 8
-  // of the last 20, so an unconverted nine enters as the best round of the player's life and drags
-  // the index down every time they play one.
-  // WHS combines it with an EXPECTED differential for the nine not played; see
-  // expectedNineDifferential for the approximation and its calibration.
-  if (roundHoleCount(r) === 9) {
-    return nineToEighteenDifferential(raw, r.handicap_index ?? null);
-  }
-  return raw;
+/**
+ * The holes not played of a round of 10 to 17, as a TYPICAL FINISH (212.214, owner, Dec 31: "typical round played is 3 strokes worse than your handicap -
+ * so 3/18 or 1/6th of a stroke over your handicap for a hole not played"): their par, plus (course handicap + 3) / 18 a hole. GHIN has used an expected
+ * score since 2024 too, but the USGA doesn't publish its figures, so this is BNN's estimate and says so on screen. It moves the differential and the index
+ * only, never a game, and it doesn't look at how the holes played went.
+ */
+export const TYPICAL_OVER_HANDICAP = 3;
+export type TypicalFinish = { holes: number[]; par: number; handicap: number; over: number };
+export function typicalFinish(r: Round): TypicalFinish | null {
+  const p = played(r), ch = r.course_handicap ?? courseHandicap(r.handicap_index as number, r.slope as number, r.rating as number, r.course_par as number);
+  if (p.length < 10 || p.length > 17 || r.course_par == null || ch == null || !Number.isFinite(ch)) return null;
+  const have = new Set(p.map((h) => h.hole_number)), holes = Array.from({ length: 18 }, (_, i) => i + 1).filter((n) => !have.has(n));
+  const par = r.course_par - p.reduce((s, h) => s + h.par, 0);
+  if (par < 0) return null;   // the card and the course don't agree: not counted
+  return { holes, par, handicap: ch, over: ((ch + TYPICAL_OVER_HANDICAP) * (18 - p.length)) / 18 };
 }
 
-// For a 10-17 hole round that counts toward the handicap, describe the net-par fill for the UI.
+/** "+3.7", "−0.2", "0": strokes, a tenth at most. */
+export const signed = (x: number, places = 1): string => { const v = Number(Math.abs(x).toFixed(places)); return v === 0 ? "0" : `${x < 0 ? "−" : "+"}${v.toFixed(places)}`; };
+export const overPar = (x: number): string => { const v = Number(Math.abs(x).toFixed(1)); return v === 0 ? "level par" : `${v} ${x < 0 ? "under" : "over"} par`; };
+
+/** A round's Score Differential in the parts it is made of (every screen that explains it shows exactly these). `finish`: 10 to 17 holes. `expected`: a
+ *  nine, whose other nine is half of a typical round (expectedNineDifferential). */
+export type DifferentialParts = { adjusted: number; rating: number; slope: number; played: number; finish: TypicalFinish | null; score: number; raw: number; expected: number; index: number | null; total: number };
+export function differentialParts(round: Round): DifferentialParts | null {
+  const r = handicapView(round), adjusted = adjustedGross(r), n = roundHoleCount(r), index = r.handicap_index ?? null;   // 212.213: nine holes of an eighteen are read on the nine's rating
+  if (adjusted == null || r.rating == null || r.slope == null) return null;
+  if (n === 9 && !ratedForNine(r.rating)) return null;   // nine holes are never set against an 18-hole rating
+  const short = n > 9 && n < 18 && !isGrossOnly(r), finish = short ? typicalFinish(r) : null, expected = n === 9 ? expectedNineDifferential(index) : 0;
+  if ((short && !finish) || expected == null) return null;
+  // The stored rating ALREADY matches the holes played: never halved here (migration 0139 halves at write time).
+  const score = adjusted + (finish ? finish.par + finish.over : 0), raw = (113 / r.slope) * (score - r.rating);
+  return { adjusted, rating: Number(r.rating), slope: r.slope, played: n, finish, score, raw, expected, index, total: raw + expected };
+}
+export const roundDifferential = (round: Round): number | null => differentialParts(round)?.total ?? null;
+
+// For a 10-17 hole round that counts toward the handicap, what the UI says about the holes not played.
 // Returns null for full 18s, gross-only rounds, or rounds too short to count. `missing` lists
 // the unplayed hole numbers (1-18 minus the holes that have a score).
 export function partialHandicapInfo(r: Round): { played: number; filled: number; missing: number[] } | null {
@@ -882,9 +871,7 @@ export function partialHandicapInfo(r: Round): { played: number; filled: number;
   const n = p.length;
   if (n < 10 || n >= 18) return null;   // 212.213: nine holes are a nine-hole round, with nothing filled in
   if (roundDifferential(r) == null) return null; // only when it actually forms a differential
-  const have = new Set(p.map((h) => h.hole_number));
-  const missing: number[] = [];
-  for (let i = 1; i <= 18; i++) if (!have.has(i)) missing.push(i);
+  const missing = typicalFinish(r)?.holes ?? [];
   return { played: n, filled: 18 - n, missing };
 }
 

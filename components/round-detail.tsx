@@ -8,13 +8,14 @@ import { HScroll } from "@/components/hscroll";
 import {
   C, Round, Hole, courseHandicap, strokesReceived, allocateStrokes, stablefordPts, validateStrokeIndexes,
   played, roundHoleCount, strokesOf, diffOf, puttsOf, pensOf, ptsOf, toParStr, fmtDate, isGrossOnly, hasHoleDetail,
-  girStats, firStats, pct, fracPct, holeBuckets, avgByPar, roundDifferential, handicapView, runningHandicap, threePuttsPerRound, estimatedStablefordPts, hasEstimatedStableford, stablefordDisplay, adjustedHoleScore, puttDistribution, partialHandicapInfo,
+  girStats, firStats, pct, fracPct, holeBuckets, avgByPar, roundDifferential, handicapView, runningHandicap, threePuttsPerRound, estimatedStablefordPts, hasEstimatedStableford, stablefordDisplay, adjustedHoleScore, puttDistribution,
 } from "@/lib/golf";
 import { aiUsesLeft, recordAiUse, AI_DAILY_LIMIT_VALUE } from "@/lib/draft";
 import { createClient } from "@/lib/supabase";
 
 const supabase = createClient();
 import { btn, inputStyle, Eyebrow, StatCard, NumPicker, ScoreEntryCard, ScoreViewCard, Wordmark, DifferentialSheet, BottomSheet } from "@/components/ui";
+import { EndedEarlyCard } from "@/components/ended-early";
 import { ShareRoundModal } from "@/components/share-card";
 import { badgesForRound, BADGE_BY_KEY, badgeEvidence, collapseRoundAwards, type Award } from "@/lib/badges";
 import { roundStatCompleteness, statHoleList } from "@/lib/round-stats";
@@ -150,28 +151,7 @@ export function RoundDetail({ round, ghinNumber, playerName, priorRounds, userEm
       ) : (
         <>
           <StatsReminder round={round} onEdit={onEdit} />
-          {(() => {
-            const info = partialHandicapInfo(round);
-            if (!info) return null;
-            const ms = info.missing;
-            const contiguous = ms.length > 1 && ms.every((v, i) => i === 0 || v === ms[i - 1] + 1);
-            const where = ms.length === 0 ? `${info.filled} holes`
-              : contiguous ? `holes ${ms[0]}–${ms[ms.length - 1]}`
-              : ms.length === 1 ? `hole ${ms[0]}`
-              : ms.length <= 4 ? `holes ${ms.join(", ")}`
-              : `${info.filled} holes`;
-            return (
-              <div style={{ background: C.greenLight, borderRadius: 12, padding: "12px 14px", marginTop: 14, border: `1.5px solid ${C.gold}`, boxShadow: "0 0 0 3px rgba(201,162,39,0.12)" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
-                  <span style={{ fontSize: 14 }}>⛳</span>
-                  <span style={{ color: "#F4E4B0", fontSize: 13, fontWeight: 800, letterSpacing: 0.3 }}>Partial round — counts toward your handicap</span>
-                </div>
-                <div style={{ color: "#CFE3D6", fontSize: 12, lineHeight: 1.55, marginTop: 6 }}>
-                  {info.played} holes scored · {where} counted as <b style={{ color: C.cream }}>net par</b>. Under WHS a 9–17-hole round still counts, with unplayed holes filled at net par.
-                </div>
-              </div>
-            );
-          })()}
+          <EndedEarlyCard round={round} onHow={() => setShowDiff(true)} />
           <RoundStats round={round} />
           <AiAnalysis round={round} priorRounds={priorRounds || []} userEmail={userEmail} onRoundUpdated={onRoundUpdated} />
           <div style={{ marginTop: 14 }}><ScoreViewCard round={round} /></div>
@@ -393,7 +373,7 @@ function RoundStats({ round }: { round: Round }) {
               </tbody>
             </table>
             <div style={{ color: C.sage, fontSize: 11, marginTop: 10, lineHeight: 1.4 }}>
-              Differential uses adjusted gross (net double bogey cap) × 113 / slope{round.rating == null || round.slope == null ? " — needs rating + slope" : ""}. Net and Stableford use your {view === round ? "full" : "nine-hole"} course handicap{view.course_handicap != null ? ` (${view.course_handicap})` : ""}, allocated by stroke index.
+              Differential uses adjusted gross (net double bogey cap) × 113 / slope{round.rating == null || round.slope == null ? " — needs rating + slope" : ""}. {roundHoleCount(round) < 18 ? "Holes not played are estimated; see How it’s calculated. " : ""}Net and Stableford use your {view === round ? "full" : "nine-hole"} course handicap{view.course_handicap != null ? ` (${view.course_handicap})` : ""}, allocated by stroke index.
             </div>
           </div>
           <div style={{ marginTop: 14 }} />

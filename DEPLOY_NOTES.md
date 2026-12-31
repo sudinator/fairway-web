@@ -1,3 +1,12 @@
+## 212.214.261231 — Rounds stopped early: a typical finish for the holes not played, and shown (owner, Dec 30 and 31)
+**No new migration.** Contains 212.205 to 212.213 (last migration 0271). Staging first; production when the owner says.
+- **10 to 17 holes:** each hole not played counts as par plus (course handicap + 3) / 18, then the ordinary 18-hole differential. Owner: "typical round played is 3 strokes worse than your handicap - so 3/18 or 1/6th of a stroke over your handicap for a hole not played". It was net par, which flattered a short round.
+- His own round, Jul 10 at Francis Byrne (75 after 15, handicap 19): holes 16 to 18 are 3.7 over par, 90.7 for 18, differential 14.7 (was 14.1).
+- GHIN has used an expected score since 2024 as well, but the USGA doesn't publish its figures: BNN's is an estimate, and says so where it is explained.
+- Nine holes: unchanged, half of (index + 3) for the nine not played. Fewer than nine: still doesn't count.
+- **Shown in four places** (mockups approved): before finishing one's own round short of its holes ("Finish after 15 holes?", also for 9 and for fewer than 9); in "End the game for everyone?" (the game is never estimated, each player's index is); on the round's page; and in "How it's calculated", now two plain steps for 9 to 17 holes. Always strokes over par.
+- Only differentials and the BNN index move, for old rounds too. A plus player's short round, which often couldn't be worked out before, now counts. Games, points, matches and nets don't. In the data export, `adjusted_gross` of a short round is now the holes played only.
+
 ## 212.213.261230 — Nine holes, the way GHIN does it (owner, Dec 30)
 **One migration: 0271_nine_hole_handicaps.sql**, before the app. Contains 212.205 to 212.212. Staging first; production when the owner says, not Dec 29–31.
 - **Nine-hole handicaps follow USGA Rule 6.1b**, as GHIN does: half the index to one decimal, then the slope, rating and par of the nine being played, rounded once. BNN halved the
@@ -18,7 +27,7 @@
   handicap in Replace a player, Refresh from the club and the bell.
 - **Individual skins no longer wait for a no-show.** Holes he did play still count.
 - Finished nine-hole games read with the new handicaps too, by a stroke at most in nearly all cases; none of production's 29 ended games (Dec 30) was a nine-hole game.
-- Left for later: 10 to 17 holes still fill in net par (GHIN has used an expected score since 2024); a whole tee group with nothing on hole 1 reads as having started on hole 2.
+- Left for later: a whole tee group with nothing on hole 1 reads as having started on hole 2.
 
 ## 212.212.261230 — The scoring engine against a second scorekeeper (owner, Dec 30)
 **One migration: 0270_format_names_in_notices.sql** (wording only), before the app. Contains 212.205 to 212.211. Staging first; production when the owner says, not

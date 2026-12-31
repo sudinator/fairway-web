@@ -20,8 +20,8 @@ THE RULE
                      published 9-hole Slope for a hard nine is still ~140, not ~70. Halving it
                      applies the difficulty adjustment twice: 3.5 strokes too few on a 113 course,
                      4.8 on a 155 course, and the error GROWS with difficulty.
-  ONLY n = 9      -> a 10-17 hole round is an eighteen with holes missing and keeps the net-par
-                     fill. Different situations; the code must not collapse them.
+  ONLY n = 9      -> a 10-17 hole round is an eighteen with holes missing, posted on its
+                     18-hole figures. Different situations; the code must not collapse them.
 
     python3 ci/check_nine_hole_basis.py
 """
@@ -85,7 +85,7 @@ loose = re.findall(r"case when n\s*(<=|<|>|>=)\s*\d+", code)
 if loose:
     failures.append(
         f"the hole-count test is a RANGE ({loose[0]}), not 'n = 9'.\n"
-        "  A 10-17 hole round is an eighteen with holes missing and keeps the net-par fill."
+        "  A 10-17 hole round is an eighteen with holes missing and is posted on its 18-hole figures."
     )
 if "case when n = 9" not in code:
     failures.append("no 'case when n = 9' found — the halving is not conditional on an exact nine.")
@@ -115,12 +115,14 @@ else:
 golf = (ROOT / "lib" / "golf.ts").read_text(encoding="utf-8")
 golf_code = re.sub(r"^\s*//.*$", "", golf, flags=re.M)
 golf_code = re.sub(r"/\*.*?\*/", "", golf_code, flags=re.S)
-m = re.search(r"export function roundDifferential\(.*?\n\}", golf_code, re.S)
+m = re.search(r"export function differentialParts\(.*?\n\}", golf_code, re.S)   # 212.214: roundDifferential reads its total from here
+if not m:
+    failures.append("lib/golf.ts: differentialParts not found, so the read side can't be checked. Has it been renamed?")
 if m:
     body = m.group(0)
     if re.search(r"/\s*2\b", body) or "nineHoleBasis" in body:
         failures.append(
-            "lib/golf.ts roundDifferential halves the rating.\n"
+            "lib/golf.ts differentialParts halves the rating.\n"
             "  It must not: the STORED rating is already the nine-hole figure, halved once at write\n"
             "  time by migration 0139. Halving again turned a 2.43 differential into 17.7 and made\n"
             "  the explainer's own arithmetic disagree with its headline."
