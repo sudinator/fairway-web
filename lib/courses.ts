@@ -8,7 +8,9 @@ import { normalizeCourseProviderId } from "./course-provider-id";
 
 // Par and stroke index belong to the HOLE (same across all tees).
 // Only rating and slope differ by tee — that's what changes the course handicap.
-export type CourseTee = { name: string; rating: number; slope: number; par: number; yardages?: (number | null)[] };
+export type CourseTee = { name: string; rating: number; slope: number; par: number; yardages?: (number | null)[];
+  /** 212.213: the front and back nine's own rating and slope, when the provider or an admin gives them; without them nine-hole handicaps are estimated */
+  nines?: import("./nine-holes").TeeNines | null };
 export type CourseHole = { n: number; par: number; si: number | null };
 export type Course = {
   id: string;
@@ -84,6 +86,12 @@ export function buildCustomCourse(name: string, location: string, par: number, r
 
 // Group ↔ course is many-to-many via the group_courses link table.
 // Returns the favorite_courses rows linked to a given group (one shared record per course).
+/** 212.213: a club's own copy of a course takes a tee's nine-hole ratings from the library when it has none and the 18-hole figures are the same (SQL: tee_nines). */
+function withLibraryNines(own: any, library: any): any {
+  if (!Array.isArray(own?.tees) || !Array.isArray(library?.tees)) return own;
+  return { ...own, tees: own.tees.map((t: any) => { const l = t?.nines ? null : library.tees.find((x: any) => x?.name === t?.name && x.rating === t.rating && x.slope === t.slope && x.nines); return l ? { ...t, nines: l.nines } : t; }) };
+}
+
 export async function loadCoursesForGroup(supabase: any, groupId: string): Promise<any[]> {
   // bounded: one club's course library
   const { data: links, error: linksError } = await supabase.from("group_courses").select("course_id").eq("group_id", groupId);
@@ -116,7 +124,7 @@ export async function loadCoursesForGroup(supabase: any, groupId: string): Promi
         ...f,
         name: o.name || f.name,
         location: o.location ?? f.location,
-        data: o.data || f.data,
+        data: withLibraryNines(o.data, f.data) || f.data,
         group_override: true,
         group_override_updated_at: o.updated_at,
       };

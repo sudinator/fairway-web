@@ -18,7 +18,7 @@ import type { Course } from "@/lib/courses";
 type Version = { version: number; data: Course | null; source: string; actor: string | null; reason: string | null; ref: string | null; created_at: string; name: string | null };
 const SOURCE: Record<string, string> = {
   initial: "Starting snapshot", created: "Course created", manual_edit: "Edited", member_correction: "Member correction approved",
-  provider_update: "Provider update applied", restore: "Restored",
+  provider_update: "Provider update applied", nine_ratings: "Nine-hole ratings added from the provider", restore: "Restored",
 };
 
 export function CourseHistory({ courseId, clubs, canRestore, onRestored }: { courseId: string; clubs: string; canRestore: boolean; onRestored?: () => void }) {

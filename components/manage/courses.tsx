@@ -48,7 +48,7 @@ function normalize(d: any): Course {
     const t = d.tees.find((x: any) => x.holes && x.holes.length);
     if (t) {
       d.holes = t.holes;
-      d.tees = d.tees.map((x: any) => ({ name: x.name, rating: x.rating, slope: x.slope, par: x.par }));
+      d.tees = d.tees.map((x: any) => ({ name: x.name, rating: x.rating, slope: x.slope, par: x.par, nines: x.nines }));
     }
   }
   return d;

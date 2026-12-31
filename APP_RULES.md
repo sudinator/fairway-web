@@ -479,3 +479,10 @@ with a migration or SQL test, say so in the hand-off. 212.124 shipped after skip
 - **Round only through `exactly()`** (lib/golf): a decimal sum can sit a hair under a half. .5 goes up.
 - **Individual skins, game ended:** a player with no score on a hole the field got to is out of that skin; the others play for it.
 - A format's name comes from `gameTypeLabel` (lib/game-create), points in a Ryder Cup from `fmtCompetitionPoints`: never the stored word, never a decimal.
+
+## Nine-hole handicaps (212.213, owner, Dec 30)
+- USGA Rule 6.1b, as GHIN: half the index to one decimal x the nine's slope / 113 + the nine's rating - its par, rounded once, after the allowance. No nine-hole ratings on the tee: the same with the 18-hole slope and half of (rating - par), and it is called **Estimated** wherever it is explained. Never ask for nine-hole ratings: scorecards don't have them.
+- One formula in the app (`nineHandicapExact`, lib/golf), one in the database (`nine_handicap_exact`, 0271), one in the referee. The same table of cases is in lib/nine-holes.test.tsx and ci/assert-nine-hole-handicaps.sql: change both.
+- `game_players.nine` and `rounds.nines` are written by the server only.
+- Nine holes are never set against an 18-hole rating: read a saved round's rating, slope, par and handicap through `handicapView`.
+- Nobody waits for a player marked no-show.

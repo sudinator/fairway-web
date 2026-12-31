@@ -5,7 +5,7 @@
 // 212.173 (owner, option D): a card's row opens a "sections" drill — one section per figure on the card. The back button is a
 // labelled pill ("‹ Story"); opening a round keeps the story, so the round's back returns here and ‹ again returns to the card.
 import React from "react";
-import { C, isGrossOnly, played, roundDifferential, strokesOf, type Round } from "@/lib/golf";
+import { C, isGrossOnly, played, handicapView, roundDifferential, strokesOf, type Round } from "@/lib/golf";
 import { fmtMatchDate } from "@/lib/lineup-meta";
 import type { SeasonDrill } from "@/lib/season-summary";
 
@@ -13,7 +13,7 @@ const day = (iso: string) => fmtMatchDate((iso || "").slice(0, 10))?.replace(/, 
 
 function RoundRow({ r, onOpen, extra }: { r: Round; onOpen?: (r: Round) => void; extra?: string }) {
   const gross = strokesOf(r);
-  const par = r.course_par ?? (played(r).length >= 18 ? played(r).reduce((n, h) => n + h.par, 0) : null);
+  const par = handicapView(r).course_par ?? (played(r).length >= 18 ? played(r).reduce((n, h) => n + h.par, 0) : null);
   const diff = roundDifferential(r);
   const holes = isGrossOnly(r) ? null : played(r).length;
   return (

@@ -52,10 +52,11 @@ function rounds(hs: H[], n: number, o: { ended: boolean; groupsOf?: (i: number) 
   for (const p of out) if (p.start == null && out.some((q) => q.group === p.group && q.scores.slice(0, stops.get(p.group)!).some((x) => x == null))) for (const q of out) if (q.group === p.group) q.start = hs[0].n;
   return out;
 }
-const toPlayers = (ps: RP[]): Player[] => ps.map((p) => ({ id: `row-${p.key}`, game_id: "g", user_id: p.key, display_name: p.name, handicap_index: p.idx10 / 10, slope: p.slope, rating: p.rating10 / 10, tee_name: "Blue", course_handicap: p.manual, course_handicap_source: p.manual != null ? "manual" : "derived",
+const toPlayers = (ps: RP[]): Player[] => ps.map((p) => ({ id: `row-${p.key}`, game_id: "g", user_id: p.key, display_name: p.name, handicap_index: p.idx10 / 10, slope: p.slope, rating: p.rating10 / 10, tee_name: "Blue", course_handicap: p.manual, course_handicap_source: p.manual != null ? "manual" : "derived", nine: p.nine ? { rating: p.nine.rating10 / 10, slope: p.nine.slope, par: p.nine.par } : null,
   scores: p.scores, putts: [], fairways: [], team: p.team, no_show: p.out, plays_along: false, tee_group: p.group, start_hole: p.start }) as unknown as Player);
 function make(f: string, ps: RP[], hs: H[], ended: boolean, extra: Partial<Game> = {}, pct = pick([100, 100, 100, 95, 90, 85, 80, 75, 50])): Ctx {
-  games++; const par = hs.length === 18 ? hs.reduce((s, h) => s + h.par, 0) : int(68, 73);
+  games++; if (hs.length === 9) { const has = new Map<string, RP["nine"]>(), np = hs.reduce((s, h) => s + h.par, 0); for (const p of ps) { const k = `${p.slope}/${p.rating10}`; if (!has.has(k)) has.set(k, chance(0.5) ? { rating10: int(330, 385), slope: int(100, 150), par: np } : null); p.nine = has.get(k); if (p.nine) note("nines with their own rating"); } }
+  const par = hs.length === 18 ? hs.reduce((s, h) => s + h.par, 0) : int(68, 73);
   const g: G = { holes: hs, par, pct, ended, players: ps };
   note(ended ? "ended" : "in play"); if (hs.length === 9) note("nine holes"); if (pct !== 100) note("allowance below 100%"); if (ps.some((p) => p.manual == null && p.idx10 < 0)) note("plus handicaps"); if (ps.some((p) => p.start != null && p.start !== hs[0].n)) note("started on another hole");
   if (ps.some((p) => p.out)) note("somebody dropped out"); if (ps.some((p) => p.scores.some((x) => x == null))) note("holes without a score"); if (ps.some((p) => p.manual != null)) note("typed handicaps");
@@ -79,7 +80,7 @@ const FORMATS: Record<string, () => void> = {
       if (rank[i].thru) same(c, "place", [posWithin(p, c.players, c.game), tiedWithin(p, c.players, c.game)], [1 + rank.filter((x) => x.v < rank[i].v).length, rank.filter((x) => x.v === rank[i].v).length > 1]); });
   },
   "skins, everyone": () => {
-    const hs = course(), e = done(), split = chance(0.4), ps = rounds(hs, int(2, 8), { ended: e, groupsOf: (i) => Math.floor(i / 4) + 1 }), c = make("skins", ps, hs, e, { skins_mode: split ? "split" : "carryover" } as Partial<Game>), r = R.fieldSkins(c.g, ps, split), a = skinsTotals(c.game, c.players), near = (x: number) => Math.round(x * 1e6) / 1e6;
+    const hs = course(), e = done(), split = chance(0.4), ps = rounds(hs, int(2, 8), { ended: e, groupsOf: (i) => Math.floor(i / 4) + 1 }), _ = drop(ps, hs), c = make("skins", ps, hs, e, { skins_mode: split ? "split" : "carryover" } as Partial<Game>), r = R.fieldSkins(c.g, ps, split), a = skinsTotals(c.game, c.players), near = (x: number) => Math.round(x * 1e6) / 1e6;
     same(c, "skins", { won: ps.map((p) => near(a.byPlayer[p.key])), left: a.carry }, { won: ps.map((p) => near(r.won.get(p.key)!)), left: split ? 0 : r.left });
   },
   "skins, one against one": () => {

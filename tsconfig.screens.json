@@ -56,7 +56,7 @@
     "lib/live-page.test.tsx",
     "lib/waitlist.test.tsx",
     "lib/failures-shown.test.tsx",
-    "lib/tee-out.test.tsx", "lib/clicked-through.test.tsx", "lib/scoring-referee.test.ts",
+    "lib/tee-out.test.tsx", "lib/clicked-through.test.tsx", "lib/scoring-referee.test.ts", "lib/nine-holes.test.tsx",
     "lib/scores-in-order.test.tsx",
     "lib/club-handicap.test.tsx",
     "lib/public-feed.test.tsx",

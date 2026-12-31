@@ -219,7 +219,7 @@ export function RoundEditor({ round: suppliedRound, onSaved, onCancel }: { round
       const prevTees = Array.isArray(prevData.tees) && prevData.tees.length ? prevData.tees : [];
       const teeName = round.tee_name || "Default";
       let tees = prevTees.length ? prevTees.map((t: any) =>
-        t.name === teeName ? { ...t, rating: round.rating ?? t.rating, slope: round.slope ?? t.slope, par: coursePar } : t
+        t.name === teeName ? { ...t, rating: round.rating ?? t.rating, slope: round.slope ?? t.slope, par: coursePar, ...((round.rating != null && Number(round.rating) !== Number(t.rating)) || (round.slope != null && Number(round.slope) !== Number(t.slope)) ? { nines: null } : {}) } : t
       ) : [{ name: teeName, rating: round.rating ?? 72, slope: round.slope ?? 113, par: coursePar }];
       if (prevTees.length && !prevTees.some((t: any) => t.name === teeName)) {
         tees = [...tees, { name: teeName, rating: round.rating ?? 72, slope: round.slope ?? 113, par: coursePar }];

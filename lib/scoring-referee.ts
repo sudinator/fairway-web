@@ -4,7 +4,7 @@
  * the app, on purpose: never "simplify" it by calling lib/golf. Handicaps are worked in whole-number fractions, so a half is exactly a half.
  */
 export type H = { n: number; par: number; si: number };
-export type RP = { key: string; name: string; idx10: number; slope: number; rating10: number; manual: number | null; out: boolean; scores: (number | null)[]; start: number | null; group: number; team: "A" | "B" | null };
+export type RP = { key: string; name: string; idx10: number; slope: number; rating10: number; manual: number | null; out: boolean; scores: (number | null)[]; start: number | null; group: number; team: "A" | "B" | null; nine?: { rating10: number; slope: number; par: number } | null };
 export type Outcome = { thru: number; lead: number; text: string; decided: boolean; none: boolean };
 type Frac = { n: bigint; d: bigint };                                   // d > 0; whole numbers of any size, so nothing is ever approximate
 
@@ -18,11 +18,14 @@ export const nearest = (x: Frac): number => { const n = TWO * x.n + x.d, d = TWO
 /** a half going away from zero (the scramble team total) */
 const nearestAway = (x: Frac): number => (x.n < ZERO ? -nearest({ n: -x.n, d: x.d }) : nearest(x)) || 0;
 
-/** Course handicap, unrounded: the index times slope over 113, plus rating less par; half of it over nine holes. A number typed by the organizer is used as it is. */
+/** Course handicap, unrounded: the index times slope over 113, plus rating less par. A number typed by the organizer is used as it is. */
 export function courseHcp(p: RP, coursePar: number, holes: number): Frac {
   if (p.manual != null) return fr(p.manual);
-  const c = plus(fr(p.idx10 * p.slope, 1130), fr(p.rating10 - coursePar * 10, 10));
-  return holes === 9 ? times(c, 1, 2) : c;
+  if (holes === 9) {   // Rule 6.1b: half the index to a tenth, then the nine's own slope, rating and par; without them, the 18-hole slope and half the rest
+    const half = nearest(fr(p.idx10, 2));
+    return p.nine ? plus(fr(half * p.nine.slope, 1130), fr(p.nine.rating10 - p.nine.par * 10, 10)) : plus(fr(half * p.slope, 1130), fr(p.rating10 - coursePar * 10, 20));
+  }
+  return plus(fr(p.idx10 * p.slope, 1130), fr(p.rating10 - coursePar * 10, 10));
 }
 export const playing = (p: RP, par: number, holes: number, pct: number) => nearest(times(courseHcp(p, par, holes), pct, 100));
 
@@ -156,7 +159,7 @@ export function fieldSkins(g: G, ps: RP[], split: boolean): { won: Map<string, n
   const n = ps.map((p) => ownNets(g, p)), won = new Map(ps.map((p) => [p.key, 0])), came = ps.filter((p) => p.scores.some(has)); let pot = 1;
   const groups = [...new Set(came.map((p) => p.group))].map((k) => { const q = ps.filter((p) => p.group === k); return reached(q.map((p) => p.scores), order(g.holes, sharedStart(q))); });
   for (const h of order(g.holes, sharedStart(ps))) {
-    const all = n.every((x) => x[h] != null); if (!all && !(g.ended && came.length > 1 && groups.every((r) => r[h]))) continue;
+    const all = n.every((x, i) => x[h] != null || ps[i].out) && n.some((x) => x[h] != null) && ps.filter((p) => !p.out || p.scores.some(has)).length > 1; if (!all && !(g.ended && came.length > 1 && groups.every((r) => r[h]))) continue;
     const lo = lowest(n.map((x) => x[h])), who = ps.filter((_, i) => lo != null && n[i][h] === lo);
     if (split) who.forEach((p) => won.set(p.key, won.get(p.key)! + 1 / who.length)); else if (who.length === 1) { won.set(who[0].key, won.get(who[0].key)! + pot); pot = 1; } else pot++;
   }

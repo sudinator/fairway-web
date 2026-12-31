@@ -40,6 +40,8 @@ import { readAltShotSideScores } from "@/lib/alt-shot-scores";
 import { canonicalAltShotGross, upsertAltShotScoreLocal, loadAltShotDrafts, saveAltShotDraft, clearAltShotDraft, clearAllAltShotDrafts, type AltShotScoreRow, type AltShotScoreSide } from "@/lib/alt-shot-side-scores";
 import { MatchLengthPicker } from "@/components/game/match-length-picker";
 import { holesForLength, matchLengthFromHoles, type MatchLength } from "@/lib/match-length";
+import { nineFor } from "@/lib/nine-holes";
+import { NineHandicapHelp } from "@/components/nine-handicap";
 import type { GameType } from "@/lib/game-shape";
 import { failureMessage } from "@/lib/errors";
 import { createClient } from "@/lib/supabase";
@@ -82,7 +84,7 @@ import {
   type BetSplit,
   markerOwnsMyRow,
   mergeBackupRow, resultHoles, roundFinished } from "@/lib/golf";
-import { pkey, chBasis, shapeOf, dotStrokes, fullStrokes, strokeSets, hasCourseHandicap } from "@/lib/game-shape";
+import { pkey, chBasis, shapeOf, dotStrokes, fullStrokes, strokeSets, courseHandicapOf, hasCourseHandicap } from "@/lib/game-shape";
 import { decideSetupChange, type SetupAction, type SetupDecision } from "@/lib/game-setup-policy";
 import { applyTeamGroupSlotMove, balancedTeamGroups, balancedTeamMatchups, randomTeeGroups, placeRiders, allowsOneShortGroup, teamSizesFitGroups, fieldFitsTeamGroups, type GPlayer } from "@/lib/grouping";
 import { notifyError, notifyInfo } from "@/components/toast";
@@ -830,7 +832,9 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
     const holesCount = holesForLength(pickedFav.holes, matchLength).length;
     let gi = 0;
     // members are keyed by their account; each guest gets a fixed id for as long as the draft lasts
-    const rows = buildCreateRows("draft", holesCount).map((r: any) => ({ ...r, id: r.user_id ? idFor(`u:${r.user_id}`) : idFor(`g:${guestPlayers[gi++]?.id ?? gi}`) }));
+    const nineHoles = holesForLength(pickedFav.holes, matchLength) as { n: number; par: number }[];
+    // 212.213: a nine-hole game's handicaps use the nine's own ratings from the first look; the server writes the same figure (0271)
+    const rows = buildCreateRows("draft", holesCount).map((r: any) => ({ ...r, ...(holesCount === 9 ? { nine: nineFor((pickedFav.tees as CourseTee[]).find((t) => t.name === r.tee_name && t.rating === r.rating && t.slope === r.slope), nineHoles) } : {}), id: r.user_id ? idFor(`u:${r.user_id}`) : idFor(`g:${guestPlayers[gi++]?.id ?? gi}`) }));
     const base = { ...buildCreatePayload("000000"), id: "draft" };
     if (teamGroupOneStep) {
       // 212.43: teams, groups and foursomes from the draft line-up — the foursomes always derived by the shared rule
@@ -1196,7 +1200,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
       // 212.64: match play, skins, Stableford, stroke play never have foursomes (v1.0 parity)
       const foursomes = teamGroupOneStep ? ((draft.game.foursomes ?? []) as any[]) : matchOneStep ? [] : (draftGroups ?? []);
       const { error } = await supabase.rpc("create_game_complete", {
-        p_game: payload, p_players: rows,
+        p_game: payload, p_players: rows.map(({ nine: _nine, ...r }: any) => r),   // 212.213: the server works out the nine itself
         // 212.68: a Cup session carries every player's side (Cup scoring reads it — a scramble's too); otherwise as before
         p_teams: session ? draft.players.filter((x: any) => x.user_id && seed?.participantTeams?.[x.user_id]).map((x: any) => ({ player: x.id, team: seed!.participantTeams![x.user_id] }))
           : (teamGroupOneStep || (matchOneStep && teamMode)) ? draft.players.filter((x: any) => !!x.team).map((x: any) => ({ player: x.id, team: x.team })) : [],
@@ -1571,7 +1575,8 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
               {guestPlayers.map((g) => {
                 const hasIdx = g.handicap_index != null && !Number.isNaN(g.handicap_index as number);
                 const resolved = resolveDraftTee(g.id, hasIdx ? g.handicap_index as number : null);
-                const ch = hasIdx && resolved?.tee && coursePar != null ? courseHandicap(g.handicap_index as number, resolved.tee.slope, resolved.tee.rating, coursePar) : null;
+                const nh = pickedFav ? holesForLength(pickedFav.holes, matchLength) as { n: number; par: number }[] : [];
+                const ch = hasIdx && resolved?.tee && coursePar != null ? courseHandicapOf({ handicap_index: g.handicap_index as number, slope: resolved.tee.slope, rating: resolved.tee.rating, course_handicap: null, nine: nineFor(resolved.tee as CourseTee, nh) }, coursePar, nh.length) : null;   // 212.213: for the holes being played
                 const overrideIdx = teeAssignments.player[g.id];
                 return (
                 <div key={g.id} style={{ display: "flex", alignItems: "center", gap: 8, background: C.greenMid, borderRadius: 10, padding: "6px 10px" }}>
@@ -3290,6 +3295,8 @@ function GameRoom({
       game.course_par != null
         ? courseHandicap(idxVal, slope, rating, game.course_par)
         : null;
+    // 212.213: what is said is the handicap for the holes of THIS game (the row keeps the 18-hole figure, as every row does)
+    const holesN = game.holes_meta?.length, says = courseHandicapOf({ ...p, handicap_index: idxVal, course_handicap: ch, course_handicap_source: "derived" }, game.course_par, holesN), wasCh = courseHandicapOf(p, game.course_par, holesN);
     const { error: hcpErr } = await hit(supabase
       .from("game_players")
       .update({
@@ -3298,12 +3305,12 @@ function GameRoom({
         handicap_set_for_game: !!p.user_id && typedForGame(idxVal, (clubIndexes ?? (await loadClubIndexes()))?.[p.user_id]),   // 0268
       }, { count: "exact" })
       .eq("id", p.id));
-    if (!saved(hcpErr, `save ${p.display_name}'s handicap`, `${p.display_name}'s handicap saved${idxVal != null ? ` (index ${idxVal}${ch != null ? `, course handicap ${ch}` : ""})` : ""}.`)) { await load(); return; }
+    if (!saved(hcpErr, `save ${p.display_name}'s handicap`, `${p.display_name}'s handicap saved${idxVal != null ? ` (index ${idxVal}${says != null ? `, course handicap ${says}` : ""})` : ""}.`)) { await load(); return; }
     // Notify the player their game handicap was set by the organizer (if it's not the organizer themselves).
     if (p.user_id && p.user_id !== user.id) {
         await quiet(supabase.rpc("create_notification", {
           p_recipient: p.user_id,
-          p_message: `${players.find((x) => x.user_id === user.id)?.display_name || "The organizer"} set your handicap for "${game.name}" to ${idxVal ?? "—"} (course handicap ${ch ?? "—"}${p.course_handicap != null && p.course_handicap !== ch ? `, was ${p.course_handicap}` : ""}).`,
+          p_message: `${players.find((x) => x.user_id === user.id)?.display_name || "The organizer"} set your handicap for "${game.name}" to ${idxVal ?? "—"} (course handicap ${says ?? "—"}${wasCh != null && wasCh !== says ? `, was ${wasCh}` : ""}).`,
         }), "telling somebody else; the change itself is saved");
     }
     await load();
@@ -3340,9 +3347,10 @@ function GameRoom({
       const { data: hit, error } = await supabase.from("game_players").update(row).eq("id", p.id).select("id");
       if (error || !hit?.length) { failed.push(p.display_name); continue; }
       done.push(p);
+      const nowCh = courseHandicapOf({ ...p, ...row } as Player, game.course_par, game.holes_meta?.length), wasCh = courseHandicapOf(p, game.course_par, game.holes_meta?.length);   // 212.213: for the holes of this game
       if (p.user_id && p.user_id !== user.id && !isDraftGame(game)) {   // a draft is the organizer's own until it's sent
           await quiet(supabase.rpc("create_notification", { p_recipient: p.user_id,
-            p_message: `${players.find((x) => x.user_id === user.id)?.display_name || "The organizer"} set your handicap for "${game.name}" to ${c.to} (course handicap ${row.course_handicap ?? "—"}${p.course_handicap != null && p.course_handicap !== row.course_handicap ? `, was ${p.course_handicap}` : ""}).` }), "telling somebody else; the change itself is saved");
+            p_message: `${players.find((x) => x.user_id === user.id)?.display_name || "The organizer"} set your handicap for "${game.name}" to ${c.to} (course handicap ${nowCh ?? "—"}${wasCh != null && wasCh !== nowCh ? `, was ${wasCh}` : ""}).` }), "telling somebody else; the change itself is saved");
       }
     }
     if (failed.length) notifyError(`Couldn't update ${failed.join(", ")} — please try again.${done.length ? ` ${done.length} ${done.length === 1 ? "other was" : "others were"} updated.` : ""}`);
@@ -4796,6 +4804,7 @@ function GameRoom({
         )}
       </div>
       )}
+      {roomTab === "play" && !cardView ? <NineHandicapHelp players={players} coursePar={game.course_par} holes={game.holes_meta} allowance={game.allowance_pct} style={{ padding: "13px 16px" }} /> : null}
 
       {roomTab === "play" && !cardView && (() => {
         const subset = (teeGroupsInUse && myRow?.tee_group != null)

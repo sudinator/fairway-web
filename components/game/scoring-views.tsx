@@ -350,7 +350,7 @@ export function SkinsView({ game, players, user, isCreator, mode, onChanged }: {
   const nameById: Record<string, string> = {};
   players.forEach((p) => (nameById[p.id] = p.display_name));
   const field = inTheGame(players);   // 212.206: whoever plays along wins no skins and isn't listed
-  const skinPlayers: SkinPlayer[] = field.map((p) => ({ id: p.id, name: p.display_name, gross: p.scores || [], ch: chBasis(p, game.course_par, game.holes_meta?.length) }));
+  const skinPlayers: SkinPlayer[] = field.map((p) => ({ id: p.id, name: p.display_name, gross: p.scores || [], ch: chBasis(p, game.course_par, game.holes_meta?.length), noShow: !!p.no_show }));
   const isSplit = game.skins_mode === "split";
   const sh = skinHoles(game, field, players);   // 212.149: carry-overs in play order
   const result = computeSkins(sh, skinPlayers, game.allowance_pct ?? 100, isSplit ? "split" : "carryover");

@@ -12,7 +12,7 @@ import { isPrimaryScoringDevice } from "@/lib/scoring-device";
 import React, { useEffect, useState, useCallback, useRef } from "react";
 import { createClient } from "@/lib/supabase";
 import {
-  C, Round, Hole, courseHandicap, strokesReceived, allocateStrokes, stablefordPts, validateStrokeIndexes,
+  C, Round, Hole, courseHandicap, roundCourseHandicap, strokesReceived, allocateStrokes, stablefordPts, validateStrokeIndexes,
   played, strokesOf, diffOf, puttsOf, pensOf, ptsOf, toParStr, fmtDate, isGrossOnly, hasHoleDetail,
   girStats, firStats, pct, fracPct, holeBuckets, avgByPar, roundDifferential, runningHandicap, threePuttsPerRound, estimatedStablefordPts, hasEstimatedStableford, stablefordDisplay,
 } from "@/lib/golf";
@@ -97,7 +97,7 @@ export function RoundSetup({ index, saveIndex, activeGroupId, activeGroupName, o
         const teeWithHoles = d.tees.find((t: any) => t.holes && t.holes.length);
         if (teeWithHoles) {
           d.holes = teeWithHoles.holes;
-          d.tees = d.tees.map((t: any) => ({ name: t.name, rating: t.rating, slope: t.slope, par: t.par, yardages: t.yardages }));
+          d.tees = d.tees.map((t: any) => ({ name: t.name, rating: t.rating, slope: t.slope, par: t.par, yardages: t.yardages, nines: t.nines }));
         }
       }
       return {
@@ -221,7 +221,7 @@ export function RoundSetup({ index, saveIndex, activeGroupId, activeGroupName, o
   // Update a field on the currently-selected tee (for overriding rating/slope/name).
   const updateTee = (patch: Partial<{ name: string; rating: number; slope: number }>) => {
     if (!picked) return;
-    const tees = picked.tees.map((t, i) => (i === teeIdx ? { ...t, ...patch } : t));
+    const tees = picked.tees.map((t, i) => (i === teeIdx ? { ...t, ...patch, ...("rating" in patch || "slope" in patch ? { nines: null } : {}) } : t));   // 212.213: a new rating leaves the old nine-hole ones behind
     setPicked({ ...picked, tees });
   };
 
@@ -289,7 +289,7 @@ export function RoundSetup({ index, saveIndex, activeGroupId, activeGroupName, o
   const tee = picked?.tees[teeIdx];
   const idxVal = idxStr.trim() === "" ? null : parseFloat(idxStr);
   const coursePar = picked ? picked.holes.reduce((s, h) => s + (h.par || 0), 0) : null;
-  const realCH = tee && idxVal != null && coursePar ? courseHandicap(idxVal, tee.slope, tee.rating, coursePar) : null;
+  const realCH = tee && idxVal != null && coursePar ? roundCourseHandicap(idxVal, tee.slope, tee.rating, coursePar) : null;
 
   // Keep the rating text box in sync with the selected tee (so decimals type freely).
   useEffect(() => {
@@ -723,7 +723,7 @@ export function RoundSetup({ index, saveIndex, activeGroupId, activeGroupName, o
             <div style={{ color: C.gold, fontWeight: 800, marginTop: 12, fontSize: 15 }}>
               Course handicap: {realCH} {realCH >= 0 ? `(you get ${realCH} stroke${realCH === 1 ? "" : "s"})` : "(plus handicap)"}
               <div style={{ color: C.sage, fontWeight: 500, fontSize: 11, marginTop: 4 }}>
-                index × (slope ÷ 113) + (rating − par), rounded
+                {(coursePar ?? 72) <= 50 ? "half your index" : "index"} × (slope ÷ 113) + (rating − par), rounded
               </div>
             </div>
           )}

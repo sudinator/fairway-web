@@ -3,7 +3,7 @@ import { shortNamer } from "./short-names";
 // Pure game-shape + stroke logic. No React. Single source of truth for "what mode
 // is this game", plus the stroke-dot basis that MUST match golf.ts scoring.
 // Unit-tested in game-shape.test.ts.
-import { applyAllowance, matchAllowance, matchStrokesFor, strokesReceived, allocateStrokes, courseHandicapExact, trifectaSingles } from "./golf";
+import { applyAllowance, matchAllowance, matchStrokesFor, strokesReceived, allocateStrokes, courseHandicapExact, nineHandicapExact, trifectaSingles } from "./golf";
 import { altShotTeamHandicap, altShotMatchStrokes } from "./alt-shot";
 import { scrambleTeamHandicap, customAllowanceFor } from "./scramble";
 
@@ -116,6 +116,8 @@ export const chBasis = (
      * property of the format and not of the player.
      */
     course_handicap_source?: "derived" | "manual" | null;
+    /** 212.213: the rating, slope and par of the nine this game is played over (0271); absent = no nine-hole ratings, estimated */
+    nine?: { rating: number; slope: number; par: number } | null;
   },
   coursePar: number | null | undefined,
   /**
@@ -136,13 +138,11 @@ export const chBasis = (
       : null;
   const base = exact ?? p.course_handicap ?? 0;
 
-  // A nine gets half the 18-hole Course Handicap. The WHOLE figure halves, not the par term: the
-  // slope term dominates and par does not touch it, so slicing coursePar instead gives ~52 where
-  // the answer is ~8. WHS proper would use that nine's own Rating and Slope; BNN has only the
-  // 18-hole pair because GolfCourseAPI publishes no per-nine figures, so halving is the documented
-  // practical substitute. NOT rounded here — rounding belongs at the end of the chain, where a
-  // whole number is actually required.
-  return holeCount != null && holeCount > 0 && holeCount <= 9 ? base / 2 : base;
+  // 212.213 (owner, Dec 30: as GHIN does it): a nine is worked out from half the index and the rating, slope and par of the nine being
+  // played, or estimated from the 18-hole numbers when the tee has none (lib/golf nineHandicapExact). With no index to work from, half
+  // the stored figure. NOT rounded here: rounding belongs at the end of the chain, where a whole number is actually required.
+  if (holeCount != null && holeCount > 0 && holeCount <= 9) return exact != null ? nineHandicapExact(p.handicap_index!, p.slope!, p.rating!, coursePar!, p.nine) : base / 2;
+  return base;
 };
 
 /**

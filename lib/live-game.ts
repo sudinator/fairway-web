@@ -43,7 +43,7 @@ export function appPlayer(p: FeedPlayer): Player {
     display_name: p.display_name ?? "", avatar_url: p.avatar_url ?? null,
     // the feed's figure is already worked out from index, slope and rating (or is the organizer's own): lib/game-shape chBasis
     // takes it from there, and halves only a calculated one on nine holes
-    handicap_index: null, rating: null, slope: null, tee_name: null, course_handicap: p.ch ?? null, course_handicap_source: p.course_handicap_source === "manual" ? "manual" : "derived",
+    handicap_index: null, rating: null, slope: null, nine: null, tee_name: null, course_handicap: p.ch ?? null, course_handicap_source: p.course_handicap_source === "manual" ? "manual" : "derived",
     scores: p.scores || [], putts: p.putts || [], fairways: p.fairways || [], penalties: p.penalties || [], sand: p.sand || [],
     team: p.team ?? null, no_show: !!p.no_show, plays_along: !!p.plays_along, tee_group: p.tee_group ?? null, start_hole: p.start_hole ?? null,
   };

@@ -6,7 +6,7 @@ import React, { useEffect, useState, useCallback } from "react";
 import {
   C, Round, Hole, courseHandicap, strokesReceived, allocateStrokes, stablefordPts, validateStrokeIndexes,
   played, strokesOf, diffOf, puttsOf, pensOf, ptsOf, toParStr, fmtDate, isGrossOnly, hasHoleDetail,
-  girStats, firStats, pct, fracPct, holeBuckets, avgByPar, roundDifferential, runningHandicap, threePuttsPerRound, estimatedStablefordPts, hasEstimatedStableford, stablefordDisplay, partialHandicapInfo,
+  girStats, firStats, pct, fracPct, holeBuckets, avgByPar, roundDifferential, handicapView, runningHandicap, threePuttsPerRound, estimatedStablefordPts, hasEstimatedStableford, stablefordDisplay, partialHandicapInfo,
 } from "@/lib/golf";
 import { penaltyLabel } from "@/lib/round-penalties";
 import { btn, inputStyle, Eyebrow, StatCard, NumPicker, ScoreEntryCard, ScoreViewCard, Wordmark } from "@/components/ui";
@@ -57,7 +57,7 @@ export function RoundRow({ r, onOpen }: { r: Round; onOpen: (r: Round) => void }
           {r.game_id ? <span style={{ background: C.greenLight, color: C.gold, fontSize: 11, fontWeight: 800, letterSpacing: 0.5, padding: "2px 7px", borderRadius: 6, marginLeft: 8, verticalAlign: "middle" }}>🏆 GAME</span> : null}
         </div>
         <div style={{ color: C.sage, fontSize: 12, marginTop: 2 }}>
-          {r.group_name ? `${r.group_name} · ` : ""}{fmtDate(r.played_at)}{r.rating != null && r.slope != null ? ` · ${r.rating}/${r.slope}` : ""} · {played(r).length}/{r.holes.length} holes{(() => { const i = partialHandicapInfo(r); return i ? ` · ${i.filled} net par for hcp` : ""; })()} · GIR {pct(girStats([r]))} · FW {pct(firStats([r]))} · {puttsOf(r)} putts{penaltyLabel(r, false) ? ` · ${penaltyLabel(r, false)}` : ""}
+          {r.group_name ? `${r.group_name} · ` : ""}{fmtDate(r.played_at)}{(() => { const v = handicapView(r); return v.rating != null && v.slope != null ? ` · ${v.rating}/${v.slope}` : ""; })()} · {played(r).length}/{r.holes.length} holes{(() => { const i = partialHandicapInfo(r); return i ? ` · ${i.filled} net par for hcp` : ""; })()} · GIR {pct(girStats([r]))} · FW {pct(firStats([r]))} · {puttsOf(r)} putts{penaltyLabel(r, false) ? ` · ${penaltyLabel(r, false)}` : ""}
         </div>
       </div>
       <div data-round-result style={{ textAlign: "right" }}>

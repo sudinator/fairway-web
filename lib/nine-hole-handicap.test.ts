@@ -32,13 +32,9 @@ ok("omitted and explicit 18 agree", chBasis(p, PAR18) === chBasis(p, PAR18, 18))
 near("9 holes is half", chBasis(p, PAR18, 9), 7.80);
 ok("9 holes is exactly half of 18", Math.abs(chBasis(p, PAR18, 9) * 2 - chBasis(p, PAR18, 18)) < 1e-9);
 
-// THE TRAP. Slicing coursePar to 36 while the rating stays an 18-hole rating gives ~52 — far worse
-// than the unhalved 15.6 it was meant to fix. Pinned so nobody "fixes" that line again.
-{
-  const sliced = chBasis(p, 36, 9);
-  ok("slicing coursePar does NOT give the right answer", Math.abs(sliced - 7.80) > 5);
-  ok("and is worse than leaving it unhalved", Math.abs(sliced - 15.61) > Math.abs(15.61 - 7.80));
-}
+// Slicing coursePar to 36 while the rating stays an 18-hole one used to give ~52. Since 212.213 the par and the rating are each brought to
+// nine holes on their own, so either par gives the same handicap.
+near("the nine's own par with an 18-hole rating", chBasis(p, 36, 9), 7.80);
 
 // ── the stored-handicap fallback halves too ────────────────────────────────
 // A guest with no index falls back to course_handicap. It is stored as an 18-hole figure, so a

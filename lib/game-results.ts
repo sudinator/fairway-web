@@ -150,7 +150,7 @@ export function skinsTotals(game: Game, players: Player[]): { byPlayer: Record<s
     return { byPlayer, byTeam, carry };
   }
   const field = inTheGame(players);   // 212.206
-  const r = computeSkins(skinHoles(game, field, players), field.map((p) => ({ id: p.id, name: p.display_name, gross: p.scores || [], ch: chBasis(p, game.course_par, game.holes_meta?.length) })), game.allowance_pct ?? 100, game.skins_mode === "split" ? "split" : "carryover");
+  const r = computeSkins(skinHoles(game, field, players), field.map((p) => ({ id: p.id, name: p.display_name, gross: p.scores || [], ch: chBasis(p, game.course_par, game.holes_meta?.length), noShow: !!p.no_show })), game.allowance_pct ?? 100, game.skins_mode === "split" ? "split" : "carryover");
   const byPlayer: Record<string, number> = {};
   players.forEach((p) => { byPlayer[pkey(p)] = r.skinsByPlayer[p.id] || 0; });
   return { byPlayer, byTeam: null, carry: r.carryAtEnd };

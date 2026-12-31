@@ -5,7 +5,7 @@ import { holeSkip } from "@/lib/hole-skip";
 import type { StrokeBasisKey } from "@/lib/game-shape";
 import React, { useState } from "react";
 import {
-  C, Hole, Round, stablefordPts, ptsColor, adjustedGross, roundDifferential, isGrossOnly, played, fmtDate, roundHoleCount, expectedNineDifferential, maxHoleScore, holePenalties } from "@/lib/golf";
+  C, Hole, Round, stablefordPts, ptsColor, adjustedGross, roundDifferential, handicapView, isGrossOnly, played, fmtDate, roundHoleCount, expectedNineDifferential, maxHoleScore, holePenalties } from "@/lib/golf";
 
 // Player avatar: circular photo when one exists, otherwise a colored circle with
 // the player's initials so the layout is always consistent (never a broken image).
@@ -285,7 +285,9 @@ export function BottomSheet({ onClose, children, header, panelStyle, bodyStyle, 
 // every other input) with a real native date picker layered transparently on top.
 // Tappable explainer for a round's Score Differential — shows the WHS formula with this round's actual
 // numbers substituted, step by step. Built on the BottomSheet perimeter primitive.
-export function DifferentialSheet({ round, onClose }: { round: Round; onClose: () => void }) {
+export function DifferentialSheet({ round: saved, onClose }: { round: Round; onClose: () => void }) {
+  const round = handicapView(saved);   // 212.213: nine holes of an eighteen are read on the nine's rating
+  const ownNine = !!saved.nines && round !== saved && (saved.nines.front?.rating === round.rating || saved.nines.back?.rating === round.rating);
   const ag = adjustedGross(round);
   const cr = round.rating;
   const sl = round.slope;
@@ -332,7 +334,7 @@ export function DifferentialSheet({ round, onClose }: { round: Round; onClose: (
             <InputRow label="Adjusted gross" value={ag}
               note={gross ? "Total score entered (no per-hole cap available)" : partial ? "Each hole capped at net double bogey; unplayed holes filled at net par" : "Each hole capped at net double bogey (par + 2 + strokes received)"} />
             <div style={{ height: 1, background: "rgba(255,255,255,0.10)" }} />
-            <InputRow label="Course rating" value={cr} note="The expected score for a scratch golfer" />
+            <InputRow label={isNine ? "Rating of the nine" : "Course rating"} value={cr} note={round !== saved ? (ownNine ? "This nine's own rating" : `Estimated from the 18-hole rating, ${saved.rating}`) : "The expected score for a scratch golfer"} />
             <div style={{ height: 1, background: "rgba(255,255,255,0.10)" }} />
             <InputRow label="Slope" value={sl} note="Difficulty for a bogey golfer (113 = standard)" />
           </div>

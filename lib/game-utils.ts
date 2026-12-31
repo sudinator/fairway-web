@@ -41,6 +41,7 @@ export function normalizeFavoriteCourse(row: any) {
         slope: x.slope,
         par: x.par,
         yardages: x.yardages,
+        nines: x.nines,
       }));
     }
   }

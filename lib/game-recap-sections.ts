@@ -282,7 +282,7 @@ export function buildRecapSections(game: Game, players: Player[], altShotScores:
       const top = ord[0]; if (top && top.winnerTeam) { const w = top.aSkins > top.bSkins; tiles.push({ label: shape.skinsStyle === "team_2v2" ? "Biggest group win" : "Most skins in a match", who: (w ? top.a : top.b).join(" & "), what: `${fmtSkins(Math.max(top.aSkins, top.bSkins))}–${fmtSkins(Math.min(top.aSkins, top.bSkins))}` }); }
     } else {
       const field = inTheGame(players), sh = skinHoles(game, field, players);   // 212.149: the field's shared start hole, if any
-      const r = computeSkins(sh, field.map((p) => ({ id: pkey(p), name: p.display_name, gross: p.scores || [], ch: ch(p) })), game.allowance_pct ?? 100, game.skins_mode === "split" ? "split" : "carryover");
+      const r = computeSkins(sh, field.map((p) => ({ id: pkey(p), name: p.display_name, gross: p.scores || [], ch: ch(p), noShow: !!p.no_show })), game.allowance_pct ?? 100, game.skins_mode === "split" ? "split" : "carryover");
       const byWinner = new Map<string, SkinRow>();
       // 212.37: with ties halved a tied hole has no single winner — it is SHARED (splitIds), each taking an equal part.
       // Only outright winners were credited, so the body said "Raj 1 skin" under a headline of "Raj won 6⅔ skins".

@@ -69,7 +69,9 @@ export function buildRoundEmail(o: {
   // Course handicap through chBasis (standing rule): a manual figure is used as given, else the exact one.
   const coursePar = holes.reduce((s, h) => s + (h.par || 0), 0);
   // The fingerprint's net is computed exactly as before 212.150, from the posted round — it must never change (no resends).
-  const chRound = Math.round(Number(chBasis(o.round, coursePar, holes.length >= 18 ? undefined : holes.length) ?? 0));
+  // 212.213: so for nine holes it keeps the rule of that time, half of the 18-hole figure, written out here; it is never shown.
+  const wasBasis = holes.length > 9 || o.round.course_handicap_source === "manual" ? chBasis(o.round, coursePar, holes.length >= 18 ? undefined : holes.length) : chBasis(o.round, coursePar) / 2;
+  const chRound = Math.round(Number(wasBasis ?? 0));
   const allocRound = allocateStrokes(holes, chRound);
   const netFingerprint = played.reduce((s, h) => s + ((h.strokes as number) - (allocRound[h.hole_number] || 0)), 0);
   // What the email SHOWS: a game round uses the game's own course handicap (the recap's figure; for a 9-hole game the posted

@@ -58,7 +58,7 @@ begin
   select message, detail into m, d from notifications where user_id = b and type = 'game_added';
   if m is distinct from 'Amit Sud added you to "Saturday Stableford". Tap to open the game.' then raise exception 'game added text: %', m; end if;
   if (select link from notifications where user_id = b and type = 'game_added') <> '/?game=ABCD' then raise exception 'game added link must deep-link to the game (0174)'; end if;
-  if d is null or d not like 'Essex County · set up % · Stableford · code ABCD · you play the White tees (CH 12)' then raise exception 'game added detail: %', d; end if;
+  if d is null or d not like 'Essex County · set up % · Stableford · code ABCD · you play the White tees (CH 6)' then raise exception 'game added detail: %', d; end if;
   -- 0175: the organizer is a player too and gets the same notification, worded for them.
   select message into m from notifications where user_id = a and type = 'game_added';
   if m is distinct from 'You set up "Saturday Stableford". Tap to open the game.' then raise exception 'organizer game_added text: %', coalesce(m, '<none>'); end if;

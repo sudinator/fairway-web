@@ -1,3 +1,25 @@
+## 212.213.261230 — Nine holes, the way GHIN does it (owner, Dec 30)
+**One migration: 0271_nine_hole_handicaps.sql**, before the app. Contains 212.205 to 212.212. Staging first; production when the owner says, not Dec 29–31.
+- **Nine-hole handicaps follow USGA Rule 6.1b**, as GHIN does: half the index to one decimal, then the slope, rating and par of the nine being played, rounded once. BNN halved the
+  18-hole handicap, which treats both nines alike. The provider has had front and back ratings since Nov 19 (free plan, confirmed by the owner on Francis Byrne).
+- **A tee without them** (any course typed from a scorecard) **is estimated**: the same rule with the 18-hole slope and half of the 18-hole rating and par, rounded once.
+- **Every nine-hole game says which was used, and how** (owner: "explain which method was used and why"): "Nine-hole handicaps: official method · How?" in the game, for everyone in it, and
+  per player in Manage Game. components/nine-handicap.tsx, lib/nine-holes explainNine.
+- **Course editor**: front and back rating and slope on each tee, folded away until wanted. The tee list says which tees have them. The daily provider check fills them in by itself where a tee
+  has none and its 18-hole rating and slope agree; a number somebody typed is never replaced.
+- **Typos are caught** (owner: "ensure that the numbers entered make intuitive sense"): the two nines' ratings must add up to the 18-hole rating (0.2 either way) and their slopes average its slope
+  (1.5); one nine by itself must be within 4 of half the rating and 20 of the slope. What is wrong is said in words, and numbers that fail are never used, by the app or the database.
+- **The server decides** (0271): the player's row carries the nine of the game (game_players.nine), set when the tee, course or holes are, so a later edit of the course doesn't move a game under way.
+- **A saved nine-hole round could carry one stroke more or less than the game** (index 10.4: played 7, saved 8). It halved an already rounded number. It now saves what the game used.
+- **An 18-hole round stopped after nine is a nine-hole round.** Its nine-hole score was compared with the 18-hole rating, which gave differentials of about -20. Read through lib/golf
+  handicapView, for games and own rounds, old ones included; nine holes that aren't one full nine don't count toward the index.
+  Its strokes, points and handicap are a nine's too. A nine without its own rating is taken at its par plus half of (18-hole rating - par), closer to published nines than half the rating.
+- A round on a nine-hole course entered by yourself gets a nine-hole handicap (it got an 18-hole one), and correcting its rating no longer doubles it. Nine-hole games name the nine-hole
+  handicap in Replace a player, Refresh from the club and the bell.
+- **Individual skins no longer wait for a no-show.** Holes he did play still count.
+- Finished nine-hole games read with the new handicaps too, by a stroke at most in nearly all cases; none of production's 29 ended games (Dec 30) was a nine-hole game.
+- Left for later: 10 to 17 holes still fill in net par (GHIN has used an expected score since 2024); a whole tee group with nothing on hole 1 reads as having started on hole 2.
+
 ## 212.212.261230 — The scoring engine against a second scorekeeper (owner, Dec 30)
 **One migration: 0270_format_names_in_notices.sql** (wording only), before the app. Contains 212.205 to 212.211. Staging first; production when the owner says, not
 Dec 29–31. Owner: "ensure the calculation engine for scoring matches is solid and sound … it cannot fail".

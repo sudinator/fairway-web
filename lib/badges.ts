@@ -2,7 +2,7 @@
 // round + the player's prior badge state and returns the awards that round earns.
 // No I/O here — the caller (compute-on-finish / backfill) persists to member_badges.
 import { completePenaltyRound } from "./round-penalties";
-import { Round, Hole, played, isGrossOnly, isGIR, roundDifferential, allocateStrokes, courseHandicap } from "./golf";
+import { Round, Hole, played, isGrossOnly, isGIR, roundDifferential, allocateStrokes, roundCourseHandicap } from "./golf";
 
 export type BadgeKind = "once" | "count" | "best" | "milestone";
 export type BadgeTier = "common" | "rare" | "elite";
@@ -133,7 +133,7 @@ export function evaluateRound(r: Round, prior: PriorBadges): Award[] {
     // Par-train, bounce-back and blow-ups stay gross (they're absolute scoring feats).
     let ch = r.course_handicap;
     if (ch == null && r.handicap_index != null && r.rating != null && r.slope != null && r.course_par != null)
-      ch = courseHandicap(r.handicap_index, r.slope, r.rating, r.course_par);
+      ch = roundCourseHandicap(r.handicap_index, r.slope, r.rating, r.course_par);
     const recv = allocateStrokes(holes, ch);
     const netToPar = holes.map((h) => (h.strokes != null ? h.strokes - h.par - (recv[h.hole_number] || 0) : null));
     const netFree = (h: Hole) => h.strokes != null && (h.strokes - h.par - (recv[h.hole_number] || 0)) <= 0;
@@ -330,7 +330,7 @@ export function badgeEvidence(key: string, r: Round): Evidence {
   // Net bogey-free uses the player's allocated handicap strokes (same as the award), not gross.
   let ch = r.course_handicap;
   if (ch == null && r.handicap_index != null && r.rating != null && r.slope != null && r.course_par != null)
-    ch = courseHandicap(r.handicap_index, r.slope, r.rating, r.course_par);
+    ch = roundCourseHandicap(r.handicap_index, r.slope, r.rating, r.course_par);
   const recv = allocateStrokes(hs, ch);
   const netFree = (h: Hole) => h.strokes != null && (h.strokes - h.par - (recv[h.hole_number] || 0)) <= 0;
   const allRuns = (minLen: number, pred: (h: Hole) => boolean): number[][] => {

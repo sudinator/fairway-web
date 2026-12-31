@@ -92,6 +92,7 @@ import { RefreshHandicaps, type RefreshHandicapsProps } from "@/components/game/
 import { teamAccent, teamColour, TEAM_COLOR_BY_NAME, nameColour, TEAM_PALETTE } from "@/lib/game-colors";
 import { FormatFamilySelector, type FormatFamily } from "@/components/game/setup/format-family-selector";
 import { MatchLengthPicker } from "@/components/game/match-length-picker";
+import { NineHandicapHelp } from "@/components/nine-handicap";
 import { matchLengthFromHoles, type MatchLength } from "@/lib/match-length";
 
 const supabase = createClient();
@@ -395,6 +396,7 @@ export function OrganizerPanel({
                         : "no handicap yet"}
                       {p.tee_name ? ` · ${p.tee_name}` : ""}
                     </div>
+                    {section === "players" ? <NineHandicapHelp players={[p]} coursePar={game.course_par} holes={game.holes_meta} allowance={game.allowance_pct} /> : null}
                     {section === "players" && clubNotes.get(p.id) ? <div data-club-note={p.display_name} style={{ color: clubNotes.get(p.id)!.late ? "#E4CF86" : C.sage, fontSize: 12, marginTop: 2 }}>{clubNotes.get(p.id)!.text}</div> : null}
                   </div>
                   </div>

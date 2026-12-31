@@ -19,7 +19,7 @@ export type CourseStatus = {
 
 const SOURCE: Record<string, string> = {
   initial: "starting snapshot", created: "course created", manual_edit: "edited by hand", member_correction: "member correction approved",
-  provider_update: "provider update applied", restore: "restored from history",
+  provider_update: "provider update applied", nine_ratings: "nine-hole ratings added from the provider", restore: "restored from history",
 };
 
 export function courseStatus(r: CourseStatusInput, fmt: (iso: string) => string): CourseStatus {

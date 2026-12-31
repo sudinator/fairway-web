@@ -7,7 +7,7 @@ pkg = Path('package.json').read_text()
 
 checks = {
     'pure historical correction helper exists': 'withHistoricalRatingSlopeCorrection' in golf,
-    'helper uses stored round handicap index': 'r.handicap_index' in golf and 'courseHandicap(r.handicap_index, slope, rating, r.course_par)' in golf,
+    'helper uses stored round handicap index': 'r.handicap_index' in golf and 'roundCourseHandicap(r.handicap_index, slope, rating, r.course_par)' in golf,
     'helper refreshes per-hole recv allocation': 'holes: r.holes.map((h) => ({ ...h, recv: alloc[h.hole_number] || 0 }))' in golf,
     'editor exposes historical correction UI': 'Historical rating / slope' in editor,
     'editor separates correction from course library': 'it does not change the course library or the game result' in editor,

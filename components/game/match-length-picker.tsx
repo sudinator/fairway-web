@@ -92,7 +92,7 @@ export function MatchLengthPicker({ value, onChange, courseHoles, verdict }: Mat
         {!v.allowed
           ? v.reason
           : showNine
-          ? "Course handicaps are halved for a nine. Hole numbers stay as they are on the course."
+          ? "Handicaps are worked out for the nine you play. Hole numbers stay as they are on the course."
           : "The full round."}
       </div>
     </div>

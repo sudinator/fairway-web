@@ -109,6 +109,8 @@ export type Round = {
   ai_analysis?: string | null; // saved AI coach summary, persists once generated
   game_id?: string | null; // set when this round was recorded from a finished game/match
   status?: string | null; // DB lifecycle state; final when omitted in legacy/historical objects
+  /** 212.213: the tee's front and back nine ratings, saved by the server (0271); used when only one nine was played (handicapView) */
+  nines?: { front?: { rating: number; slope: number } | null; back?: { rating: number; slope: number } | null } | null;
   holes: Hole[];
 };
 
@@ -131,13 +133,52 @@ export function courseHandicapExact(index: number, slope: number, rating: number
   return exactly(index * (slope / 113) + (rating - par));
 }
 
+/** 212.213: a rating this low is of nine holes, never of eighteen (a nine is about 27 to 40; the shortest 18-hole courses are rated above 48). */
+export const ratedForNine = (rating: number | null | undefined): boolean => rating != null && rating <= 45;
+/** Half an index, to one decimal, .5 up: the first step of a nine-hole handicap (USGA Rule 6.1b). */
+export const halfIndex = (index: number): number => Math.round(exactly(index * 5)) / 10;
+/**
+ * Nine-hole course handicap, unrounded: half the index times the slope over 113, plus rating less par, all of the nine played (USGA Rule 6.1b).
+ * `nine` is that nine's own rating, slope and par. Without it this is an ESTIMATE from the 18-hole numbers: the same slope, and half of
+ * (rating - par). Rounded once, by the caller, after the allowance. SQL twin: nine_handicap_exact (0271).
+ */
+export function nineHandicapExact(index: number, slope: number, rating: number, par: number, nine?: { rating: number; slope: number; par: number } | null): number {
+  if (nine) return exactly(halfIndex(index) * (nine.slope / 113) + (nine.rating - nine.par));
+  return exactly(halfIndex(index) * (slope / 113) + ((ratedForNine(rating) ? rating : rating / 2) - (par <= 50 ? par : par / 2)));
+}
+
+/** What to rate nine holes at when their own rating isn't known: their par, and half of what the 18-hole rating is above or below its par. SQL twin: nine_rating_estimate. */
+export const estimatedNineRating = (rating: number, par: number | null | undefined, ninePar: number | null | undefined): number =>
+  ratedForNine(rating) ? rating : par == null || ninePar == null ? rating / 2 : Math.round((ninePar + (rating - (par <= 50 ? 2 * par : par)) / 2) * 1000) / 1000;
+/** The course handicap of a round of one's own: a nine-hole course by the nine-hole rule, every other as always. */
+export const roundCourseHandicap = (index: number, slope: number, rating: number, par: number): number | null =>
+  par > 0 && par <= 50 ? Math.round(nineHandicapExact(index, slope, rating, par)) || 0 : courseHandicap(index, slope, rating, par);
+
+/**
+ * 212.213 (owner, Dec 30: "if u start playing 18 but then abandon the round after 9 holes, does that count as a 9 hole round"): a finished
+ * round with exactly one full nine scored IS a nine-hole round, whatever was planned (USGA Rule 2.2). It is saved with its tee's 18-hole
+ * rating, so its rating, slope, par and course handicap are read through here as those of the nine; nine holes set against an 18-hole
+ * rating gave a differential of -27. Anything already on a nine-hole rating, and every other round, comes back untouched.
+ */
+export function handicapView<R extends Round>(r: R): R {
+  if (r.status === "in_progress" || r.rating == null || ratedForNine(r.rating) || roundHoleCount(r) !== 9) return r;
+  const hs = played(r), nums = hs.map((h) => h.hole_number);
+  if (hs.length && !(nums.every((n) => n <= 9) || nums.every((n) => n >= 10))) return r;   // nine holes, but not a nine: no rating fits them
+  const own = hs.length ? (nums[0] <= 9 ? r.nines?.front : r.nines?.back) : null;
+  const par = hs.length ? hs.reduce((s, h) => s + (h.par || 0), 0) : r.course_par;
+  const ch = r.course_handicap_source === "manual" || r.handicap_index == null || r.slope == null || r.course_par == null
+    ? (r.course_handicap == null ? null : Math.round(exactly(r.course_handicap / 2)))
+    : Math.round(nineHandicapExact(r.handicap_index, r.slope, r.rating, r.course_par, own && par ? { ...own, par } : null));
+  return { ...r, rating: own ? own.rating : estimatedNineRating(r.rating, r.course_par, par), slope: own ? own.slope : r.slope, course_par: par, course_handicap: ch };
+}
+
 // Rebuild a recorded round's handicap-dependent state after correcting the historical
 // rating/slope snapshot. This deliberately uses the handicap index stored ON THAT ROUND,
 // never today's profile index, and refreshes per-hole recv values so adjusted-gross /
 // partial-round calculations reflect the corrected course handicap immediately.
 export function withHistoricalRatingSlopeCorrection(r: Round, rating: number | null, slope: number | null): Round {
   const ch = r.handicap_index != null && r.course_par != null && rating != null && slope != null
-    ? courseHandicap(r.handicap_index, slope, rating, r.course_par)
+    ? roundCourseHandicap(r.handicap_index, slope, rating, r.course_par)
     : null;
   const alloc = allocateStrokes(
     r.holes.map((h) => ({ hole_number: h.hole_number, stroke_index: h.stroke_index })),
@@ -285,7 +326,7 @@ export function estimatedStablefordPts(r: Round): number {
 
   let ch = r.course_handicap;
   if (ch == null && r.handicap_index != null && r.rating != null && r.slope != null && r.course_par != null) {
-    ch = courseHandicap(r.handicap_index, r.slope, r.rating, r.course_par);
+    ch = roundCourseHandicap(r.handicap_index, r.slope, r.rating, r.course_par);
   }
 
   if (isGrossOnly(r) && r.gross_score != null && r.course_par != null) {
@@ -781,7 +822,7 @@ export function adjustedGross(r: Round): number | null {
     if (a == null) return null;
     adjusted += a;
   }
-  // 9-17 holes: fill each unplayed hole with net par (par + strokes received) — the
+  // 10-17 holes: fill each unplayed hole with net par (par + strokes received) — the
   // WHS-permitted method. Derived from course totals so we don't need the missing holes'
   // own par/stroke-index (which aren't stored): unplayed par = course_par - played par,
   // and unplayed strokes = course handicap - strokes received on played holes.
@@ -809,9 +850,10 @@ export function adjustedGross(r: Round): number | null {
   return adjusted;
 }
 
-export function roundDifferential(r: Round): number | null {
-  const ag = adjustedGross(r);
+export function roundDifferential(round: Round): number | null {
+  const r = handicapView(round), ag = adjustedGross(r);   // 212.213: nine holes of an eighteen are read on the nine's rating
   if (ag == null || r.rating == null || r.slope == null) return null;
+  if (roundHoleCount(r) === 9 && !ratedForNine(r.rating)) return null;   // nine holes are never set against an 18-hole rating
   // The stored rating ALREADY matches the holes played — do NOT halve here.
   //   posted from a game : migration 0139 halves at write time (stored 35.2 for a nine)
   //   entered by hand    : the rating comes from a nine-hole course's own tee
@@ -831,14 +873,14 @@ export function roundDifferential(r: Round): number | null {
   return raw;
 }
 
-// For a 9-17 hole round that counts toward the handicap, describe the net-par fill for the UI.
+// For a 10-17 hole round that counts toward the handicap, describe the net-par fill for the UI.
 // Returns null for full 18s, gross-only rounds, or rounds too short to count. `missing` lists
 // the unplayed hole numbers (1-18 minus the holes that have a score).
 export function partialHandicapInfo(r: Round): { played: number; filled: number; missing: number[] } | null {
   if (isGrossOnly(r)) return null;
   const p = played(r);
   const n = p.length;
-  if (n < 9 || n >= 18) return null;
+  if (n < 10 || n >= 18) return null;   // 212.213: nine holes are a nine-hole round, with nothing filled in
   if (roundDifferential(r) == null) return null; // only when it actually forms a differential
   const have = new Set(p.map((h) => h.hole_number));
   const missing: number[] = [];
@@ -1248,16 +1290,17 @@ export function computeSkins(
   // missing score loses the hole in a match; the others play for it. Someone who never scored at all isn't waited for.
   const order0 = playOrder(holes), known = holes.some((h) => (h as { pos?: number }).pos != null) ? order0[0] : null;
   const through = playedThrough(players.map((p) => p.gross), holes.length, true, known).through, ever = new Set(players.filter((p) => p.gross.some((v) => (v ?? 0) > 0)).map((p) => p.id));
+  const inIt = players.filter((p) => !p.noShow || ever.has(p.id)).length;   // a no-show who never played leaves the skins to the others
   order0.forEach((i) => { const h = holes[i];   // 212.149: carry-overs follow play order
     const netById: Record<string, number | null> = {};
     let allPlayed = true;
     for (const p of players) {
       const g = p.gross[i];
-      if (g == null || g <= 0) { netById[p.id] = null; allPlayed = false; }
+      if (g == null || g <= 0) { netById[p.id] = null; if (!p.noShow) allPlayed = false; }   // 212.213 (owner, Dec 30): nobody waits for a no-show
       else netById[p.id] = g - strokesReceived(h.si, applyAllowance(p.ch, allowancePct), betHoles);
     }
-    if (!allPlayed && ever.size >= 2 && through[i] && (h as { closed?: boolean }).closed) allPlayed = true;
-    if (!allPlayed || players.length < 2) {
+    const over = ever.size >= 2 && through[i] && !!(h as { closed?: boolean }).closed;
+    if (!(allPlayed && inIt >= 2 && players.some((p) => netById[p.id] != null)) && !over) {
       // In split mode every hole is worth exactly 1 (no pot); carryover builds the pot.
       out[i] = ({ hole: h.n, winnerId: null, carriedIn: split ? 0 : carry, value: split ? 1 : carry + 1, decided: false, netById });
       return; // not yet resolvable
