@@ -1,6 +1,7 @@
 "use client";
 
 import { useKeepAwake } from "@/lib/keep-awake";
+import { skipSaveNumbersAhead } from "@/lib/save-numbers";
 import { askConfirm } from "@/components/confirm";
 import { FinishEarlyBody } from "@/components/ended-early";
 import { useScoringDevice } from "@/components/scoring-device";
@@ -173,9 +174,10 @@ export function RoundEditor({ round: suppliedRound, onSaved, onCancel }: { round
       if (discardedRef.current || savingRef.current || !isPrimaryScoringDevice()) return;
       try {
         // score save: backups wait for each other in backgroundPromiseRef
-        const { error } = await supabase.rpc("save_personal_round", {
-          p_round_id: sessionId, p_round: snapshot, p_final: false, p_metadata_only: false,
-        });
+        const send = () => supabase.rpc("save_personal_round", { p_round_id: sessionId, p_round: snapshot, p_final: false, p_metadata_only: false });
+        let { data, error } = await send();
+        if (!error && data?.late) { skipSaveNumbersAhead(); ({ data, error } = await send()); }   // 212.215: nothing newer can be in, backups wait for each other
+        if (!error && data?.late) throw new Error("Round backup was not kept");
         if (isDeviceRejection(error)) markScoringDeviceRevoked();
         if (!error) {
           editRevisionRef.current++;
@@ -388,11 +390,11 @@ export function RoundEditor({ round: suppliedRound, onSaved, onCancel }: { round
         gross_score: metadataOnly ? (round.gross_score ?? null) : null,
       };
       // score save: waits for the last backup (above), and nothing follows it
-      const { data: result, error: saveError } = await supabase.rpc("save_personal_round", {
-        p_round_id: sessionId, p_round: payload, p_final: true, p_metadata_only: metadataOnly,
-      });
+      const send = () => supabase.rpc("save_personal_round", { p_round_id: sessionId, p_round: payload, p_final: true, p_metadata_only: metadataOnly });
+      let { data: result, error: saveError } = await send();
+      if (!saveError && result?.late) { skipSaveNumbersAhead(); ({ data: result, error: saveError } = await send()); }   // 212.215: "late" means nothing was saved
       if (isDeviceRejection(saveError)) markScoringDeviceRevoked();
-      if (saveError || !result) throw saveError || new Error("Round save was not confirmed");
+      if (saveError || !result || result.late) throw saveError || new Error("Round save was not confirmed");
       const wasFinal = result.was_final === true;
       // Log "Completed a round" only on the FIRST finalization — not on later edits/re-saves of an
       // already-final round (which otherwise spam the audit trail with a line per save). Also never

@@ -113,5 +113,8 @@ const drafts = () => loadAltShotDrafts(GM).map((d) => d.strokes).join();
 
   // the numbers
   { const a = nextSaveNumber(1000), b = nextSaveNumber(500), c = nextSaveNumber(1000), d = nextSaveNumber(9e12); ok(a < b && b < c && c < d, `always up, even when the clock goes back (${a} ${b} ${c} ${d})`); ok(isScoreSave("https://x.supabase.co/rest/v1/rpc/save_scramble_score_fenced") && !isScoreSave("https://x.supabase.co/rest/v1/rpc/reset_game_scores") && !isScoreSave("https://x.supabase.co/rest/v1/game_players?select=scores"), "only score saves are numbered"); }
+  { const mod = require.resolve("./save-numbers"), again = () => { delete require.cache[mod]; return require("./save-numbers") as typeof import("./save-numbers"); };
+    const before = again().nextSaveNumber(9.1e12), after = again().nextSaveNumber(9.1e12 - 3600000); ok(after > before, `212.215: app opened again an hour "earlier": still counts on (${before} ${after})`);
+    localStorage.removeItem("bnn-save-number-v1"); const m = again(), low = m.nextSaveNumber(1000); m.skipSaveNumbersAhead(1000); ok(low < 2000 && m.nextSaveNumber(1000) > 366 * 86400000, "told it was late: skips well ahead"); }
   report("scores in order");
 })().catch((e) => { console.error = err; console.error(e); process.exit(1); });

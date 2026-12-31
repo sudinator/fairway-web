@@ -1,3 +1,12 @@
+## 212.215.261231 — Four-ball starts at 90% (owner, Dec 31: "Yes do it")
+**No migration.** Contains 212.205 to 212.214 (last migration 0271). Staging first; production when the owner says.
+- BNN's four-ball is match play, and USGA's figure for that is 90% (Rules of Handicapping, Appendix C). BNN started it at 85%, which is the four-ball STROKE play figure.
+- Only the starting figure for NEW four-ball games: Create Game, a Ryder Cup four-ball session's game, and switching a game to four-ball in Manage Game. The organizer can still change it. Games already made, and saved drafts, keep theirs.
+- Trifecta stays 85% (100% when opened from a Ryder Cup session, as before): not decided by the owner.
+- **A second safeguard on score saves** (from the pre-merge review). Each save carries a number taken from the clock, and the database ignores one lower than the last from the same phone session. Reopening the app starts a new session, so a clock set back is already harmless there; it could only matter after reopening with no signal. The last number is now kept on the phone too, and an answer of "late" is sent again and never called saved.
+- One rule now (`defaultAllowanceFor`, lib/game-create); it was written in three places.
+- ci/golden/create-behaviour.json: four-ball's allowance is 90 instead of 85, nothing else.
+
 ## 212.214.261231 — Rounds stopped early: a typical finish for the holes not played, and shown (owner, Dec 30 and 31)
 **No new migration.** Contains 212.205 to 212.213 (last migration 0271). Staging first; production when the owner says.
 - **10 to 17 holes:** each hole not played counts as par plus (course handicap + 3) / 18, then the ordinary 18-hole differential. Owner: "typical round played is 3 strokes worse than your handicap - so 3/18 or 1/6th of a stroke over your handicap for a hole not played". It was net par, which flattered a short round.

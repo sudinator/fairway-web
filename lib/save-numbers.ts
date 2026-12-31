@@ -9,8 +9,13 @@ const URL_OF = new RegExp(`/rpc/(${SCORE_SAVES.join("|")})(\\?|$)`);
 export const isScoreSave = (url: string) => URL_OF.test(url);
 
 let last = 0;
-/** Later than every number before it, even if the phone's clock is set back; starts from the clock so a relaunch carries on upward. */
-export function nextSaveNumber(now = Date.now()): number { last = Math.max(last + 1, now); return last; }
+const KEY = "bnn-save-number-v1";   // 212.215: kept on the phone, so an app opened again after its clock was set back still counts on from here
+const kept = (): number => { try { const n = Number(localStorage.getItem(KEY)); return Number.isSafeInteger(n) && n > 0 ? n : 0; } catch { return 0; } };
+const keep = () => { try { localStorage.setItem(KEY, String(last)); } catch { /* a full phone: this run still counts up, and an answer of "late" skips ahead */ } };
+/** Later than every number before it on this phone, even if its clock is set back. */
+export function nextSaveNumber(now = Date.now()): number { last = Math.max(last + 1, kept() + 1, now); keep(); return last; }
+/** The database called the newest save "late": this phone's count fell behind. Go well past anything it can have sent, then send again. */
+export function skipSaveNumbersAhead(now = Date.now()): void { last = Math.max(last, kept(), now) + 366 * 86400000; keep(); }
 
 /** How long an unanswered save may hold up the ones behind it. */
 export const SAVE_WAIT_MS = 25000;

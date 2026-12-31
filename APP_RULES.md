@@ -487,4 +487,6 @@ with a migration or SQL test, say so in the hand-off. 212.124 shipped after skip
 - Nine holes are never set against an 18-hole rating: read a saved round's rating, slope, par and handicap through `handicapView`.
 - Nobody waits for a player marked no-show.
 - **10 to 17 holes** (212.214, owner): each hole not played counts as par plus (course handicap + 3) / 18, "a typical finish" (lib/golf `typicalFinish`, `differentialParts`). Not net par. BNN's estimate, since the USGA doesn't publish its figures: say so where it is explained. Nine holes: half of (index + 3) for the other nine. Never in a game.
+- **Save numbers never go down on a phone** (212.215): the last one is kept in its storage (lib/save-numbers), and an answer of `late` is never treated as saved.
+- **The allowance a format starts at lives in one place** (212.215): `defaultAllowanceFor`, lib/game-create. Four-ball 90% (match play, USGA), alternate shot 50%, trifecta 85%, the rest 100%; a Lowdown's follows its team size. A starting figure only: the organizer can change it, and existing games are never changed.
 - **An estimate is shown where it is made**: before a round or game is ended early, on the round's page, and in "How it's calculated", in strokes over par, never as a bare number of strokes. All read `differentialParts`.

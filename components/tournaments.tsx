@@ -1,4 +1,5 @@
 "use client";
+import { skipSaveNumbersAhead } from "@/lib/save-numbers";
 import { hit, must, quiet, readOr } from "@/lib/db-read";
 import { write } from "@/lib/db-write";
 import { announce } from "@/lib/announce";
@@ -352,9 +353,9 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
   const [profileIdx, setProfileIdx] = useState<number | null>(null);
   const [gameType, setGameType] = useState<GameType>(seed?.gameType || "stableford");
   // Handicap allowance % (playing handicap = allowance% of course handicap).
-  // Default 85 for four-ball, 100 otherwise. Resets to the standard when the
+  // Starts at the format's own figure (GC.defaultAllowanceFor). Resets to the standard when the
   // format changes; editable any time.
-  const seededAllowance = seed?.gameType === "alt_shot" ? 50 : seed?.gameType === "fourball" ? 85 : 100;
+  const seededAllowance = seed?.gameType === "alt_shot" || seed?.gameType === "fourball" ? GC.defaultAllowanceFor(seed.gameType) : 100;
   const [allowancePct, setAllowancePct] = useState(seededAllowance);
   // Keep the custom allowance editor as text while the user is typing so deleting
   // the value can leave a genuinely blank field. Blank means no custom override
@@ -374,7 +375,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
     setDraftAlong({});   // 212.186: who plays along is a line-up choice, made again for the new format
     // Alternate shot is 50% of the partners' COMBINED course handicaps — one ball in play, so
     // half the strokes. That is the format's definition rather than a preference, unlike
-    // four-ball's 85% which an organiser may reasonably vary.
+    // four-ball's 90% which an organiser may reasonably vary.
     const nextAllowance = GC.defaultAllowanceFor(nextType as GC.GameTypeOpt);   // 212.38: moved verbatim to lib/game-create
     setAllowancePct(nextAllowance);
     setAllowanceInput(String(nextAllowance));
@@ -1960,7 +1961,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
             </div>
           </div>
           <div style={{ color: C.sage, fontSize: 11, marginTop: 6 }}>
-            Players play off this percentage of their course handicap. 100% for singles/Stableford/Skins, 85% standard for four-ball. The lower handicap still plays off the difference in match formats.
+            Players play off this percentage of their course handicap. 100% for singles/Stableford/Skins, 90% for four-ball. The lower handicap still plays off the difference in match formats.
           </div>
         </div>
         {/* 18 / front nine / back nine. Renders nothing on a nine-hole course, where there is one
@@ -2886,7 +2887,9 @@ function GameRoom({
         window.dispatchEvent(new Event("bnn-game-reset-rejected"));
       }
       if (isLateScoreRefusal(error)) { endedRejectedRef.current = true; window.dispatchEvent(new Event("bnn-game-ended-rejected")); }
-      return !error && !!data && Object.entries(body).every(([col, value]) => JSON.stringify(data[col]) === JSON.stringify(value));
+      const saved = !error && !!data && Object.entries(body).every(([col, value]) => JSON.stringify(data[col]) === JSON.stringify(value));
+      if (!saved && data?.late) skipSaveNumbersAhead();   // 212.215: the card stays unsent, and the next try is counted as the newest
+      return saved;
     },
   });
   // The holes this phone keeps for a team, in the same kind of line (212.209). A hole entered before a reset is dropped, never sent.
