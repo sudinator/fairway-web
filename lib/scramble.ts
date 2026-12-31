@@ -11,7 +11,7 @@
 //
 // A scramble score belongs to the team: it is never an individual round (no handicap posting, no personal stats —
 // lib/round-rules countsForIndividualStats).
-import { holesClosed, MIN_MATCH_HOLES, allocateStrokes, holeOutcome, closedMask, mapInPlayOrder, playOrder, playedThrough, resultHoles, sharedStartHole, withPlayStart } from "./golf";
+import { exactly, holesClosed, MIN_MATCH_HOLES, allocateStrokes, holeOutcome, closedMask, mapInPlayOrder, playOrder, playedThrough, resultHoles, sharedStartHole, withPlayStart } from "./golf";
 import { holeScore } from "./round-rules";
 
 export type ScrambleTeamSize = 2 | 3 | 4;
@@ -32,7 +32,7 @@ export function scrambleTeamHandicap(courseHandicaps: (number | null | undefined
   if (!pcts) return null;
   const sorted = courseHandicaps.map((ch, index) => ({ index, ch: Number.isFinite(Number(ch)) ? Number(ch) : 0 })).sort((a, b) => a.ch - b.ch || a.index - b.index);
   const parts = sorted.map((p, i) => ({ ...p, pct: gross ? 0 : pcts[i], counts: gross ? 0 : p.ch * pcts[i] }));
-  const raw = parts.reduce((s, p) => s + p.counts, 0);
+  const raw = exactly(parts.reduce((s, p) => s + p.counts, 0));
   // Round half away from zero, once, on the total (a plus-handicap team rounds the same way as allocateStrokes).
   const total = gross ? 0 : Math.sign(raw) * Math.round(Math.abs(raw));
   return { total: Object.is(total, -0) ? 0 : total, raw, parts };
@@ -104,7 +104,7 @@ export function scrambleMatchHoles<H extends { n: number; par: number; si?: numb
     const reached = base.map((_, i) => Math.max((i - ia + n) % n, (i - ib + n) % n));
     const seq = base.map((_, i) => i).sort((x, y) => reached[x] - reached[y] || x - y);
     hs = base.map((h, i) => ({ ...h, pos: seq.indexOf(i) }));
-  } else hs = withPlayStart(base, ia ?? ib) as MatchHoles<H>;
+  } else hs = withPlayStart(base, base[ia ?? ib ?? -1]?.n) as MatchHoles<H>;
   hs = hs.map((h) => ({ ...h, common: true }));
   if (game.status !== "ended") return hs;
   const pa = playedThrough([scoresA], n, true, ia).through, pb = playedThrough([scoresB], n, true, ib).through;
@@ -123,9 +123,9 @@ export function scrambleMatch(holesMeta: Hole[], a: { scores: unknown[]; handica
     const x = ca.holes[i].net, y = cb.holes[i].net;
     // 212.143: once the game has ended a missing team score loses the hole (lib/golf holeOutcome)
     const r = holeOutcome(x, y, closed[i]);
-    // holes are played in order; stop at the first one not both scored. 212.210: two teams in different groups — every hole
-    // both have played counts, so one not reached yet is passed over
-    if (r == null) { if ((holesMeta[i] as { common?: boolean }).common) continue; break; }
+    // every hole both have played counts; one still waiting for a score is passed over. 212.212: teams in one group stopped at
+    // the first gap here, while the Ryder Cup's score (scrambleMatchProgress) went on
+    if (r == null) continue;
     thru++; lead += r;
     if (Math.abs(lead) > holesMeta.length - thru) break;
   }

@@ -11,7 +11,7 @@ import { scrambleResults, type ScrambleResults } from "./scramble-game";
 import { colosseumStandings } from "./colosseum";
 import { lowdownModeOf, lowdownResults } from "./lowdown";
 import { altShotSides, chBasis, fullStrokes, opponentsOf, pkey, strokeSets, type StrokeSet } from "./game-shape";
-import { allocateStrokes, computeSkins, sharedStartHole, stablefordPts, unplayedLabel, withPlayStart } from "./golf";
+import { allocateStrokes, computeSkins, stablefordPts, unplayedLabel, skinHoles } from "./golf";
 import { playerHoles, posWithin, sortLeaderboard, tiedWithin } from "./player-scoring";
 import { liveSkins } from "./live-skins";
 import { inTheGame, type Game, type Player } from "./game-types";
@@ -123,7 +123,7 @@ export function liveResults(feed: LiveFeed): LiveResults {
   // 212.36: ties carry across the whole field ONLY in individual skins with ties carried
   let carry: LiveResults["carry"] = null;
   if (sk && game.skins_mode !== "split" && teams.length !== 2) {
-    const field = inTheGame(players), r = computeSkins(withPlayStart(game.holes_meta, sharedStartHole(field)), field.map((p) => ({ id: p.id, name: p.display_name, gross: p.scores, ch: cardHandicap(p, game) })), game.allowance_pct ?? 100);
+    const field = inTheGame(players), r = computeSkins(skinHoles(game, field, players), field.map((p) => ({ id: p.id, name: p.display_name, gross: p.scores, ch: cardHandicap(p, game) })), game.allowance_pct ?? 100);
     carry = { carried: r.holes.filter((h) => h.decided && h.winnerId === null).map((h) => h.hole), big: r.holes.filter((h) => h.decided && h.winnerId && h.value > 1).map((h) => ({ hole: h.hole, value: h.value, who: name(h.winnerId!) })), atEnd: r.carryAtEnd };
   }
   return { game, players, matches, legs: legsOf(game, matches), teams: teamScore, cards, status, sides, skins: sk?.byPlayer ?? {}, carry, scramble,

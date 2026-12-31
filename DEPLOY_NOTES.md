@@ -1,3 +1,27 @@
+## 212.212.261230 — The scoring engine against a second scorekeeper (owner, Dec 30)
+**One migration: 0270_format_names_in_notices.sql** (wording only), before the app. Contains 212.205 to 212.211. Staging first; production when the owner says, not
+Dec 29–31. Owner: "ensure the calculation engine for scoring matches is solid and sound … it cannot fail".
+- **The referee** (lib/scoring-referee.ts): a second scorekeeper written from the rules, in exact fractions, importing nothing from the app. Every release scores 66,000
+  random games both ways (lib/scoring-referee.test.ts) in every format, with the Ryder Cup's points; any difference fails. The older large suites compare the code with an
+  earlier copy of itself: they show that nothing changed, not that it is right.
+- **Six faults it found, fixed** (hole by hole in the project doc bugs/scoring-engine-referee.md):
+  1. A handicap of exactly a half could round down (9, 10 and 18 in a scramble of three: 6.5, given 6, now 7). .5 goes up, as decided Oct 8.
+  2. A scramble's two teams in different tee groups, both starting on the same hole other than 1: holes in the wrong order (new in 212.210).
+  3. A scramble being played: the game screen stopped at the first hole left blank, the Ryder Cup's score didn't.
+  4. A Colosseum that has ended: a net of 0 or less read as no score, so a match could lose its last hole or its result.
+  5. A Lowdown that started on another hole: the last hole counted before every score was in.
+  6. Neither player with a score on hole 1, the game ended: the hole was left out, not halved.
+- **Individual skins, the game ended, a player blank on a hole** (owner): the others play for that skin. Nobody won it before. Nobody has a score: it carries.
+  "Longest carry" no longer counts holes never played.
+- Results are worked out from the scores each time, so a past game caught by one of these reads differently now. docs/sql/scoring_check_212212.sql exports past games
+  (read only); scripts/compare-scoring.cjs lists what changes.
+- **Format names** (owner: "capitalize the c in colosseum"): names from lib/game-create gameTypeLabel where the stored word showed, in Admin analytics, Manage Game, the share card, the public
+  Ryder Cup page and the bell. **The public Ryder Cup page showed quarter points as decimals** (4¼ as 4.3); it now writes them as the app does.
+- "Team 1 swept all 1 four-ball matches" and "None of the 1 singles…" read as one match; Trifecta says three points in all, not a hole.
+- **Known, left as they are** (review): a whole tee group with nothing on hole 1 reads as having started on hole 2; individual skins wait for a player marked no-show while
+  the game is on; a nine-hole round posted from a game stores a course handicap rounded twice (0251).
+- **The click-through scripts are in the code**: ci/clicks (README there). Not part of the GitHub checks: they need Chrome, a database and a build.
+
 ## 212.211.261230 — What clicking through the app found (owner, Dec 30)
 **No new migration.** Contains 212.205 to 212.210 (their migrations: 0267, 0268, 0269). Staging first; production when the owner says, not Dec 29–31.
 Owner: "scenario testing via various simulated clicks on the app's front end to follow a process end to end". The built app was run in Chrome over a

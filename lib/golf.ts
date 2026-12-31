@@ -118,13 +118,17 @@ export function courseHandicap(index: number, slope: number, rating: number, par
   return exact == null ? null : Math.round(exact);
 }
 
+/** 212.212: a sum of decimals in the computer can land a hair under an exact half (67.8 - 67 is 0.7999999999999972), and a handicap of 6.5 then rounded
+ *  down to 6. The hair is taken off before anything is rounded, so .5 goes up (owner's rule, and the Rules of Handicapping). */
+export const exactly = (x: number): number => Math.round(x * 1e9) / 1e9;
+
 // Unrounded course handicap. Since the April 2024 WHS revision, handicap
 // allowances are applied to the UNROUNDED course handicap, with a single round
 // at the end (Appendix C / USGA). Use this as the basis for playing-handicap and
 // stroke math; use courseHandicap() only for display.
 export function courseHandicapExact(index: number, slope: number, rating: number, par: number): number | null {
   if ([index, slope, rating, par].some((v) => v == null || isNaN(v as number))) return null;
-  return index * (slope / 113) + (rating - par);
+  return exactly(index * (slope / 113) + (rating - par));
 }
 
 // Rebuild a recorded round's handicap-dependent state after correcting the historical
@@ -394,7 +398,7 @@ export type MatchHoleMeta = { n: number; par: number; si: number | null; closed?
  */
 export function withPlayStart<H extends { n: number }>(holes: H[], startHole: number | null | undefined): (H & { pos?: number })[] {
   const k = startHole == null ? -1 : holes.findIndex((h) => h.n === startHole);
-  if (k <= 0) return holes;   // unknown or hole-order start: unchanged
+  if (k < 0) return holes;   // unknown: hole order. 212.212: a start on the card's first hole is known too, so a hole nobody in the match scored there still counts
   return holes.map((h, i) => ({ ...h, pos: (i - k + holes.length) % holes.length }));
 }
 /** 212.149: the round clock's finish — every hole of the card has a score (hole 18 is only the last hole when the group
@@ -460,7 +464,8 @@ export function holeOutcome(a: number | null | undefined, b: number | null | und
 export function playedThrough(rows: (number | null | undefined)[][], n: number, preferFirst = false, knownStart?: number | null): { through: boolean[]; last: number } {
   const g = Array.from({ length: n }, (_, i) => rows.some((r) => (r?.[i] ?? 0) > 0));
   if (!g.some(Boolean)) return { through: g.map(() => false), last: -1 };
-  if (g.every(Boolean)) return { through: g.map(() => true), last: n - 1 };
+  // 212.212: the last hole is the one before the start hole, not the last on the card
+  if (g.every(Boolean)) return { through: g.map(() => true), last: knownStart != null && knownStart > 0 && knownStart < n ? knownStart - 1 : n - 1 };
   // the run starts: a scored hole whose previous hole (in play order) wasn't; the longest run is where play began
   // `preferFirst` (the game has ended): a round that has hole 1 began there — a hole the whole group skipped is then
   // passed, not "a shotgun start on the hole after it" (the same scores read either way; an ended game takes hole 1)
@@ -519,6 +524,12 @@ export function resultHoles<H extends { n: number; par: number; si?: number | nu
   return hs.map((h, i) => ({ ...h, closed: reach.every((r) => r[i]), ended: true }));
 }
 
+/** 212.212: the holes of individual skins (the whole field plays for each one): closed, once the game has ended, where every group that played had got to. */
+export function skinHoles<H extends { n: number; par: number; si?: number | null }>(game: { status?: string | null; holes_meta?: H[] | null }, field: readonly unknown[], all: readonly unknown[]) {
+  const on = field.filter((p) => ((p as { scores?: (number | null)[] | null }).scores || []).some((v) => (v ?? 0) > 0));
+  return resultHoles(game, on.length ? on : field, all);
+}
+
 /**
  * Strokes received on the hole with stroke index `si`, given a match-play DIFFERENCE.
  *
@@ -564,7 +575,7 @@ export function matchStrokesFor(
 // applies the % to each player's course handicap, then strokes come from the
 // difference. allowancePct defaults to 100 (full handicap) = no change.
 export const applyAllowance = (ch: number | null | undefined, allowancePct: number = 100) =>
-  Math.round(((ch ?? 0) * (allowancePct ?? 100)) / 100);
+  Math.round(exactly(((ch ?? 0) * (allowancePct ?? 100)) / 100));
 
 /**
  * How a match's handicap DIFFERENCE is resolved.
@@ -1233,7 +1244,11 @@ export function computeSkins(
   // The allocator wants { hole_number, stroke_index }; these carry { n, si }. Mapped ONCE, not per
   // hole per player — this loop runs for every player on every hole.
   const betHoles = holes.map((h, i) => ({ hole_number: h.n ?? i + 1, stroke_index: h.si ?? null }));
-  playOrder(holes).forEach((i) => { const h = holes[i];   // 212.149: carry-overs follow play order
+  // 212.212 (owner, Dec 30): once the game has ended, a player with no score on a hole the field got to is out of that hole's skin, as a
+  // missing score loses the hole in a match; the others play for it. Someone who never scored at all isn't waited for.
+  const order0 = playOrder(holes), known = holes.some((h) => (h as { pos?: number }).pos != null) ? order0[0] : null;
+  const through = playedThrough(players.map((p) => p.gross), holes.length, true, known).through, ever = new Set(players.filter((p) => p.gross.some((v) => (v ?? 0) > 0)).map((p) => p.id));
+  order0.forEach((i) => { const h = holes[i];   // 212.149: carry-overs follow play order
     const netById: Record<string, number | null> = {};
     let allPlayed = true;
     for (const p of players) {
@@ -1241,21 +1256,22 @@ export function computeSkins(
       if (g == null || g <= 0) { netById[p.id] = null; allPlayed = false; }
       else netById[p.id] = g - strokesReceived(h.si, applyAllowance(p.ch, allowancePct), betHoles);
     }
+    if (!allPlayed && ever.size >= 2 && through[i] && (h as { closed?: boolean }).closed) allPlayed = true;
     if (!allPlayed || players.length < 2) {
       // In split mode every hole is worth exactly 1 (no pot); carryover builds the pot.
       out[i] = ({ hole: h.n, winnerId: null, carriedIn: split ? 0 : carry, value: split ? 1 : carry + 1, decided: false, netById });
       return; // not yet resolvable
     }
-    const nets = players.map((p) => netById[p.id] as number);
+    const nets = players.map((p) => netById[p.id]).filter((x): x is number => x != null);
     const min = Math.min(...nets);
-    const winners = players.filter((p) => (netById[p.id] as number) === min);
+    const winners = players.filter((p) => netById[p.id] === min);   // nobody scored it: nobody wins it, and the skin carries
     if (split) {
       // Each hole is its own 1-skin prize; a tie splits it evenly. Nothing carries.
       if (winners.length === 1) {
         skinsByPlayer[winners[0].id] += 1;
         out[i] = ({ hole: h.n, winnerId: winners[0].id, carriedIn: 0, value: 1, decided: true, netById });
       } else {
-        const share = 1 / winners.length;
+        const share = 1 / Math.max(1, winners.length);
         winners.forEach((w) => (skinsByPlayer[w.id] += share));
         out[i] = ({ hole: h.n, winnerId: null, carriedIn: 0, value: 1, decided: true, netById, splitIds: winners.map((w) => w.id) });
       }

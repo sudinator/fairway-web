@@ -1,5 +1,7 @@
 "use client";
 
+import { gameTypeLabel } from "@/lib/game-create";
+import { fmtCompetitionPoints } from "@/lib/competition";
 import { cupScoreLine, type CupState } from "@/lib/cup-report";
 import React, { useMemo, useState } from "react";
 import { useParams } from "next/navigation";
@@ -22,9 +24,8 @@ type LiveCup = {
   players?: LiveCupPlayer[];
 };
 
-const FORMAT_LABEL: Record<string, string> = {
-  fourball: "Four-Ball", alt_shot: "Alternate Shot", match: "Singles", trifecta: "Trifecta", scramble: "Scramble",
-};
+/** 212.212: the app's own names; Colosseum and Lowdown were missing here and read "colosseum", "lowdown" */
+const formatLabel = (f: string) => (f === "match" ? "Singles" : gameTypeLabel(f as never));
 /** What the viewer is actually watching, in one sentence per format. */
 const FORMAT_BLURB: Record<string, string> = {
   fourball: "Both partners play their own ball; the better net score counts for the side. One point per match.",
@@ -32,8 +33,10 @@ const FORMAT_BLURB: Record<string, string> = {
   match: "Singles: one player against one player, hole by hole. One point per match.",
   trifecta: "Two singles matches plus a team match inside every foursome \u2014 three points per group.",
   scramble: "Every player hits, the team picks the best shot and everyone plays from there \u2014 one score per team, team v team with team handicaps. One point per match.",
+  colosseum: "Every player on one side plays every player on the other, off the cards they already keep.",
+  lowdown: "Teams with everyone on their own ball; each hole the best net scores count for the team, side v side.",
 };
-const fmtPts = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1).replace(/\.0$/, ""));
+const fmtPts = fmtCompetitionPoints;   // 212.212: this rounded to one decimal, so a Colosseum's 4¼ read 4.3
 
 const card: React.CSSProperties = { background: C.card, borderRadius: 14, color: C.ink, padding: "8px 12px", marginBottom: 10 };
 const label: React.CSSProperties = { color: C.gold, fontSize: 11, fontWeight: 800, letterSpacing: 1.2, textTransform: "uppercase", margin: "16px 2px 6px" };
@@ -189,7 +192,7 @@ function SessionCard({ s, sc, nameOf, userName, rosterIds, aColor, bColor, aName
     <div style={card}>
       <div onClick={() => setOpen((o) => !o)} style={{ display: "flex", alignItems: "baseline", gap: 8, cursor: "pointer" }}>
         <span style={{ fontWeight: 800, fontSize: 15 }}>{s.name}</span>
-        <span style={{ color: C.faint, fontSize: 12 }}>{FORMAT_LABEL[s.format] || s.format}</span>
+        <span style={{ color: C.faint, fontSize: 12 }}>{formatLabel(s.format)}</span>
         <span style={{ flex: 1 }} />
         <span style={{ fontFamily: "Georgia, serif", fontVariantNumeric: "tabular-nums lining-nums", fontWeight: 800, fontSize: 15 }}>
           {sc.notStarted ? <span style={{ color: C.faint, fontSize: 12, fontFamily: "inherit" }}>not started</span>

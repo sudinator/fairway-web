@@ -46,7 +46,7 @@ begin
   select count(*) into n from notifications where type = 'game_added' and link = '/?game=219401';
   if n is distinct from 2 then raise exception 'old path: expected 2 notifications at once, got %', n; end if;
   select detail into d from notifications where user_id = raj and link = '/?game=219401';
-  if d is distinct from 'Test Course · set up ' || to_char(now() at time zone 'America/New_York', 'Dy Mon FMDD') || ' · stableford · code 219401 · you play the Blue tees (CH 4)' then
+  if d is distinct from 'Test Course · set up ' || to_char(now() at time zone 'America/New_York', 'Dy Mon FMDD') || ' · Stableford · code 219401 · you play the Blue tees (CH 4)' then
     raise exception 'old path: notification detail changed: %', d; end if;
   if (select message from notifications where user_id = raj and link = '/?game=219401') is distinct from public.person_label(org) || ' added you to "Old Way". Tap to open the game.' then
     raise exception 'old path: notification message changed'; end if;

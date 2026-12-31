@@ -82,7 +82,7 @@ export const FORMAT_DESC: Record<string, string> = {
   team_singles: "Team v team: each player plays an opponent 1 v 1, every match won is a point for the team",
   fourball: "2 v 2, the better ball of each pair wins the hole",
   alt_shot: "Partners share one ball, taking turns",
-  trifecta: "Four-ball plus the two singles — three points a hole",
+  trifecta: "Four-ball plus the two singles — three points in all",
   lowdown: "Teams of 2–4, own ball; each hole the best net scores count",
   scramble: "Everyone hits, the team plays the best shot — one score",
   team_skins: "Skins between two teams — 1 v 1 or 2 v 2 best ball",

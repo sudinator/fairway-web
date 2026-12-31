@@ -1,4 +1,5 @@
 "use client";
+import { gameTypeLabel } from "@/lib/game-create";
 import { parseIndex, typingIndex } from "@/lib/typed-for-game";
 import { indexText } from "@/lib/handicap-refresh";
 import { hit, must, mustAll, quiet, readOr } from "@/lib/db-read";
@@ -914,7 +915,7 @@ export function AdminAnalytics() {
     </div>
   );
 
-  const fmtName: Record<string, string> = { stroke: "Stroke play", scramble: "Scramble", alt_shot: "Alternate shot", stableford: "Stableford", fourball: "Four-ball", match: "Singles match", skins: "Skins", trifecta: "Trifecta" };
+  const fmtName = (t: string) => gameTypeLabel(t as never);   // 212.212: every format has its name in one place; Colosseum and Lowdown read "colosseum", "lowdown"
   const fmtColors: Record<string, string> = { stableford: "#5BD08A", fourball: "#5AA9E6", match: "#C9A227", skins: "#E0915B", trifecta: "#B084E0" };
   const fmtEntries = (Object.entries(f) as [string, number][]).sort((x, y) => y[1] - x[1]);
   const fmtMax = Math.max(1, ...fmtEntries.map(([, n]) => n));
@@ -967,7 +968,7 @@ export function AdminAnalytics() {
 
       <div style={{ background: C.greenLight, borderRadius: 12, padding: 14, marginTop: 10 }}>
         <div style={{ color: C.sage, fontSize: 12, fontWeight: 700 }}>Games by format</div>
-        {fmtEntries.length ? fmtEntries.map(([k, n]) => bar(fmtName[k] || k, n, fmtMax, fmtColors[k] || C.sage)) : <div style={{ color: C.sage, fontSize: 12, marginTop: 6 }}>No games yet.</div>}
+        {fmtEntries.length ? fmtEntries.map(([k, n]) => bar(fmtName(k), n, fmtMax, fmtColors[k] || C.sage)) : <div style={{ color: C.sage, fontSize: 12, marginTop: 6 }}>No games yet.</div>}
         <div style={{ color: C.sage, fontSize: 12, fontWeight: 700, marginTop: 14 }}>Saved settings &amp; records</div>
         {feat.map(([k, n]) => bar(k, n, featMax, "#5AA9E6", k === "Avatars set" ? "avatars_set" : k === "Members with saved AI coaching" ? "ai_summaries" : undefined))}
       </div>
@@ -998,7 +999,7 @@ export function AdminAnalytics() {
       <div style={{ background: C.greenLight, borderRadius: 12, padding: 14, marginTop: 10 }}>
         <Eyebrow>ACTIVATION &amp; REPEAT PLAY</Eyebrow>
         {hrow("Clubs playing 2+ games · 90 days", a.funnels?.repeat_clubs?.d ? `${a.funnels.repeat_clubs.n}/${a.funnels.repeat_clubs.d} (${a.funnels.repeat_clubs.pct}%)` : "No qualifying clubs yet")}
-        {(a.funnels?.formats || []).map((f: any) => hrow(`${fmtName[f.game_type] || f.game_type} · repeat participants`, `${f.repeat_players}/${f.players}`))}
+        {(a.funnels?.formats || []).map((f: any) => hrow(`${fmtName(f.game_type)} · repeat participants`, `${f.repeat_players}/${f.players}`))}
         <div style={{ color: C.sage, fontSize: 11, marginTop: 8 }}>Repeat = at least two completed games in the same format during the last 90 days. Club repeat counts clubs with qualifying member participation.</div>
         {hrow("Reminded games · sent / resumed / completed", `${a.funnels?.reminders?.sent ?? 0} / ${a.funnels?.reminders?.resumed ?? 0} / ${a.funnels?.reminders?.completed ?? 0}`)}
         <div style={{ color: C.sage, fontSize: 11, marginTop: 8 }}>Unique games with a reminder in the last 90 days. Resumed means a later scoring change; completed means a later game completion. This is an observed association.</div>
@@ -1248,10 +1249,7 @@ function AdminGamesOversight({ onOpenGame }: { onOpenGame: (gameId: string) => v
     setStatus(next);
   };
 
-  const formatLabel = (value: string) => ({
-    stableford: "Stableford", stroke: "Stroke Play", match: "Singles Match", fourball: "Four-Ball",
-    alt_shot: "Alternate Shot", scramble: "Scramble", trifecta: "Trifecta", skins: "Skins",
-  }[value] || value.replaceAll("_", " "));
+  const formatLabel = (value: string) => gameTypeLabel(value as never);
 
   return (
     <div>

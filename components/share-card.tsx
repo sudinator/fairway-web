@@ -147,7 +147,7 @@ export function ShareScorecardModal({ game, player, onClose }: { game: any; play
   }, [game, player, courseTees]);
 
   const ended = game.status === "ended";
-  const fmt = FMT_LABEL[game.game_type] || "Game";
+  const fmt = FMT_LABEL[game.game_type] || gameTypeLabel(game.game_type);
   const buildText = () => {
     const lines: string[] = [];
     lines.push(game.name || "Scorecard");
@@ -261,7 +261,7 @@ export function ShareGameModal({ game, players, courseTees, onClose }: { game: a
 
   let dateStr = ""; try { dateStr = game.played_at ? fmtDate(game.played_at) : ""; } catch { dateStr = ""; }
   const subtitle = `${game.course || ""}${dateStr ? ` · ${dateStr}` : ""}${game.course_par ? ` · Par ${game.course_par}` : ""}`;
-  const fmt = (FMT_LABEL[game.game_type] || "Game").toUpperCase();
+  const fmt = (FMT_LABEL[game.game_type] || gameTypeLabel(game.game_type)).toUpperCase();
   const ended = game.status === "ended";
 
   const buildText = () => {

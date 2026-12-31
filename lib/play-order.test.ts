@@ -25,7 +25,8 @@ eq("795575: winners unchanged by the order", colosseumMatches(game, at10).map((m
 // ---- the mechanics ----
 const holes = Array.from({ length: 18 }, (_, i) => ({ n: i + 1, par: 4, si: i + 1 }));
 eq("withPlayStart 10: pos", withPlayStart(holes, 10).map((h) => h.pos).slice(8, 11), [17, 0, 1]);
-eq("withPlayStart 1 / unknown: unchanged", [withPlayStart(holes, 1) === holes, withPlayStart(holes, null) === holes, withPlayStart(holes, 99) === holes], [true, true, true]);
+eq("withPlayStart unknown: unchanged", [withPlayStart(holes, null) === holes, withPlayStart(holes, 99) === holes], [true, true]);
+eq("withPlayStart 1: a known start, same order (212.212)", [withPlayStart(holes, 1).map((h) => h.pos), playOrder(withPlayStart(holes, 1))], [holes.map((_, i) => i), holes.map((_, i) => i)]);
 eq("playOrder", playOrder(withPlayStart(holes, 10)).map((i) => i + 1).join(","), "10,11,12,13,14,15,16,17,18,1,2,3,4,5,6,7,8,9");
 eq("sharedStartHole: same / mixed / unknown", [sharedStartHole([{ start_hole: 10 }, { start_hole: 10 }]), sharedStartHole([{ start_hole: 10 }, { start_hole: 1 }]), sharedStartHole([{ start_hole: null }, { start_hole: 10 }])], [10, null, null]);
 eq("resultHoles: mixed starts keep hole order", resultHoles({ holes_meta: holes }, [{ start_hole: 10 }, { start_hole: 1 }]).some((h) => h.pos != null), false);

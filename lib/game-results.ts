@@ -3,7 +3,7 @@
 // completion notification all read the same numbers. Each rule is kept exactly as the view had it:
 // singles call a match decided when the engine returns a result; four-ball / alternate shot when the
 // lead exceeds the holes left or every hole is played.
-import { matchStatus, fourballStatus, altShotStatus, computeTrifecta, computeSkins, computeHeadToHeadSkins, computeTeamBestBallSkins, type FourballMember, type SkinPlayer, resultHoles, withPlayStart, sharedStartHole } from "./golf";
+import { matchStatus, fourballStatus, altShotStatus, computeTrifecta, computeSkins, computeHeadToHeadSkins, computeTeamBestBallSkins, type FourballMember, type SkinPlayer, resultHoles, skinHoles } from "./golf";
 import { shapeOf, skinsTieOf } from "./game-shape";
 import { pkey, chBasis, altShotSides } from "./game-shape";
 import { readAltShotSideScores } from "./alt-shot-scores";
@@ -150,7 +150,7 @@ export function skinsTotals(game: Game, players: Player[]): { byPlayer: Record<s
     return { byPlayer, byTeam, carry };
   }
   const field = inTheGame(players);   // 212.206
-  const r = computeSkins(withPlayStart(game.holes_meta || [], sharedStartHole(field)), field.map((p) => ({ id: p.id, name: p.display_name, gross: p.scores || [], ch: chBasis(p, game.course_par, game.holes_meta?.length) })), game.allowance_pct ?? 100, game.skins_mode === "split" ? "split" : "carryover");
+  const r = computeSkins(skinHoles(game, field, players), field.map((p) => ({ id: p.id, name: p.display_name, gross: p.scores || [], ch: chBasis(p, game.course_par, game.holes_meta?.length) })), game.allowance_pct ?? 100, game.skins_mode === "split" ? "split" : "carryover");
   const byPlayer: Record<string, number> = {};
   players.forEach((p) => { byPlayer[pkey(p)] = r.skinsByPlayer[p.id] || 0; });
   return { byPlayer, byTeam: null, carry: r.carryAtEnd };

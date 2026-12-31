@@ -2,7 +2,7 @@
 import { write } from "@/lib/db-write";
 import { hit, readOr } from "@/lib/db-read";
 import { matchHoles } from "@/lib/game-results";   // 212.149
-import { unplayedLabel, withPlayStart, sharedStartHole, playOrder, rowsInPlayOrder } from "@/lib/golf";   // 212.149: play order
+import { unplayedLabel, playOrder, rowsInPlayOrder, skinHoles } from "@/lib/golf";   // 212.149: play order
 import { noSplit } from "@/lib/no-split";
 import { HeadToHeadCard } from "@/components/game/head-to-head-card";
 import { askConfirm } from "@/components/confirm";
@@ -352,7 +352,7 @@ export function SkinsView({ game, players, user, isCreator, mode, onChanged }: {
   const field = inTheGame(players);   // 212.206: whoever plays along wins no skins and isn't listed
   const skinPlayers: SkinPlayer[] = field.map((p) => ({ id: p.id, name: p.display_name, gross: p.scores || [], ch: chBasis(p, game.course_par, game.holes_meta?.length) }));
   const isSplit = game.skins_mode === "split";
-  const sh = withPlayStart(game.holes_meta || [], sharedStartHole(field));   // 212.149: carry-overs in play order
+  const sh = skinHoles(game, field, players);   // 212.149: carry-overs in play order
   const result = computeSkins(sh, skinPlayers, game.allowance_pct ?? 100, isSplit ? "split" : "carryover");
   const firstUndecided = playOrder(sh).map((i) => result.holes[i]).find((h) => !h.decided);
   const carrying = firstUndecided ? firstUndecided.carriedIn : result.carryAtEnd;
@@ -373,8 +373,9 @@ export function SkinsView({ game, players, user, isCreator, mode, onChanged }: {
       <div style={{ marginTop: 16 }}>
         {result.holes.map((h) => {
           const won = h.decided && h.winnerId;
-          const tiedCarry = h.decided && !h.winnerId;
-          return <div key={h.hole} style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 4px", borderBottom: `1px solid ${C.greenLight}` }}><span style={{ width: 26, color: h.decided ? C.cream : C.sage, fontWeight: 700, fontSize: 13 }}>{h.hole}</span><span style={{ flex: 1, color: won ? C.cream : C.sage, fontSize: 13 }}>{won ? `${nameById[h.winnerId!] || "—"} · net ${h.netById[h.winnerId!]}` : tiedCarry ? (isSplit ? noSplit(`Split · ${(h.splitIds || []).map((id) => nameById[id] || "—").join(", ")}`) : "Tied — carries") : "Not played yet"}</span>{won ? <span style={{ background: C.greenLight, color: C.gold, fontSize: 12, padding: "3px 9px", borderRadius: 999 }}>{h.value} skin{h.value > 1 ? "s" : ""}</span> : tiedCarry ? (isSplit ? <span style={{ background: C.greenLight, color: C.sage, fontSize: 12, padding: "3px 9px", borderRadius: 999 }}>split</span> : <span style={{ background: "#5A3210", color: ORANGE, fontSize: 12, padding: "3px 9px", borderRadius: 999 }}>push →</span>) : <span style={{ color: C.faint, fontSize: 12 }}>{h.value} at stake</span>}</div>;
+          const nobody = h.decided && Object.values(h.netById).every((n) => n == null);   // 212.212: the game has ended and no one scored it
+          const tiedCarry = h.decided && !h.winnerId && !nobody;
+          return <div key={h.hole} style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 4px", borderBottom: `1px solid ${C.greenLight}` }}><span style={{ width: 26, color: h.decided ? C.cream : C.sage, fontWeight: 700, fontSize: 13 }}>{h.hole}</span><span style={{ flex: 1, color: won ? C.cream : C.sage, fontSize: 13 }}>{won ? `${nameById[h.winnerId!] || "—"} · net ${h.netById[h.winnerId!]}` : tiedCarry ? (isSplit ? noSplit(`Split · ${(h.splitIds || []).map((id) => nameById[id] || "—").join(", ")}`) : "Tied — carries") : nobody ? (isSplit ? "No scores — nobody wins it" : "No scores — carries") : "Not played yet"}</span>{won ? <span style={{ background: C.greenLight, color: C.gold, fontSize: 12, padding: "3px 9px", borderRadius: 999 }}>{h.value} skin{h.value > 1 ? "s" : ""}</span> : tiedCarry ? (isSplit ? <span style={{ background: C.greenLight, color: C.sage, fontSize: 12, padding: "3px 9px", borderRadius: 999 }}>split</span> : <span style={{ background: "#5A3210", color: ORANGE, fontSize: 12, padding: "3px 9px", borderRadius: 999 }}>push →</span>) : <span style={{ color: C.faint, fontSize: 12 }}>{h.value} at stake</span>}</div>;
         })}
       </div>
     </div>

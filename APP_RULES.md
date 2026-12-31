@@ -471,3 +471,11 @@ with a migration or SQL test, say so in the hand-off. 212.124 shipped after skip
 - **The default for every release**: run the built app in a real browser, one browser per member, over a scratch database, and follow the process that was added or changed, and what depends on it, from start to finish along each branch: cancel, change, no signal, a save refused, an answer lost, the app closed and reopened. Not the whole app each time.
 - **The whole app** once a quarter, and before a big event, a large production merge or a package upgrade; one of those counts as that quarter's run.
 - Check what was saved against what the people chose, not only that something was saved. Make their choices differ from what the app would suggest by itself.
+- The scripts are in `ci/clicks` (README there). A new or changed process gets its paths in the same release.
+
+## The scoring engine has a referee (212.212, owner, Dec 30)
+- `lib/scoring-referee.ts` scores games from the rules alone. It must never import from the app or be "simplified" by calling lib/golf. A change to a scoring rule is made in both, and a new format is added to both.
+- The two disagree: show the owner the game hole by hole before changing either.
+- **Round only through `exactly()`** (lib/golf): a decimal sum can sit a hair under a half. .5 goes up.
+- **Individual skins, game ended:** a player with no score on a hole the field got to is out of that skin; the others play for it.
+- A format's name comes from `gameTypeLabel` (lib/game-create), points in a Ryder Cup from `fmtCompetitionPoints`: never the stored word, never a decimal.
