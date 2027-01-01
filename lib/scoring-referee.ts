@@ -113,7 +113,8 @@ export function scrambleHcp(g: G, team: RP[], own?: number[] | null): number {
   return nearestAway(c.map((x, i) => times(x, (own ?? SCRAMBLE[team.length])[i], 100)).reduce(plus));
 }
 export function scrambleMatch(g: G, a: RP[], b: RP[], ballA: (number | null)[], ballB: (number | null)[], ha: number, hb: number): Outcome {
-  const va = nets({ scores: ballA }, shots(g.holes, ha)), vb = nets({ scores: ballB }, shots(g.holes, hb)), sa = sharedStart(a), sb = sharedStart(b);
+  // the weaker side is given the gap, the stronger nothing (USGA App. C, match play)
+  const gap = ha - hb, va = nets({ scores: ballA }, shots(g.holes, gap > 0 ? gap : 0)), vb = nets({ scores: ballB }, shots(g.holes, gap < 0 ? -gap : 0)), sa = sharedStart(a), sb = sharedStart(b);
   if (a[0].group === b[0].group) { const ord = order(g.holes, sharedStart([...a, ...b])); return match(va, vb, ord, g.ended, reached([ballA, ballB], ord), ballA.some(has), ballB.some(has)); }
   // apart: only holes both have played, in the order the later of the two gets to them
   const oa = order(g.holes, sa), ob = order(g.holes, sb), at = g.holes.map((_, i) => Math.max(oa.indexOf(i), ob.indexOf(i)));

@@ -5343,6 +5343,7 @@ function GameRoom({
                 : "Tap a hole and pick your strokes — it saves instantly. Others' scores update automatically; ⟳ Refresh forces it."}
           </div>
           <ScoreEntryCard
+            allowancePct={game.allowance_pct}
             readOnly={!primary}
             holes={(() => {
               // In match play, dots reflect the RELATIVE allowance (strokes given/received

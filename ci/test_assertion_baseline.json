@@ -1,5 +1,5 @@
 {
-  "total": 449148,
+  "total": 449214,
   "suites": {
     "(unnamed suites)": 522,
     "add player blocked": 4,
@@ -19,6 +19,7 @@
     "bucket-model": 34,
     "card": 12,
     "card column order": 3,
+    "card key and stroke marks": 66,
     "chart-helpers": 10,
     "chart-trend": 5514,
     "club activity periods and scores": 151,

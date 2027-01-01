@@ -95,6 +95,7 @@
     "lib/summary-filter.test.tsx",
     "lib/card-column-order.test.tsx",
     "lib/two-opponents.test.tsx",
+    "lib/card-key.test.tsx",
     "lib/hole-skip.test.tsx",
     "lib/season-standings.test.ts",
     "lib/season-rounds.test.ts",

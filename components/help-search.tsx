@@ -155,6 +155,7 @@ const FAQ: Faq[] = [
       "Pick the team size (2, 3 or 4) and the team-handicap method; the Teams step balances the teams by handicap or lets you pick your own. Each team is named after its players; tap the name for a nickname.",
       "It's one leaderboard; with exactly two teams you can choose team v team instead.",
       "Team v team: who plays whom and who goes out together are set separately. Two teams of 2 share a group; bigger teams each go out in their own group, keep their own score and see the other team's as it comes in. The match counts the holes both teams have played.",
+      "Strokes: on a leaderboard every team plays off its full team handicap. Team v team, the lower team plays off 0 and the other gets the difference on the hardest holes. In a Ryder Cup each match is worked out on its own. The card shows the working.",
       "The team chooses its best shot each time and plays from there. Record one score per team per hole.",
       "Completed shared-ball rounds appear in Rounds as team rounds, separately from individual handicap and stats.",
     ],

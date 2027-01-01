@@ -274,7 +274,7 @@ export function RecapBody({ game, recap, mode, contests = [], myLine, myScore, c
       {s.pairs ? (
         // 212.143: pair names are long — gross and net stack, each the full width
         <div data-recap-pairs style={{ display: "grid", gridTemplateColumns: "1fr", gap: 8 }}>
-          {([["TOP 3 PAIRS · GROSS", s.pairs.gross], ["TOP 3 PAIRS · NET", s.pairs.net]] as const).map(([t, rows]) => (
+          {([["TOP 3 PAIRS · GROSS", s.pairs.gross], [s.pairs.full ? "TOP 3 PAIRS · NET, FULL TEAM HANDICAP" : "TOP 3 PAIRS · NET", s.pairs.net]] as const).map(([t, rows]) => (
             <div key={t} style={S.box}><div style={S.th}>{t}</div>
               {rows.map((r, i) => <div key={i} style={S.row}><span style={S.pos}>{r.pos}</span><span style={S.name}>{r.item.names.join(" & ")}</span><span style={S.num}>{r.item.score}</span></div>)}
             </div>

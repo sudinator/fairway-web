@@ -129,7 +129,7 @@ async function named() {
   const rider = (o: object = {}) => P("r", "Rider", "", 9, all(4), { team: null, plays_along: true, ...o });
   x = await text({ game: G("fourball"), ...four, players: [...four.players, rider()] }); ok(/PLAYING ALONG–?\S*Rider/.test(x.t.replace(/\s/g, "")) || /PLAYING ALONG[\s\S]{0,12}Rider/.test(x.t), `on no team: his card is on the page (${x.t.slice(-260)})`); x.v.done();
   x = await text({ game: G("scramble", { scramble_mode: "match", scramble_handicap: "usga" }), ...four, players: [...four.players, rider()] }); ok(/PLAYING ALONG[\s\S]{0,12}Rider/.test(x.t), "scramble: his own card is on the page");
-  card = await open(x.v, "Rider"); ok(card.includes("course hcp") && !card.includes("your team"), "scramble: his strokes are his own"); x.v.done();
+  card = await open(x.v, "Rider"); ok(card.includes("course handicap") && !/vs opponent|team strokes/.test(card), "scramble: his strokes are his own"); x.v.done();
   x = await text({ game: G("scramble", { scramble_mode: "match", scramble_handicap: "usga" }), ...four, players: [...four.players, rider({ no_show: true })] }); ok(!/PLAYING ALONG/.test(x.t), "a no-show doesn't play along"); x.v.done();
 }
 (async () => {

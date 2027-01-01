@@ -51,7 +51,7 @@ for (const [label, f] of [["lone player on side A", { a: ["u1"], b: ["u2", "u3"]
   eq(heads(s), "Amit>Sam | Amit>Vikram | Sam | Vikram | Probir", "a foursome with a 2 v 1: five columns");
   const rider = s.el.querySelector('[data-card-col="Probir"]')!.textContent!;
   ok(!/opponent|low/.test(rider) && rider.includes("hcp 8"), `somebody playing along shows only his own handicap (${rider})`);
-  ok(s.text.includes("green box = net v that opponent"), "the key explains the green box"); s.unmount();
+  ok(s.text.includes("green = net score v that opponent"), "the key explains the green box"); s.unmount();
 }
 { // one score, entered once: tapping either column writes the same player and hole, and he is asked for once
   const blank = { ...amit, scores: all(5).map((g, i) => (i === 0 ? null : g)) } as unknown as Player;

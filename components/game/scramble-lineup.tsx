@@ -6,7 +6,7 @@
 import { noSplit } from "@/lib/no-split";
 import React from "react";
 import { C } from "@/lib/golf";
-import { chBasis, pkey, scrambleMethodOf } from "@/lib/game-shape";
+import { chBasis, pkey, scrambleMethodOf, scrambleTeamStrokesFor } from "@/lib/game-shape";
 import { scrambleTeamHandicap, customAllowanceFor, SCRAMBLE_ALLOWANCES } from "@/lib/scramble";
 import { scrambleTeamsOf, cupSideNames, type ScrambleGroup } from "@/lib/scramble-teams";
 import { SCRAMBLE_METHOD_LABEL } from "@/lib/scramble-method";
@@ -14,7 +14,7 @@ import { fmtMatchDate } from "@/lib/lineup-meta";
 import type { Game, Player } from "@/lib/game-types";
 
 type Line = { name: string; index: number | null; ch: number; pct: number | null; counts: number | null; noShow: boolean };
-export type LineupTeam = { key: string; name: string; matchName: string | null; lines: Line[]; handicap: number; raw: number | null; method: "usga" | "agreed" | "gross" };
+export type LineupTeam = { key: string; name: string; matchName: string | null; lines: Line[]; handicap: number; raw: number | null; /** what it plays with: the difference in a match (212.223) */ strokes: number; method: "usga" | "agreed" | "gross" };
 
 /** The teams, in order, with every input and the working — the data both the card and the text read. */
 export function scrambleLineupTeams(game: Game, players: Player[]): LineupTeam[] {
@@ -36,7 +36,7 @@ export function scrambleLineupTeams(game: Game, players: Player[]): LineupTeam[]
     if (th) lines.sort((x, y) => x.ch - y.ch);
     const handicap = method === "gross" ? 0 : method === "agreed" ? (t.hcp ?? 0) : th?.total ?? 0;
     const g = groups.find((x) => x.id === t.groupId);
-    return { key: `${t.groupId}:${t.side}`, name: t.name, matchName: game.scramble_mode === "match" && t.side === "a" ? g?.name ?? null : null, lines, handicap, raw: th ? th.raw : null, method };
+    return { key: `${t.groupId}:${t.side}`, name: t.name, matchName: game.scramble_mode === "match" && t.side === "a" ? g?.name ?? null : null, lines, handicap, strokes: t.members.length ? scrambleTeamStrokesFor(game as never, players as never, t.members[0]) ?? 0 : 0, raw: th ? th.raw : null, method };
   });
 }
 
@@ -46,18 +46,20 @@ export function scrambleRiders(game: Game, players: Player[]): string[] {
   return players.filter((p) => p.plays_along && !p.no_show && !on.has(pkey(p))).map((p) => p.display_name).sort((a, b) => a.localeCompare(b));
 }
 
+const strokesLine = (game: Game) => game.scramble_mode === "match" ? "In each match the lower team plays off 0 and the other gets the difference, hardest holes first." : "Strokes are taken hole by hole, hardest holes first.";
+
 /** The method in one plain sentence, with the percentages actually used for the team sizes in this game. */
 export function scrambleLineupMethod(game: Game, teams: LineupTeam[]): string {
   const method = scrambleMethodOf(game);
   if (method === "gross") return "No handicaps — everyone plays scratch; lowest team score wins.";
-  if (method === "agreed") return "Agreed handicaps — each team's handicap was agreed by the players and entered by the organizer (blank = scratch). Players' own course handicaps are shown for reference.";
+  if (method === "agreed") return "Agreed handicaps — each team's handicap was agreed by the players and entered by the organizer (blank = scratch). Players' own course handicaps are shown for reference." + (game.scramble_mode === "match" ? ` ${strokesLine(game)}` : "");
   const sizes = Array.from(new Set(teams.map((t) => t.lines.length).filter((n) => n >= 2 && n <= 4))).sort();
   const pcts = sizes.map((n) => {
     const custom = customAllowanceFor(game.scramble_allowance, n);
     const p = (custom ?? SCRAMBLE_ALLOWANCES[n as 2 | 3 | 4]).map((x) => Math.round(x * 100));
     return `teams of ${n}: ${p.join(" / ")}%${custom ? " (this game's)" : ""}`;
   });
-  return `USGA allowance — each player's course handicap × a percentage, lowest handicap first (${pcts.join("; ")}), added up and rounded to the team handicap. Strokes are taken hole by hole, hardest holes first.`;
+  return `USGA allowance — each player's course handicap × a percentage, lowest handicap first (${pcts.join("; ")}), added up and rounded to the team handicap. ${strokesLine(game)}`;
 }
 
 const f1 = (n: number) => n.toFixed(1);

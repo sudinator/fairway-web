@@ -1,3 +1,15 @@
+## 212.223.270101 — scramble matches off the lower team, one key and one place for stroke marks (owner, Jan 1, from opening four example games)
+**No migration.** Stacks on 212.222 (0277 and 0278 first if they haven't run).
+- **Scramble, team v team: the lower team plays off 0 and the other gets the difference**, on the hardest holes (USGA Rules of Handicapping, Appendix C). Both teams got their full handicap, so the same extra strokes could fall on easier holes. In a Ryder Cup each match is worked out on its own. A scramble on one leaderboard keeps every team's full handicap. Past scramble matches are worked out again when opened; production had none finished on Jan 1.
+- **The scramble card shows the handicap method and the working**: "14.3 × 35% 5.0", the total, the team handicap, and who gets what in the match.
+- **The key above a card** (mockup approved): Net score, in words in the scores' own colours; Strokes, each mark by name; Box. The three colour dots are gone. The triangle is "vs opponent" in every match, "team strokes" only in a scramble on one leaderboard.
+- **Every card puts the marks in the same place**: triangle top left, square middle left, dot bottom left; a missing one leaves its place empty. Your own card, a solo or finished round, head-to-head, the two-opponent boxes, the score entry pop-up and the public page did it their own way.
+- **Strokes panel**: four-ball and alternate shot with two named teams said "Set the matchups to see strokes" with them set.
+- A scramble's locked card no longer says the scores were posted to Rounds. Alternate shot no longer says "best net ball".
+- **Alternate shot's summary** shows the card's net score. With several matches it ranks the pairs off their full team handicap, and says so.
+- Staging's preview of the club's year ("so far") shows only in December. Production never shows it.
+- New: docs/sql/staging_scoring_check_games.sql, the four example games.
+
 ## 212.222.270101 — the bet that was posted, GHIN's rounding, merging clubs (owner, Jan 1: "yes start on it")
 **Two migrations: 0277_bet_terms.sql, then 0278_club_merge_moves_everything.sql**, before the app. Stacks on 212.221.
 - **Betting: a game posted at any amount but $75 no longer says "Scores changed since posting".** The bet and split are kept with the posted winnings and the panel opens at them ("Posted to Money ✓ · $150 each"). Before, it went back to $75, told the organizer that a score had changed and offered to re-post at half. Winnings posted before this: the amount is worked out from them when it can be; if a score has changed too, it says to check the bet first.

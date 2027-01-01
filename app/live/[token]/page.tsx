@@ -6,12 +6,12 @@ import React, { useMemo, useState } from "react";
 import { fmtSkins } from "@/lib/skins-format";
 import { useParams } from "next/navigation";
 import { clockOf, ConnectionNotice, usePublicFeed } from "@/lib/public-feed";
-import { Avatar, strokeGlyph } from "@/components/ui";
+import { Avatar, strokeGlyph, StrokeMarks } from "@/components/ui";
 import { liveResults, liveGroups, liveOrder, liveDots, type LiveGroup, type LiveResults, type LiveCard } from "@/lib/live-results";   // 212.205: every result on this page
 import type { LiveFeed } from "@/lib/live-game";
 import type { LiveLeg } from "@/lib/live-scoring";
 import type { Game, Player } from "@/lib/game-types";
-import { scrambleMethodOf } from "@/lib/game-shape";
+import { scrambleMethodOf, strokeKeyLabel } from "@/lib/game-shape";
 import { lowdownSubtitle } from "@/lib/lowdown";
 import { LowdownMatchLedger } from "@/components/game/lowdown-ledger";   // 212.188
 import { shortNamer } from "@/lib/short-names";
@@ -32,7 +32,7 @@ const fmtHalf = (n: number) => { const w = Math.floor(n + 1e-9); const half = (n
 
 /** 212.205: it said "USGA allowance" for agreed handicaps and for the organizer's own percentages too */
 function scrambleHow(game: Game): string {
-  const method = scrambleMethodOf(game as never), byHole = "strokes are taken hole by hole.";
+  const method = scrambleMethodOf(game as never), byHole = (game as { scramble_mode?: string | null }).scramble_mode === "match" ? "in each match the lower team plays off 0 and the other gets the difference." : "strokes are taken hole by hole.";
   if (method === "gross") return "Gross — no handicap strokes.";
   if (method === "agreed") return `Team handicaps were agreed by the players; ${byHole}`;
   return game.scramble_allowance ? `Team handicaps are worked out from the players' course handicaps with this game's own percentages; ${byHole}` : `Team handicaps use the USGA scramble allowance; ${byHole}`;
@@ -100,6 +100,7 @@ function SectionTitle({ children }: { children: string }) {
 function Scorecard({ data, asOf }: { data: LiveFeed; asOf: Date | null }) {
   // 212.205: one set of results for the whole page; everything below only lays it out
   const r = useMemo(() => liveResults(data), [data]);
+  const scrambleMatch = (data.game as { scramble_mode?: string | null }).scramble_mode === "match";
   const { game, players, teams: ts, cards } = r, gt = game.game_type, meta = game.holes_meta;
   const ended = game.status === "ended", isStab = gt === "stableford", isSkins = gt === "skins", isStroke = gt === "stroke";
   const strokeNet = isStroke && game.stroke_basis !== "gross"; // null/"net" => net
@@ -204,8 +205,8 @@ function Scorecard({ data, asOf }: { data: LiveFeed; asOf: Date | null }) {
         // one ball a side: a card per SIDE or team. A player's own card is empty by construction (248110, 212.1)
         <SideRow key={sd.key} title={sd.title} colorDot={gt === "scramble" ? C.sage : colorOf(sd.team)} stat={sd.card} meta={meta}
           right={sd.card.thru ? String(sd.card.gross) : "\u2014"}
-          status={gt === "scramble" ? (game.scramble_handicap === "gross" ? "gross" : `team hcp ${sd.handicap}`) : sd.handicap != null ? `side hcp ${Math.round(sd.handicap)}` : ""}
-          basis={gt === "scramble" ? { key: "team", label: "the team's strokes" } : { key: "alt_side", label: "the side's strokes" }} />
+          status={gt === "scramble" ? (game.scramble_handicap === "gross" ? "gross" : `team hcp ${sd.handicap}${scrambleMatch ? (r.scramble!.teams.find((t) => t.key === sd.key)?.strokes ?? 0) > 0 ? ` · gets ${r.scramble!.teams.find((t) => t.key === sd.key)!.strokes}` : " · plays off 0" : ""}`) : sd.handicap != null ? `side hcp ${Math.round(sd.handicap)}` : ""}
+          basis={gt === "scramble" ? { key: "team", label: scrambleMatch ? "vs opponent" : "team strokes" } : { key: "alt_side", label: "the side's strokes" }} />
       ))}
       {groups.map((g, gi) => (
         <div key={gi}>
@@ -216,7 +217,7 @@ function Scorecard({ data, asOf }: { data: LiveFeed; asOf: Date | null }) {
             </div>
           )}
           {g.rows.map(({ player: p, pos }) => (
-            <PlayerRow key={p.id} p={p} pos={pos} stat={cards[p.id]} meta={meta} right={rightOf(p)} status={r.status[p.id]} gameType={gt} strokeNet={strokeNet} setsFor={(si) => liveDots(r, p.id, si)} />
+            <PlayerRow key={p.id} p={p} pos={pos} stat={cards[p.id]} meta={meta} right={rightOf(p)} status={r.status[p.id]} gameType={gt} strokeNet={strokeNet} setsFor={(si) => liveDots(r, p.id, si)} allowance={game.allowance_pct} />
           ))}
         </div>
       ))}
@@ -248,7 +249,7 @@ function SideRow({ title, colorDot, stat, meta, right, status, basis }: {
   );
 }
 
-function PlayerRow({ p, pos, stat, meta, right, status, gameType, strokeNet, setsFor }: { p: Player; pos: string; stat: PStat; meta: LiveMeta[]; right: string; status: string; gameType: string; strokeNet: boolean; setsFor?: (si: number | null) => { key: string; strokes: number; gives: number; label: string }[] }) {
+function PlayerRow({ p, pos, stat, meta, right, status, gameType, strokeNet, setsFor, allowance }: { allowance?: number | null; p: Player; pos: string; stat: PStat; meta: LiveMeta[]; right: string; status: string; gameType: string; strokeNet: boolean; setsFor?: (si: number | null) => { key: string; strokes: number; gives: number; label: string }[] }) {
   const [open, setOpen] = useState(false);
   return (
     <div onClick={() => setOpen((o) => !o)} style={{ ...SCORE_ROW_CARD, borderRadius: 14, color: C.ink }}>
@@ -262,12 +263,12 @@ function PlayerRow({ p, pos, stat, meta, right, status, gameType, strokeNet, set
       <div style={{ color: C.faint, fontSize: 11, marginTop: 4, marginLeft: 26 }}>
         {stat.thru ? `thru ${stat.thru} · gross ${stat.gross}` : "not started"}{status ? ` · ${status}` : ""}
       </div>
-      {open && <PlayerDetail stat={stat} meta={meta} gameType={gameType} strokeNet={strokeNet} setsFor={setsFor} />}
+      {open && <PlayerDetail stat={stat} meta={meta} gameType={gameType} strokeNet={strokeNet} setsFor={setsFor} allowance={allowance} />}
     </div>
   );
 }
 
-function PlayerDetail({ stat, meta, gameType, strokeNet, setsFor, basis = { key: "course", label: "course hcp" } }: { stat: PStat; meta: LiveMeta[]; gameType: string; strokeNet: boolean; basis?: { key: string; label: string }; setsFor?: (si: number | null) => { key: string; strokes: number; gives: number; label: string }[] }) {
+function PlayerDetail({ stat, meta, gameType, strokeNet, setsFor, basis = { key: "course", label: "course hcp" }, allowance }: { allowance?: number | null; stat: PStat; meta: LiveMeta[]; gameType: string; strokeNet: boolean; basis?: { key: string; label: string }; setsFor?: (si: number | null) => { key: string; strokes: number; gives: number; label: string }[] }) {
   // Same three bases, same colours and the same labels as the app's cards (185.0). This card sits on
   // a cream panel, so the light-ground variants. Before this it drew ONE hardcoded orange row off the
   // full course handicap and never showed the basis the match was scored on.
@@ -277,7 +278,7 @@ function PlayerDetail({ stat, meta, gameType, strokeNet, setsFor, basis = { key:
   };
   const glyphOf = (k: string) => (k.startsWith("opponent") ? "opponent" : k);
   const lblCell: React.CSSProperties = { textAlign: "left", padding: "3px 6px", fontWeight: 700 };
-  const cCell: React.CSSProperties = { textAlign: "center", padding: "3px 4px" };
+  const cCell: React.CSSProperties = { textAlign: "center", padding: "3px 4px", paddingLeft: 13, paddingRight: 2 };
   const totCell: React.CSSProperties = { textAlign: "center", padding: "3px 6px", fontWeight: 800, color: C.green };
   // Only an eighteen-hole card splits. A nine renders as a single row of nine: the old
   // Math.ceil(9/2) gave a 5/4 break labelled OUT and IN, which is wrong on both counts for a
@@ -293,17 +294,15 @@ function PlayerDetail({ stat, meta, gameType, strokeNet, setsFor, basis = { key:
     const ptsSum = hs.reduce((a, h) => a + (h.pts || 0), 0);
     return (
       <div style={{ overflowX: "auto", marginTop: 8 }}>
-        <table style={{ borderCollapse: "collapse", width: "100%", fontSize: 12, minWidth: hs.length * 30 + 72 }}>
+        <table style={{ borderCollapse: "collapse", width: "100%", fontSize: 12, minWidth: hs.length * 28 + 66 }}>
           <tbody>
             <tr style={{ color: C.faint }}><td style={lblCell}>Hole</td>{hs.map((h) => <td key={h.n} style={cCell}>{h.n}</td>)}<td style={totCell}>{label}</td></tr>
             <tr style={{ color: C.faint }}><td style={lblCell}>Par</td>{hs.map((h) => <td key={h.n} style={cCell}>{h.par}</td>)}<td style={cCell}>{parSum}</td></tr>
             <tr><td style={lblCell}>Score</td>{hs.map((h) => {
               const c = h.gross == null ? C.faint : h.gross < h.par ? "#1B7A4B" : h.gross === h.par ? "#1E5B8A" : "#C0392B";
               return (
-                <td key={h.n} style={cCell}>
-                  <div style={{ lineHeight: 0, textAlign: "center" }}>{(setsFor ? setsFor(meta[stat.perHole.indexOf(h)]?.si ?? null).filter((r) => r.strokes > 0) : (h.recv ? [{ ...basis, strokes: Math.abs(h.recv), gives: h.recv < 0 ? 1 : 0 }] : [])).map((r) => (
-                    <div key={r.key} style={{ display: "flex", gap: 2, justifyContent: "center", height: 8 }}>{Array.from({ length: Math.min(r.strokes, 2) }).map((_, d) => strokeGlyph(glyphOf(r.key), BASIS_COLOR[r.key], !setsFor && r.gives > 0, d))}</div>
-                  ))}</div>
+                <td key={h.n} style={{ ...cCell, position: "relative", height: 34 }}>
+                  <StrokeMarks gap={0} style={{ position: "absolute", left: 1, top: 2, bottom: 2 }} sets={setsFor ? setsFor(meta[stat.perHole.indexOf(h)]?.si ?? null).filter((r) => r.strokes > 0) : (h.recv ? [{ ...basis, strokes: Math.max(0, h.recv), gives: Math.max(0, -h.recv) }] : [])} />
                   <div style={{ fontWeight: 800, fontSize: 14, color: c }}>{h.gross && h.gross > 0 ? h.gross : "\u00b7"}</div>
                 </td>
               );
@@ -341,8 +340,8 @@ function PlayerDetail({ stat, meta, gameType, strokeNet, setsFor, basis = { key:
         if (!seen.size) seen.set(basis.key, basis.label);
         const back = !setsFor && stat.perHole.some((h) => h.recv < 0);   // a plus team gives strokes back
         return <>{Array.from(seen.entries()).map(([key, label]) => (
-          <span key={key} style={{ marginRight: 10, display: "inline-flex", alignItems: "center", gap: 4 }}>{strokeGlyph(glyphOf(key), BASIS_COLOR[key], false, key)} {label}</span>
-        ))}<span>{back ? "(outlined = given back) " : ""}(two dots = two strokes). Score colour: under / par / over.</span></>;
+          <span key={key} style={{ marginRight: 10, display: "inline-flex", alignItems: "center", gap: 4 }}>{strokeGlyph(glyphOf(key), BASIS_COLOR[key], false, key)} {strokeKeyLabel(key, allowance, label)}</span>
+        ))}<span>{back ? "(outlined = given back) " : ""}(two marks = two strokes). Net score: <b style={{ color: "#1B7A4B" }}>under par</b>, <b style={{ color: "#1E5B8A" }}>par</b>, <b style={{ color: "#C0392B" }}>over par</b>.</span></>;
       })()}</div>
     </div>
   );

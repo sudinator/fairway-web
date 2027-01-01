@@ -9,7 +9,7 @@
  */
 import React from "react";
 import { C } from "@/lib/golf";
-import { btn, strokeGlyph } from "@/components/ui";
+import { btn, StrokeMarks } from "@/components/ui";
 import { headToHead, h2hStateLabel, h2hNeededLine, runningLabel, type H2HSide } from "@/lib/head-to-head";
 import type { MatchHoleMeta } from "@/lib/golf";
 
@@ -39,13 +39,12 @@ export function HeadToHeadCard({ holes, a, b, aIsViewer = true, basis, stakes, o
   const wrap: React.CSSProperties = { whiteSpace: "normal", overflowWrap: "anywhere", lineHeight: 1.25, verticalAlign: "bottom" };
   const WIN = "#1A7A3C";
   const mine: React.CSSProperties = { background: C.cellChip };
-  const glyphColor = basis === "opponent" ? C.basisOpponent : C.basisCourse;
   const dash = <span style={{ color: C.faint }}>–</span>;
-  // the scorecard's glyph for this basis, up to three — the same shape and colour as on the card
+  // the card's marks for this basis, in the card's own place beside the score (212.223)
   const g = (v: number | null, strokes: number) => v == null ? dash : (
-    <span style={{ display: "inline-flex", flexDirection: "column", alignItems: "center", lineHeight: 1.2 }}>
+    <span style={{ position: "relative", display: "flex", alignItems: "center", justifyContent: "center", minHeight: 28 }}>
+      <StrokeMarks sets={strokes > 0 ? [{ key: basis, strokes, gives: 0 }] : []} gap={0} max={3} style={{ position: "absolute", left: 3, top: 0, bottom: 0 }} />
       <span>{v}</span>
-      {strokes > 0 ? <span style={{ display: "inline-flex", gap: 1, marginTop: 2 }}>{Array.from({ length: Math.min(strokes, 3) }).map((_, i) => strokeGlyph(basis, glyphColor, false, i))}</span> : null}
     </span>
   );
   const sum = (rows: typeof h.rows) => rows.reduce((acc, r) => ({ ag: acc.ag + (r.aGross || 0), an: acc.an + (r.aNet || 0), bg: acc.bg + (r.bGross || 0), bn: acc.bn + (r.bNet || 0) }), { ag: 0, an: 0, bg: 0, bn: 0 });

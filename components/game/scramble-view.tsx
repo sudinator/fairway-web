@@ -31,7 +31,7 @@ export function ScrambleView({ game, players, altShotScores }: { game: Game; pla
                 const nameColor = leading ? C.gold : C.cream;
                 return (
                   <div key={t.key} data-scramble-roster={t.side} style={{ color: C.sage, fontSize: 12, marginTop: 4 }}>
-                    <b style={{ color: nameColor }}>{t.name}</b> · <span data-scramble-members style={{ color: leading ? C.gold : C.sage, fontWeight: leading ? (m.status.decided ? 800 : 700) : 500 }}>{t.memberNames.join(" · ")}</span>{r.gross ? "" : ` · team hcp ${t.handicap}`}
+                    <b style={{ color: nameColor }}>{t.name}</b> · <span data-scramble-members style={{ color: leading ? C.gold : C.sage, fontWeight: leading ? (m.status.decided ? 800 : 700) : 500 }}>{t.memberNames.join(" · ")}</span>{r.gross ? "" : ` · team hcp ${t.handicap} · ${t.strokes > 0 ? `gets ${t.strokes}` : "plays off 0"}`}
                   </div>
                 );
               })}

@@ -5,7 +5,7 @@ import { shortNamer } from "./short-names";
 // Unit-tested in game-shape.test.ts.
 import { applyAllowance, matchAllowance, matchStrokesFor, strokesReceived, allocateStrokes, courseHandicapExact, nineHandicapExact, trifectaSingles } from "./golf";
 import { altShotTeamHandicap, altShotMatchStrokes } from "./alt-shot";
-import { scrambleTeamHandicap, customAllowanceFor } from "./scramble";
+import { scrambleMatchStrokes, scrambleTeamHandicap, customAllowanceFor } from "./scramble";
 
 /**
  * `alt_shot` is foursomes: 2v2 match play with ONE ball per side, partners alternating strokes.
@@ -294,6 +294,9 @@ export function dotStrokes(
   const mine = applyAllowance(chBasis(p, game.course_par, game.holes_meta?.length), allowance);
   const key = pkey(p);
   const basis = shapeOf(game).dotBasis;
+  // 212.223: whoever plays along is in no match and on no team: his own handicap, never off somebody, never a team's (he had none in a
+  // scramble or alternate shot, and a four-ball's colours took strokes off the low player)
+  if (p.plays_along) return recvByRank(game, si, mine);
 
   // Relative to the paired opponent (lower of the pair plays scratch):
   // singles & team match, and 1:1 team skins (matches matchAllowance scoring).
@@ -313,7 +316,7 @@ export function dotStrokes(
   if (basis === "scramble_team") {
     // 212.6: the engine's own allocation (lib/golf allocateStrokes, as the leaderboard uses) — signed, so a PLUS team
     // gives strokes back on the easiest holes (matchStrokesFor only gives, so a plus team's card showed none).
-    const total = scrambleTeamHandicapFor(game, allPlayers, key);
+    const total = scrambleTeamStrokesFor(game, allPlayers, key);   // 212.223: in a match, strokes off the lower team
     if (total == null || si == null) return 0;
     const holes = allocHoles(game);
     if (!holes) return 0;
@@ -453,8 +456,24 @@ export function opponentsOf(game: DotGame, p: ShapePlayer, allPlayers: ShapePlay
   const key = pkey(p);
   const pairs: [string, string][] = game.game_type === "trifecta"
     ? (game.foursomes || []).filter((f) => [...f.a, ...f.b].includes(key)).flatMap((f) => trifectaSingles(f.a, f.b, !!(f as { swap?: boolean }).swap))
-    : game.game_type === "match" ? (game.pairings || []).map((x) => [x.a, x.b] as [string, string]) : [];
+    : game.game_type === "match" || shapeOf(game).skinsStyle === "team_11"   // 212.223: 1 v 1 team skins is scored off the opponent too; its card drew only course-handicap dots
+      ? (game.pairings || []).map((x) => [x.a, x.b] as [string, string]) : [];
   return pairs.filter(([a, b]) => a === key || b === key).map(([a, b]) => allPlayers.find((x) => pkey(x) === (a === key ? b : a))).filter((x): x is ShapePlayer => !!x);
+}
+
+/**
+ * 212.223 (owner): what each stroke mark is called in a card's KEY — one wording for the group card, your own card and the live page.
+ * `label` is the set's own label ("v Michael", "off Karan"); its name is added where the card is one player's.
+ */
+export function strokeKeyLabel(key: string, allowancePct: number | null | undefined, label?: string | null): string {
+  const name = (label || "").replace(/^(v|off) /, ""), who = name && name !== label && name !== "opponent" ? ` (${name})` : "", pct = allowancePct ?? 100;
+  // owner, Jan 1: the triangle is one thing in every match, singles, a Trifecta's 1 v 1, alternate shot and team v team scramble alike.
+  // Only a scramble on one leaderboard has no opponent: "team strokes".
+  if (key.startsWith("opponent")) return `vs opponent${who}`;
+  if (key === "group_low") return `off the low handicap${who}`;
+  if (key === "alt_side") return "vs opponent";
+  if (key === "team") return label === "vs opponent" ? label : "team strokes";
+  return pct === 100 ? "course handicap" : `course handicap (${pct}%)`;
 }
 
 /**
@@ -473,6 +492,7 @@ export function strokeSets(
   const basis = shapeOf(game).dotBasis;
   const key = pkey(p);
   const course: StrokeSet = { key: "course", strokes: fullStrokes(game, p, si), gives: 0, label: "course hcp" };
+  if (p.plays_along) return [course];   // in every format (212.202, 212.223)
 
   // Alternate shot: one ball per side, so there is no individual score to give a course-handicap
   // dot any meaning here. The side handicap is a pair basis with SIDES instead of players.
@@ -481,12 +501,11 @@ export function strokeSets(
   // personal strokes on the team's row (a 12 handicap showed a stroke on every hole and two on some).
   if (basis === "scramble_team") {
     const n = dotStrokes(game, p, si, allPlayers);   // signed: negative = a plus team gives a stroke back here
-    return [{ key: "team", strokes: Math.max(0, n), gives: Math.max(0, -n), label: "your team" }];
+    return [{ key: "team", strokes: Math.max(0, n), gives: Math.max(0, -n), label: (game as { scramble_mode?: string | null }).scramble_mode === "match" ? "vs opponent" : "team strokes" }];
   }
   // 212.202: somebody playing along in a match format has no match, so no strokes "v opponent" or "off the low" — only his own
-  if (p.plays_along && (basis === "relative_pair" || basis === "relative_foursome")) return [course];
   if (basis === "alt_shot_side") {
-    return [{ key: "alt_side", strokes: dotStrokes(game, p, si, allPlayers), gives: 0, label: "your side" }];
+    return [{ key: "alt_side", strokes: dotStrokes(game, p, si, allPlayers), gives: 0, label: "vs opponent" }];
   }
 
   if (basis === "relative_pair") {
@@ -538,6 +557,14 @@ export function scrambleTeamHandicapFor(game: DotGame & { scramble_handicap?: st
   const members = (side === "a" ? f.a : f.b).map((k) => allPlayers.find((x) => pkey(x) === k)).filter((x): x is ShapePlayer => !!x);
   const th = scrambleTeamHandicap(members.map((m) => chBasis(m, game.course_par, game.holes_meta?.length)), false, customAllowanceFor(game.scramble_allowance, members.length));
   return th ? th.total : null;
+}
+
+/** 212.223: the strokes a scramble team PLAYS with — its full handicap on a leaderboard, the difference in a match. */
+export function scrambleTeamStrokesFor(game: Parameters<typeof scrambleTeamHandicapFor>[0] & { scramble_mode?: string | null }, allPlayers: ShapePlayer[], key: string): number | null {
+  const own = scrambleTeamHandicapFor(game, allPlayers, key), f = (game.foursomes || []).find((x) => [...x.a, ...x.b].includes(key));
+  if (own == null || !f || game.scramble_mode !== "match" || !f.a.length || !f.b.length) return own;
+  const other = scrambleTeamHandicapFor(game, allPlayers, f.a.includes(key) ? f.b[0] : f.a[0]) ?? 0;
+  return scrambleMatchStrokes(own, other).a;
 }
 
 /** 211.9: the method a scramble game uses — captains only always uses agreed handicaps. */

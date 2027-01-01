@@ -102,14 +102,16 @@ for (let g = 0; g < 240; g++) {
   expect(r.teams.length === teamDefs.length, `g${g}: ${r.teams.length} teams, expected ${teamDefs.length}`);
   r.teams.forEach((t, i) => expect(t.handicap === expectedHcp[i], `g${g} ${t.name}: team handicap ${t.handicap}, expected ${expectedHcp[i]} (${method}${custom ? " custom" : ""}, size ${teamDefs[i].members.length})`));
 
+  // 212.223: in a match (teams 0 v 1, 2 v 3 …) the lower team plays off zero; on a leaderboard everyone has the full handicap
+  const plays = expectedHcp.map((h, i) => (mode === "match" ? Math.max(0, h - expectedHcp[i % 2 ? i - 1 : i + 1]) : h));
   // 2. strokes on the card: only the team's, totalling the team handicap, on the right holes
   teamDefs.forEach((t, i) => {
     const sets = holes.map((h) => strokeSets(game as never, t.members[0] as never, h.si, players as never));
     expect(sets.every((s) => s.length === 1 && s[0].key === "team"), `g${g} team ${i + 1}: a non-team stroke set on the card`);
     const net = (s: { strokes: number; gives: number }[]) => (s[0]?.strokes ?? 0) - (s[0]?.gives ?? 0);   // gives = a plus team's give-back
     const total = sets.reduce((a, s) => a + net(s), 0);
-    expect(total === expectedHcp[i], `g${g} team ${i + 1}: card strokes total ${total}, team handicap ${expectedHcp[i]}`);
-    holes.forEach((h, k) => expect(net(sets[k]) === refStrokes(expectedHcp[i], h.si, 18), `g${g} team ${i + 1} hole ${h.n}: ${net(sets[k])} strokes, expected ${refStrokes(expectedHcp[i], h.si, 18)}`));
+    expect(total === plays[i], `g${g} team ${i + 1}: card strokes total ${total}, plays with ${plays[i]}`);
+    holes.forEach((h, k) => expect(net(sets[k]) === refStrokes(plays[i], h.si, 18), `g${g} team ${i + 1} hole ${h.n}: ${net(sets[k])} strokes, expected ${refStrokes(plays[i], h.si, 18)}`));
     expect(scrambleTeamHandicapFor(game as never, players as never, t.members[0].user_id!) === expectedHcp[i], `g${g} team ${i + 1}: the one team-handicap rule disagrees`);
   });
 
@@ -129,7 +131,7 @@ for (let g = 0; g < 240; g++) {
   if (mode === "match") {
     r.matches.forEach((m) => {
       const ai = teamDefs.findIndex((t) => t.fid === m.groupId && t.side === "a"), bi = teamDefs.findIndex((t) => t.fid === m.groupId && t.side === "b");
-      const e = refLead(holes, teamDefs[ai].scores, expectedHcp[ai], teamDefs[bi].scores, expectedHcp[bi]);
+      const e = refLead(holes, teamDefs[ai].scores, plays[ai], teamDefs[bi].scores, plays[bi]);
       expect(m.status.lead === e.lead && m.status.thru === e.thru, `g${g} ${m.name}: lead ${m.status.lead} thru ${m.status.thru}, expected ${e.lead} thru ${e.thru}`);
       if (e.thru === 18 || Math.abs(e.lead) > 18 - e.thru) expect(m.status.decided, `g${g} ${m.name}: should be decided`);
     });

@@ -4,11 +4,11 @@ import type { Game, Player } from "./game-types";
 import { unplayedLabel, resultHoles } from "./golf";
 import type { AltShotScoreRow } from "./alt-shot-side-scores";
 import { canonicalAltShotGross } from "./alt-shot-side-scores";
-import { pkey, scrambleTeamHandicapFor, scrambleMethodOf } from "./game-shape";
+import { pkey, scrambleTeamHandicapFor, scrambleTeamStrokesFor, scrambleMethodOf } from "./game-shape";
 import { scrambleLeaderboard, scrambleMatch, scrambleCard, scrambleMatchHoles, splitTeams, type LeaderboardRow, type ScrambleMatch } from "./scramble";
 import { scrambleTeamsOf, cupSideNames, matchTitle, type ScrambleGroup } from "./scramble-teams";
 
-export type ScrambleTeamResult = { key: string; name: string; short: string; groupId: string; side: "a" | "b"; memberNames: string[]; handicap: number; scores: (number | null)[] };
+export type ScrambleTeamResult = { key: string; name: string; short: string; groupId: string; side: "a" | "b"; memberNames: string[]; handicap: number; /** 212.223: strokes it plays with — the difference in a match */ strokes: number; scores: (number | null)[] };
 export type ScrambleResults = {
   mode: "field" | "match"; gross: boolean;
   teams: ScrambleTeamResult[];
@@ -26,6 +26,7 @@ export function scrambleResults(game: Game, players: Player[], rows: AltShotScor
     key: `${t.groupId}:${t.side}`, name: t.name, short: t.short, groupId: t.groupId, side: t.side,
     memberNames: t.members.map((k) => byKey.get(k)?.display_name ?? "?"),
     handicap: scrambleTeamHandicapFor(game, players, t.members[0]) ?? 0,
+    strokes: scrambleTeamStrokesFor({ ...game, scramble_mode: mode } as never, players, t.members[0]) ?? 0,
     scores: canonicalAltShotGross(rows, t.groupId, t.side, holes.length, null),
   }));
   const board = scrambleLeaderboard(holes as never, teams.map((t) => ({ key: t.key, name: t.name, scores: t.scores, handicap: t.handicap })), gross ? "gross" : "net");
@@ -46,7 +47,7 @@ export function scrambleResults(game: Game, players: Player[], rows: AltShotScor
 }
 
 /** One team's card (gross, strokes, net per hole) — for the recap and emails. */
-export const scrambleTeamCard = (game: Game, t: ScrambleTeamResult) => scrambleCard((game.holes_meta || []) as never, t.scores, t.handicap);
+export const scrambleTeamCard = (game: Game, t: ScrambleTeamResult) => scrambleCard((game.holes_meta || []) as never, t.scores, t.strokes);
 
 const toParText = (n: number) => (n === 0 ? "E" : n > 0 ? `+${n}` : String(n));
 /** The recap's wording for one scramble leaderboard row — the app's recap and the email read it word for word. */
