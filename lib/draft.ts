@@ -383,6 +383,16 @@ export function markUnsure(gameId: string, rowId: string, body: Partial<Record<k
     scoringStorage().setItem(wmKey(gameId, rowId), JSON.stringify({ ...wm, unsure: u }));
   } catch { /* quiet: a full phone; the storage notice says so */ }
 }
+/** 212.217 (owner, Dec 31): somebody else keeps this card now, so the new scorer's card stands. What this phone hadn't sent for it is no longer
+ *  waiting to go: the copy becomes what the server has. On the member's own card the stats stay theirs to send. Null = nothing was waiting. */
+export function handOverBackup<B extends { scores: any[]; putts: any[]; fairways: any[]; penalties: any[]; sand: any[] }>(backup: B, server: { scores?: any[]; putts?: any[]; fairways?: any[]; penalties?: any[]; sand?: any[] }, watermark: any, ownRow: boolean): { backup: B; holes: number } | null {
+  const cols = ownRow ? (["scores"] as const) : (["scores", "putts", "fairways", "penalties", "sand"] as const);
+  const n = Math.max(0, ...cols.flatMap((c) => [backup[c]?.length ?? 0, watermark?.[c]?.length ?? 0]));
+  let holes = 0;
+  for (let i = 0; i < n; i++) if (cols.some((c) => (backup[c]?.[i] ?? null) !== (watermark?.[c]?.[i] ?? null))) holes++;
+  if (!holes) return null;
+  return { holes, backup: { ...backup, ...Object.fromEntries(cols.map((c) => [c, server[c] ?? []])) } };
+}
 /** The part of it this member still writes: a score kept by somebody else now isn't theirs, nor are another player's stats. */
 export function ownUnsure(u: Unsure | null, scoreElsewhere: boolean, ownRow: boolean): Unsure | null {
   if (!u || !scoreElsewhere) return u; if (!ownRow) return null;

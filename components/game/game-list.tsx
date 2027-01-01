@@ -329,7 +329,7 @@ export function GameRow({ g, summary, onOpen, legacy = false, waiting }: { g: Ga
   // 212.128 (owner: "results shown for complete games on the right with a dedicated margin"): a finished game is a
   // two-column grid — description on the left, a fixed RESULTS column on the right; the headline sits at the top and
   // each match's own result sits level with its line.
-  const hasResults = !!s && g.status === "ended" && (!!s.result || s.lines.some((l) => l.value));
+  const hasResults = !!s && g.status === "ended" && (!!s.result || !!s.notPlaying || s.lines.some((l) => l.value));
   return (
     <div onClick={() => onOpen(g.id)} data-game-row={g.id}
       style={{ background: C.greenLight, borderRadius: 12, padding: "13px 16px", marginTop: 10, cursor: "pointer", ...(waiting !== undefined ? { border: `1px solid ${C.gold}` } : {}) }}>
@@ -338,7 +338,7 @@ export function GameRow({ g, summary, onOpen, legacy = false, waiting }: { g: Ga
           <div>{title}{meta}</div>
           <div data-game-result style={{ textAlign: "right", alignSelf: "start" }}>
             {s!.caption ? <div data-game-result-caption style={{ color: C.sage, fontSize: 11, fontWeight: 700, letterSpacing: 0.5 }}>{s!.caption}</div> : null}
-            {s!.result ? <div style={{ color: C.cream, fontSize: 14, fontWeight: 700 }}>{s!.result}</div> : null}
+            {s!.result ? <div style={{ color: C.cream, fontSize: 14, fontWeight: 700 }}>{s!.result}</div> : s!.notPlaying ? <div data-not-playing style={{ color: C.sage, fontSize: 14 }}>Didn&apos;t play</div> : null}
           </div>
           {s!.lines.map((l, i) => l.value ? (
             <React.Fragment key={i}>
@@ -353,6 +353,7 @@ export function GameRow({ g, summary, onOpen, legacy = false, waiting }: { g: Ga
       ) : (
         <>
           {title}{meta}
+          {s?.notPlaying ? <div data-not-playing style={{ color: C.sage, fontSize: 12, marginTop: 2 }}>You&apos;re not playing</div> : null}
           {waiting ? <div data-game-waiting style={{ color: "#E4CF86", fontSize: 12, fontWeight: 700, marginTop: 4 }}>{waiting}</div> : null}
           {s?.lines.map((l, i) => <div key={i} data-game-line style={{ color: C.sage, fontSize: 12, marginTop: 2 }}>{l.text}{l.value ? ` — ${l.value}` : ""}</div>)}
         </>

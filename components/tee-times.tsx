@@ -3,6 +3,7 @@ import { failureMessage } from "@/lib/errors";
 import { LoadNotice, useLoad } from "@/components/load-notice";
 import { hit, must, mustAll, quiet, readOr } from "@/lib/db-read";
 import { notifyError } from "@/components/toast";
+import { readCupTeeTimeQuestion } from "@/lib/cup-tee-time";
 import { inOrder, spotsOf, teeField, waitingInMatches, waitingSentence } from "@/lib/tee-field";
 import { TeeTimeGroups } from "@/components/game/group-times";
 import { askConfirm } from "@/components/confirm";
@@ -669,7 +670,7 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
           <button onClick={() => cancelTeeTime(sel)} disabled={busy} style={{ ...btn(false), width: "100%", marginTop: 14, fontSize: 13, color: C.overRedDark, borderColor: C.birdie }}>Cancel this tee time</button>
         )}
 
-        {rsvpOpen && <RsvpSheet tt={sel} mine={mine} spotsLeft={spotsLeft} warn={deadlinePassed(sel) && !canManage} busy={busy} onClose={() => setRsvpOpen(false)} onSubmit={(choice, guests) => submitRsvp(sel, choice, guests)} />}
+        {rsvpOpen && <RsvpSheet tt={sel} cup={!!cupTag(sel)} mine={mine} spotsLeft={spotsLeft} warn={deadlinePassed(sel) && !canManage} busy={busy} onClose={() => setRsvpOpen(false)} onSubmit={(choice, guests) => submitRsvp(sel, choice, guests)} />}
         {captainPickerOpen && <CaptainPicker candidates={fieldIns.map((r) => members.find((m) => m.id === r.user_id)).filter(Boolean) as Member[]} current={sel.captain_user_id} busy={busy} onClose={() => setCaptainPickerOpen(false)} onPick={(id) => setCaptain(sel, id)} />}
         {dutiesOpen && <DutiesModal onClose={() => setDutiesOpen(false)} />}
       </div>
@@ -767,8 +768,8 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
 }
 
 // ---------------- RSVP SHEET ----------------
-function RsvpSheet({ tt, mine, spotsLeft, warn, busy, onClose, onSubmit }: {
-  tt: TeeTime; mine: Rsvp | undefined; spotsLeft: number | null; warn?: boolean; busy: boolean;
+function RsvpSheet({ tt, cup = false, mine, spotsLeft, warn, busy, onClose, onSubmit }: {
+  tt: TeeTime; /** 212.217: a Ryder Cup tee time takes no guests */ cup?: boolean; mine: Rsvp | undefined; spotsLeft: number | null; warn?: boolean; busy: boolean;
   onClose: () => void; onSubmit: (choice: "in" | "out" | "maybe", guests: string[]) => void;
 }) {
   const [choice, setChoice] = useState<"in" | "out" | "maybe">(mine?.choice || "in");
@@ -794,7 +795,8 @@ function RsvpSheet({ tt, mine, spotsLeft, warn, busy, onClose, onSubmit }: {
             {choice === c ? <span style={{ color: CHOICE[c].c, fontSize: 18, fontWeight: 800 }}>●</span> : null}
           </div>
         ))}
-        {choice === "in" && (
+        {choice === "in" && cup && <div data-rsvp-cup style={{ padding: "13px 16px", fontSize: 12, color: C.sage, lineHeight: 1.4 }}>Ryder Cup tee time: players only.{mine?.guest_names?.length ? ` ${mine.guest_names.join(" and ")} will come off when you confirm.` : ""}</div>}
+        {choice === "in" && !cup && (
           <div style={{ padding: "12px 16px 0" }}>
             <FieldLabel style={{ marginBottom: 8 }}>Guests</FieldLabel>
             <div style={{ display: "flex", gap: 8 }}>
@@ -809,7 +811,7 @@ function RsvpSheet({ tt, mine, spotsLeft, warn, busy, onClose, onSubmit }: {
         )}
         <div style={{ display: "flex", gap: 10, padding: 16 }}>
           <button onClick={onClose} disabled={busy} style={{ ...btn(false), flex: 1, fontSize: 13 }}>Cancel</button>
-          <button onClick={() => onSubmit(choice, gNames.slice(0, gCount).filter(Boolean))} disabled={busy} style={{ ...btn(true), flex: 1, fontSize: 13 }}>{busy ? "Saving…" : "Confirm"}</button>
+          <button onClick={() => onSubmit(choice, cup ? [] : gNames.slice(0, gCount).filter(Boolean))} disabled={busy} style={{ ...btn(true), flex: 1, fontSize: 13 }}>{busy ? "Saving…" : "Confirm"}</button>
         </div>
     </BottomSheet>
   );
@@ -928,6 +930,11 @@ function CreateForm({ user, groupId, editing, existingSeqs, members, kinds, invi
     const newInvites = inviteOnly ? Array.from(picked).filter((id) => id !== user.id && !alreadyInvited.has(id) && memberIds.has(id)) : [];   // a resumed draft may name someone who has left
     if (inviteOnly && picked.size === 0 && alreadyInvited.size === 0) { setErr("Pick at least one person to invite, or choose the whole club."); return; }
     setBusy(true); setErr(null);
+    // 212.217: it becomes the Cup's tee time — asked first, naming who comes off (0274 takes them off and tells them)
+    if (editing && cupId && cupId !== (editing.competition_id ?? null)) {
+      try { if (!(await askConfirm(await readCupTeeTimeQuestion(supabase, { teeTimeId: editing.id, cupId, groupId, me: user.id })))) { setBusy(false); return; } }
+      catch (e) { setBusy(false); setErr(failureMessage("Couldn't read who has signed up", e as Error)); return; }
+    }
     if (editing) {
       // 212.179: the audience changes go through the RPCs — switching TO invite-only inserts the invites before the flag
       // flips (so the trigger keeps the invited members' RSVPs); switching back to the club tells the rest of the club.

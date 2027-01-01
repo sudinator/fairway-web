@@ -11,6 +11,13 @@ import { playerPoints, playerNet, playerGross, playerThru, posWithin, tiedWithin
 import { scrambleResults } from "./scramble-game";
 import { colosseumStandings } from "./colosseum";
 import { lowdownCards, lowdownLeaderboard } from "./lowdown";
+import { indivSegScheme, segLeadersFor, segLeadersFrom, segOf, segRanges, segValues } from "./segments";
+import { headToHead } from "./head-to-head";
+import { matchHoles } from "./game-results";
+import { seasonStandings } from "./season-standings";
+import { personalBests } from "./personal-bests";
+import { prepareRound } from "./round-prep";
+import { roundDifferential, runningHandicap, type Round } from "./golf";
 import * as R from "./scoring-referee";
 import type { H, RP, G, Outcome } from "./scoring-referee";
 
@@ -143,7 +150,62 @@ const FORMATS: Record<string, () => void> = {
     else { const b = lowdownLeaderboard(cards); w.forEach((x, t) => { if (x.thru) same(c, "place", b.find((r) => r.key === cards[t].key)!.rank, 1 + w.filter((y) => y.thru && y.toPar < x.toPar).length); }); }
   },
 };
-for (const [name, play] of Object.entries(FORMATS)) { if (ONLY && !name.includes(ONLY)) continue; const g0 = games, c0 = compared, w0 = wrong; for (let i = 0; i < PER; i++) play(); console.log(`  ${name}: ${(games - g0).toLocaleString("en-US")} games, ${(compared - c0).toLocaleString("en-US")} results compared, ${wrong - w0} different`); }
+
+// ── 212.217: after the games. Each is as slow as a season, so fewer of them ──
+const least = <T,>(xs: T[], f: (x: T) => number) => (xs.length ? Math.min(...xs.map(f)) : null);
+Object.assign(FORMATS, {
+  "sixes and nines": () => {
+    const hs = course(), e = done(), stroke = chance(0.5), scheme = pick(["sixes", "nines"] as const), ps = rounds(hs, int(2, 8), { ended: e, groupsOf: (i) => Math.floor(i / 4) + 1 }), c = make(stroke ? "stroke" : "stableford", ps, hs, e, { leg_config: { scheme } } as unknown as Partial<Game>);
+    const ranges = segRanges(indivSegScheme(c.game, false), hs.length), app = segLeadersFor(c.players.map((p) => ({ p, seg: segValues(p, c.game, ranges) })), c.game, ranges), ref = R.stretches(c.g, ps, scheme === "sixes" ? 6 : 9, stroke);
+    same(c, "who leads each stretch", app.map((x) => [x.who, x.complete]), ref.map((x) => [x.won.map((k) => ps.find((p) => p.key === k)!.name), x.done]));
+    if (scheme === "sixes" && hs.length === 18) same(c, "the sixes of a money game", segLeadersFrom(c.players.map((p) => ({ p, seg: segOf(p, c.game) })), c.game).map((x) => [x.who, x.complete]), app.map((x) => [x.who, x.complete]));
+  },
+  "a match, hole by hole": () => {
+    const hs = course(), e = done(), ps = rounds(hs, 2, { ended: e }); sides(ps); const c = make("match", ps, hs, e, { pairings: [{ a: "u1", b: "u2" }] } as unknown as Partial<Game>), hc = ps.map((p) => R.playing(p, c.g.par, hs.length, c.g.pct)), low = Math.min(...hc), got = hc.map((h) => R.shots(hs, h - low));
+    const h = headToHead(matchHoles(c.game, c.players, ["u1", "u2"]) as never, { name: "a", gross: ps[0].scores, strokes: got[0] }, { name: "b", gross: ps[1].scores, strokes: got[1] }), o = R.singles(c.g, ps[0], ps[1]); same(c, "the result", appSays(h.status), o);
+    const n = ps.map((p, i) => R.nets(p, got[i])), ord = R.order(hs, ps[0].start), reach = R.gotTo(c.g, ps, ord), any = ps.every((p) => p.scores.some((x) => x != null)); let up = 0, at = 0; const line = hs.map(() => null as number | null);
+    for (const i of ord) { if (o.decided && at === o.thru) break; const [x, y] = [n[0][i], n[1][i]]; if ((x == null || y == null) && !(e && reach[i] && any)) continue; up += x == null ? (y == null ? 0 : -1) : y == null || x < y ? 1 : x > y ? -1 : 0; at++; line[i] = up; }
+    if (!o.none) same(c, "the running state on every hole", h.rows.map((r) => r.lead), line); same(c, "the nets on every hole", h.rows.map((r) => [r.aNet, r.bNet]), hs.map((_, i) => [n[0][i], n[1][i]]));
+    if (!o.decided && !o.none) { const left = hs.length - o.thru, wins = (d: number) => { for (let w = 0; ; w++) if (d + w - (left - w) > 0) return w; }; same(c, "needed to win", [h.needed.aWins, h.needed.bWins], [wins(o.lead), wins(-o.lead)]); }
+  },
+  "season standings": () => {
+    const list: Game[] = [], by: Record<string, Player[]> = {}, want = new Map<string, { games: number; wins: number; top3: number; w: number; l: number; h: number; pts: number; n: number; gross: number[]; net: number[]; b: number; e: number; seg: number }>(); let last!: Ctx; const twins = chance(0.3);
+    const of = (k: string) => { if (!want.has(k)) want.set(k, { games: 0, wins: 0, top3: 0, w: 0, l: 0, h: 0, pts: 0, n: 0, gross: [], net: [], b: 0, e: 0, seg: 0 }); return want.get(k)!; };
+    for (let k = 0, N = int(3, 12); k < N; k++) {
+      const type = pick(["stableford", "stroke", "fourball", "trifecta", "skins"]), team = type === "fourball" || type === "trifecta", hs = course(), e = chance(0.9), ps = rounds(hs, team ? 4 : int(2, 8), { ended: e, blanks: chance(0.2) }); if (team) sides(ps); drop(ps, hs); if (twins && ps[1]) ps[1].name = ps[0].name;
+      const scheme = pick(["sixes", "nines", "none"]), c = make(type, ps, hs, e, { ...(team ? { team_score_mode: "best_ball", teams: TEAMS, foursomes: [{ id: "f", name: "f", a: ["u1", "u3"], b: ["u2", "u4"] }] } : { leg_config: { scheme } }) } as unknown as Partial<Game>); last = c;
+      const id = `g${k}`; list.push({ ...c.game, id }); by[id] = c.players; if (!e || type === "skins") continue;
+      const fin = ps.filter((p) => !p.out && p.scores.every((x) => x != null && x > 0)); if (!fin.length) continue; const full = { ...c.g, pct: 100 };
+      for (const p of fin) { const r = of(p.key), g = p.scores.reduce<number>((s, x) => s + x!, 0), n = R.ownNets(full, p); r.games++; n.forEach((x, i) => { const d = x! - hs[i].par; if (d <= -2) r.e++; else if (d === -1) r.b++; });
+        if (hs.length === 18) { r.gross.push(g); r.net.push(g - R.playing(p, c.g.par, 18, 100)); r.pts += R.stableford(full, p); r.n++; } }
+      if (!team) { const v = new Map(fin.map((p) => [p.key, type === "stroke" ? R.ownNets(c.g, p).reduce<number>((s, x) => s + x!, 0) : -R.stableford(c.g, p)]));
+        for (const p of fin) { const place = 1 + fin.filter((q) => v.get(q.key)! < v.get(p.key)!).length; if (place === 1) of(p.key).wins++; if (place <= 3 && fin.length >= 5) of(p.key).top3++; }
+        if (scheme !== "none") for (const s of R.stretches(c.g, fin, scheme === "sixes" ? 6 : 9, type === "stroke")) if (s.done) s.won.forEach((w) => of(w).seg++); }
+      else { const A = [ps[0], ps[2]], B = [ps[1], ps[3]], ms: [RP[], RP[], Outcome][] = type === "fourball" ? [[A, B, R.fourBall(c.g, A, B, false)]] : R.trifecta(c.g, A, B, false, false).map((o, i) => [i < 2 ? [A[i]] : A, i < 2 ? [B[i]] : B, o]);
+        for (const [a, b, o] of ms) if (o.decided) for (const [side, d] of [[a, o.lead], [b, -o.lead]] as const) for (const p of side) { const r = of(p.key); if (d > 0) { r.w++; r.wins++; } else if (d < 0) r.l++; else r.h++; } }
+    }
+    if (!last) return; const app = new Map(seasonStandings(list, by).map((r) => [r.userId, r]));
+    same(last, "who is in it", [...app.keys()].sort(), [...want.keys()].sort());
+    for (const [k, w] of want) { const r = app.get(k); if (!r) continue; same(last, "games, wins, top-3s", [r.games, r.wins, r.top3], [w.games, w.wins, w.top3]); same(last, "match record", [r.matchW, r.matchL, r.matchH], [w.w, w.l, w.h]); same(last, "net birdies and eagles", [r.birdies, r.eagles], [w.b, w.e]);
+      same(last, "segments won", r.segments, w.seg); same(last, "best gross and net", [r.bestGross, r.bestNet], [least(w.gross, (x) => x), least(w.net, (x) => x)]); same(last, "average points", r.avgPts, w.games >= 5 && w.n ? Math.round((w.pts / w.n) * 10) / 10 : null); }
+  },
+  "personal bests and the index": () => {
+    const hs = Array.from({ length: 18 }, (_, i) => ({ n: i + 1, par: 4, si: i + 1 })), c = make("stableford", rounds(hs, 1, { ended: true, whole: true }), hs, true), N = int(1, 26), rs: Round[] = [], cards: { id: string; day: number; hs: H[]; s: number[]; ch: number; diff: number; putts: number[] | null }[] = [];
+    const days = shuffle(Array.from({ length: 60 }, (_, i) => i)); for (let k = 0; k < N; k++) {
+      const all = Array.from({ length: 18 }, (_, i) => i + 1), sis = shuffle(all), h = all.map((n, i) => ({ n, par: pick([3, 4, 4, 5]), si: sis[i] })), par = h.reduce((s, x) => s + x.par, 0), nine = chance(0.15), idx10 = int(-20, 360), slope = int(95, 150), rating10 = nine ? int(330, 385) : par * 10 + int(-40, 40), on = nine ? (chance(0.5) ? h.slice(0, 9) : h.slice(9)) : h;
+      const p = { idx10, slope, rating10, manual: null } as RP, ch = nine ? int(-1, 20) : R.playing(p, par, 18, 100), s = on.map((x) => Math.max(1, x.par + Math.round(ch / (nine ? 9 : 18)) + pick([-1, 0, 0, 1, 1, 2, 5]))), putts = chance(0.6) ? on.map(() => int(0, 3)) : null, day = days[k], got = R.shots(on, ch);
+      const adj = s.reduce((t, x, i) => t + Math.min(x, on[i].par + 2 + got[i]), 0), diff = (1130 * (adj * 10 - rating10)) / (slope * 100) + (nine ? Math.max(0, (idx10 + 30) / 20) : 0), id = `r${k}`;
+      cards.push({ id, day, hs: on, s, ch, diff, putts }); rs.push(prepareRound({ id, status: "final", course: "X", tee_name: "Blue", played_at: new Date(Date.UTC(2026, 5, 1 + day)).toISOString().slice(0, 10), rating: rating10 / 10, slope, course_par: nine ? on.reduce((t, x) => t + x.par, 0) : par, handicap_index: idx10 / 10, course_handicap: ch, course_handicap_source: "manual", gross_score: null, holes: on.map((x, i) => ({ hole_number: x.n, par: x.par, stroke_index: x.si, strokes: s[i], putts: putts?.[i] ?? null, fairway: null, penalties: null, sand: null })) } as unknown as Round)); }
+    const pb = Object.fromEntries(personalBests(rs, new Date(Date.UTC(2026, 11, 1))).bests.map((b) => [b.key, b.value])), full = cards.filter((x) => x.s.length === 18), sum = (x: number[]) => x.reduce((a, b) => a + b, 0), most = <T,>(xs: T[], f: (x: T) => number, floor: number) => { const v = xs.map(f).filter((x) => x >= floor); return v.length ? Math.max(...v) : null; };
+    const w = { gross: least(full, (x) => sum(x.s)), net: least(full, (x) => sum(x.s) - x.ch), points: most(full, (x) => x.s.reduce((t, v, i) => t + Math.max(0, x.hs[i].par + 2 - (v - R.shots(x.hs, x.ch)[i])), 0), 1), birdies: most(full, (x) => x.s.filter((v, i) => v < x.hs[i].par).length, 1),
+      nine: least(cards.flatMap((x) => (x.s.length === 18 ? [sum(x.s.slice(0, 9)), sum(x.s.slice(9))] : [sum(x.s)])), (x) => x), putts: least(full.filter((x) => x.putts && sum(x.putts) > 0), (x) => sum(x.putts!)), streak: most(full, (x) => Math.max(...x.s.map((v, i) => v <= x.hs[i].par ? 1 : 0).join("").split("0").map((q) => q.length)), 3) };
+    same(c, "personal bests", Object.fromEntries(Object.keys(w).map((k) => [k, pb[k] ?? null])), w);
+    const order = [...cards].sort((a, b) => b.day - a.day), near = (x: number) => Math.round(x * 1e6); same(c, "differentials", order.filter((x) => !(Math.abs((roundDifferential(rs.find((r) => r.id === x.id)!) ?? NaN) - x.diff) < 1e-6)).length, 0);
+    const app = runningHandicap(rs), ref = R.indexFrom(order.map((x) => near(x.diff))); same(c, "the index", app.index == null ? null : [Math.round(app.index * 10), app.used], ref && [ref.index10, ref.best]);
+  },
+});
+const SLOW = new Set(["season standings", "personal bests and the index"]);
+for (const [name, play] of Object.entries(FORMATS)) { if (ONLY && !name.includes(ONLY)) continue; const g0 = games, c0 = compared, w0 = wrong; for (let i = 0; i < (SLOW.has(name) ? Math.ceil(PER / 12) : PER); i++) play(); console.log(`  ${name}: ${(games - g0).toLocaleString("en-US")} games, ${(compared - c0).toLocaleString("en-US")} results compared, ${wrong - w0} different`); }
 console.log(`  among them: ${[...seen].map(([k, n]) => `${k} ${n.toLocaleString("en-US")}`).join(", ")}`);
 if (shown.length) console.log(shown.join("\n"));
 if (kinds.size) console.log([...kinds].map(([k, n]) => `  ${k}: ${n}`).join("\n"));

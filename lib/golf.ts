@@ -229,10 +229,29 @@ export function strokesReceived(
 // their stroke-index *ranking* (hardest first). Immune to duplicate / missing /
 // out-of-range S.I. values that would make the simple per-hole formula over-allocate.
 // Returns a map of hole_number -> strokes received.
-export function allocateStrokes(holes: { hole_number: number; stroke_index: number | null }[], ch: number | null): Record<number, number> {
+/**
+ * 212.217 (owner, Dec 31) — THE rule for which holes get strokes when only part of a round is there. A round posted from a game has rows only for the
+ * holes played; the whole course handicap used to be spread over those (15 strokes on 12 holes). A list of 10 to 17 holes is part of an 18-hole
+ * round, so the holes left out are put back with the stroke indexes nobody has. Which of them sits on which missing hole doesn't matter.
+ * Eighteen is complete; nine or fewer is a round of its own, with its own handicap (handicapView).
+ */
+function wholeRound(holes: { hole_number: number; stroke_index: number | null }[]): { hole_number: number; stroke_index: number | null }[] {
+  if (holes.length < 10 || holes.length > 17) return holes;
+  const have = new Set(holes.map((h) => h.hole_number));
+  if (have.size !== holes.length || holes.some((h) => !Number.isInteger(h.hole_number) || h.hole_number < 1 || h.hole_number > 18)) return holes;
+  const used = new Set(holes.map((h) => h.stroke_index)), indexed = holes.every((h) => h.stroke_index != null);
+  const free = Array.from({ length: 18 }, (_, i) => i + 1).filter((n) => !used.has(n));
+  return [...holes, ...Array.from({ length: 18 }, (_, i) => i + 1).filter((n) => !have.has(n)).map((n) => ({ hole_number: n, stroke_index: indexed ? free.shift() ?? null : null }))];
+}
+
+type StrokeHole = { hole_number: number; stroke_index: number | null };
+export const allocateStrokes = (holes: StrokeHole[], ch: number | null): Record<number, number> => spreadStrokes(holes, ch, wholeRound(holes));
+
+/** Every stroke on the holes listed, however few. Only the round email's fingerprint calls it by itself: that one must never change (212.150). */
+export function spreadStrokes(listed: StrokeHole[], ch: number | null, holes: StrokeHole[] = listed): Record<number, number> {
   const out: Record<number, number> = {};
-  for (const h of holes) out[h.hole_number] = 0;
-  if (ch == null || holes.length === 0) return out;
+  for (const h of listed) out[h.hole_number] = 0;
+  if (ch == null || listed.length === 0) return out;
   const n = holes.length;
   const ranked = [...holes].sort((a, b) => {
     const sa = a.stroke_index ?? 999, sb = b.stroke_index ?? 999;
@@ -250,7 +269,8 @@ export function allocateStrokes(holes: { hole_number: number; stroke_index: numb
   const sign = ch >= 0 ? 1 : -1;
   for (let k = 0; k < total; k++) {
     const idx = sign > 0 ? (k % n) : (n - 1 - (k % n));
-    out[ranked[idx].hole_number] += sign;
+    const hole = ranked[idx].hole_number;
+    if (hole in out) out[hole] += sign;   // a stroke on a hole that wasn't played goes nowhere
   }
   return out;
 }
@@ -297,8 +317,8 @@ export const ptsOf = (r: Round) =>
 // This estimate keeps dashboards useful:
 // - Gross-only rounds: estimate points from total gross score, par, and course handicap.
 //   A net-par round estimates to 36 points for 18 holes.
-// - Partial hole detail: use actual points for entered holes and assume net par
-//   (2 Stableford points) for unentered holes.
+// - Partial hole detail: the points actually scored, on the holes played (212.217, owner Dec 31: "yes 22 pts, 12 holes is the way to go").
+//   It added 2 points for every hole not played, so the same golf read "33 est pts" as a solo round and "22 pts" from a game.
 // How many holes a round represents. Hole-by-hole rounds know it directly; a
 // gross-only round stores no hole rows, so we infer from course par — a 9-hole
 // course tops out around par 40 and an 18-hole course starts around par 54, so
@@ -311,6 +331,12 @@ export function roundHoleCount(r: Round): number {
   return 18;
 }
 
+/** 212.217: how many holes the round was OF. A round posted from an 18-hole game that stopped after 12 has 12 rows, a solo one 18: both are "12/18". */
+export const holesOf = (r: Round): number => {
+  const rows = r.holes?.length || 0;
+  return rows >= 18 || r.course_par == null || r.course_par <= 50 ? rows : 18;
+};
+
 // We only show an estimated Stableford for rounds that represent a full 18.
 // Hole-by-hole rounds always qualify; a 9-hole gross-only total is too thin to
 // estimate comparably, so callers should show "—" instead of a misleading number.
@@ -320,10 +346,6 @@ export function stablefordEstimable(r: Round): boolean {
 }
 
 export function estimatedStablefordPts(r: Round): number {
-  const entered = played(r);
-  const actual = ptsOf(r);
-  const totalHoles = r.holes?.length || (r.gross_score ? 18 : entered.length);
-
   let ch = r.course_handicap;
   if (ch == null && r.handicap_index != null && r.rating != null && r.slope != null && r.course_par != null) {
     ch = roundCourseHandicap(r.handicap_index, r.slope, r.rating, r.course_par);
@@ -338,13 +360,11 @@ export function estimatedStablefordPts(r: Round): number {
     return Math.max(0, Math.round(holes * 2 - netToPar));
   }
 
-  const missing = Math.max(0, totalHoles - entered.length);
-  return actual + missing * 2;
+  return ptsOf(r);
 }
 
 export function hasEstimatedStableford(r: Round): boolean {
-  const totalHoles = r.holes?.length || (r.gross_score ? 18 : played(r).length);
-  return isGrossOnly(r) || played(r).length < totalHoles;
+  return isGrossOnly(r);
 }
 
 export const stablefordDisplay = (r: Round) =>
@@ -900,6 +920,8 @@ export function handicapRounds(rounds: Round[]): Round[] {
   return rounds.filter((r) => played(r).length > 0 || isGrossOnly(r));
 }
 
+/** To a tenth, a half going up. 212.217: an average of exactly 5.65 is stored a hair under it, and read 5.6. */
+const toTenth = (x: number): number => Math.round(Number((x * 10).toFixed(6))) / 10;
 // rounds should be newest-first or any order; we sort by date inside.
 export function runningHandicap(rounds: Round[]): { index: number | null; used: number; total: number; usedDiffs: number[]; allDiffs: number[]; adj: number; recentDetail: { d: number; used: boolean }[] } {
   // Collect valid 18-hole differentials, most recent first.
@@ -916,7 +938,7 @@ export function runningHandicap(rounds: Round[]): { index: number | null; used: 
   const best = [...recent].sort((a, b) => a - b).slice(0, row.best);
   const avg = best.reduce((s, x) => s + x, 0) / best.length;
   // Index is rounded to one decimal; the table adjustment nudges small samples.
-  const index = Math.round((avg + row.adj) * 10) / 10;
+  const index = toTenth(avg + row.adj);
   // Mark which of the recent (newest-first) differentials are the best-N actually counted.
   // Rank by value, tie-break by recency-index, so exactly row.best are flagged (matches `best`).
   const rank = recentObjs.map((o, i) => ({ i, d: o.d })).sort((a, b) => a.d - b.d || a.i - b.i);
@@ -943,7 +965,7 @@ export function nextRoundOutlook(rounds: Round[]): { rollOff: Round; threshold: 
   const carried = window20.slice(0, 19).map((r) => roundDifferential(r) as number).sort((a, b) => a - b);
   if (carried.length < 8) return null;
   const threshold = carried[7]; // 8th lowest of the 19 that stay
-  const indexIfHigher = Math.round((carried.slice(0, 8).reduce((s, x) => s + x, 0) / 8) * 10) / 10;
+  const indexIfHigher = toTenth(carried.slice(0, 8).reduce((s, x) => s + x, 0) / 8);
   return { rollOff, threshold, indexIfHigher, current: hcp.index };
 }
 
@@ -1830,3 +1852,6 @@ export function altShotStatus(
  * double bogey (or double par) outside stroke play, and the round editor at double par — losing the real score.
  */
 export const maxHoleScore = (par: number) => par + 8;
+
+/** The course handicap of a round as handicapView gives it: for nine holes of an eighteen, already the nine's. */
+export const viewHandicap = (view: Round): number => Number(view.course_handicap ?? 0);

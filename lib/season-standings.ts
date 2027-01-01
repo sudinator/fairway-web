@@ -58,25 +58,29 @@ export function seasonStandings(games: Game[], playersByGame: Record<string, Pla
   const ptsSum = new Map<string, { pts: number; n: number }>();
   for (const game of games) {
     if (game.status !== "ended" || !STANDINGS_FORMATS.has(game.game_type)) continue;
-    const players = playersByGame[game.id] ?? [];
+    // 212.217: the lists below name people by their display name; two members with one name would share a row, so here a name is the row's id
+    const players = playersByGame[game.id] ?? [], named = (p: Player): Player => ({ ...p, display_name: pkey(p) });
     const holes = game.holes_meta?.length ?? 18;
     const finishers = players.filter((p) => !p.no_show && !p.plays_along && PS.playerThru(p) >= holes);
     if (!finishers.length) continue;
     // every own-ball game: a game played, points, gross / net, birdies & eagles
     // 212.150 review: standings stay at the FULL course handicap (as before, and as bestNet below) — the recap's nets moved
     // to the game's allowance, which would otherwise have changed every past allowance game's birdie totals here
-    const h = buildHighlights({ ...game, allowance_pct: 100 }, players);
+    const h = buildHighlights({ ...game, allowance_pct: 100 }, players.map(named));
     const birdiesBy = new Map(h.netBirdies.all.map((x) => [x.name, x]));
     for (const p of finishers) {
       const r = row(p); if (!r) continue;
       r.games++;
-      const pts = PS.playerPoints(p, game);
+      const nb = birdiesBy.get(pkey(p)); if (nb) { r.birdies += nb.birdies; r.eagles += nb.eagles; }
+      // 212.217 (found by the second scorekeeper): the best round and the average are over 18 holes. A nine-hole game's 41 was the "best gross" ahead
+      // of everybody's 75, and its 18 points pulled an average down. Points are at the full course handicap, like the rest of this table
+      if (holes < 18) continue;
+      const pts = PS.playerPoints(p, { ...game, allowance_pct: 100 });
       const acc = ptsSum.get(p.user_id!) ?? { pts: 0, n: 0 }; acc.pts += pts; acc.n++; ptsSum.set(p.user_id!, acc);
       const gross = (p.scores || []).reduce<number>((t, x) => t + (Number(x) || 0), 0);   // the raw gross (strokeTotal is the game's basis)
       const net = gross - (courseHandicapOf(p, game.course_par, holes) ?? 0);   // the one accessor (212.76), never the stored figure
       r.bestGross = r.bestGross == null ? gross : Math.min(r.bestGross, gross);
       r.bestNet = r.bestNet == null ? net : Math.min(r.bestNet, net);
-      const nb = birdiesBy.get(p.display_name); if (nb) { r.birdies += nb.birdies; r.eagles += nb.eagles; }
     }
     // individual formats: places
     if (game.game_type === "stableford" || game.game_type === "stroke") {
@@ -90,9 +94,9 @@ export function seasonStandings(games: Game[], playersByGame: Record<string, Pla
       const scheme = indivSegScheme(game, false);
       if (scheme !== "none") {
         const ranges = segRanges(scheme, holes);
-        for (const l of segLeadersFor(finishers.map((p) => ({ p, seg: segValues(p, game, ranges) })), game, ranges)) {
+        for (const l of segLeadersFor(finishers.map(named).map((p) => ({ p, seg: segValues(p, game, ranges) })), game, ranges)) {
           if (!l.complete || l.val == null) continue;
-          for (const nm of l.who) { const p = finishers.find((x) => x.display_name === nm); const r = p && row(p); if (r) r.segments++; }
+          for (const nm of l.who) { const p = finishers.find((x) => pkey(x) === nm); const r = p && row(p); if (r) r.segments++; }
         }
       }
     }
@@ -142,7 +146,7 @@ export function seasonStandings(games: Game[], playersByGame: Record<string, Pla
       }
     }
     // standouts
-    for (const s of h.standouts?.rows ?? []) { const p = finishers.find((x) => x.display_name === s.name); const r = p && row(p); if (r) r.standouts++; }
+    for (const s of h.standouts?.rows ?? []) { const p = finishers.find((x) => pkey(x) === s.name); const r = p && row(p); if (r) r.standouts++; }
   }
   for (const c of contestWins) { if (c.userId && rows.has(c.userId)) rows.get(c.userId)!.contests++; }
   for (const r of rows.values()) {

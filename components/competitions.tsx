@@ -2,6 +2,7 @@
 import { notifyError } from "@/components/toast";
 import { hit, must, mustAll, quiet, readOr } from "@/lib/db-read";
 import { announce } from "@/lib/announce";
+import { readCupTeeTimeQuestion } from "@/lib/cup-tee-time";
 import { UnsentNotice } from "@/components/unsent-notice";
 import { LoadNotice, useLoad } from "@/components/load-notice";
 import { teeField, waitingInMatches, waitingSentence, type FieldRsvp } from "@/lib/tee-field";
@@ -411,6 +412,13 @@ function CompetitionDetail({ competitionId, user, canManage, isSystemAdmin, onBa
     if (count > 100) { setErr("That makes more than 100 matches. A Colosseum goes up to 10 v 10."); return; }
     if (!Number.isFinite(points) || points <= 0 || points > 10) { setErr("Points per match must be greater than 0 and no more than 10."); return; }
     setScheduleBusy(true); setErr(null);
+    // 212.217 (owner, Dec 31): a club tee time picked here becomes the Cup's own (0274) — asked first, naming who comes off
+    const picked = teeTimes.find((t) => t.id === teeTimeId);
+    const before = sessions?.find((x) => x.id === editingSessionId);
+    if (picked && !picked.competition_id && (before?.tee_time_id !== picked.id || !before.game_id)) {   // one picked before 212.217 too, until it has a game
+      try { if (!(await askConfirm(await readCupTeeTimeQuestion(supabase, { teeTimeId: picked.id, cupId: competition.id, groupId: competition.group_id, me: user.id })))) { setScheduleBusy(false); return; } }
+      catch (e) { setScheduleBusy(false); setErr(failureMessage("Couldn't read that tee time's sign-ups", e as Error)); return; }
+    }
     const values = {
       name: sessionName.trim() || competitionFormatLabel(format), format, play_date: playDate,
       points_per_match: points, planned_match_count: count,

@@ -255,7 +255,7 @@ export function Dashboard({ rounds, name, onOpen, currentIndex, saveIndex, userE
       case "par3": { const a = hs.filter((h) => h.par === 3); return a.length ? a.reduce((s, h) => s + (h.strokes || 0), 0) / a.length : null; }
       case "par4": { const a = hs.filter((h) => h.par === 4); return a.length ? a.reduce((s, h) => s + (h.strokes || 0), 0) / a.length : null; }
       case "par5": { const a = hs.filter((h) => h.par === 5); return a.length ? a.reduce((s, h) => s + (h.strokes || 0), 0) / a.length : null; }
-      case "pts": return stablefordEstimable(r) ? estimatedStablefordPts(r) : null;
+      case "pts": return completeScoringRound(r, rawLength) && stablefordEstimable(r) ? estimatedStablefordPts(r) : null;   // 212.217: full rounds, like the average above it
       case "gir": { const g = girStats([r]); return g.total ? 100 * g.hit / g.total : null; }
       case "scramble": { const sc = scrambleStats([r]); return sc.total ? 100 * sc.hit / sc.total : null; }
       case "sandsave": { const ss = sandSaveStats([r]); return ss.total ? 100 * ss.hit / ss.total : null; }

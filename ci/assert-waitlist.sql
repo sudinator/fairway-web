@@ -30,10 +30,12 @@ begin
   perform pg_temp.as_maintenance();
   got := pg_temp.fld(t); if got is distinct from '1,2,3,4,5,6,7,8 | 9#1,10#2' then raise exception 'FAIL: 10 in, 8 spots: %', got; end if;
   -- a guest tips the last one over; no limit = everyone; the limit lowered; a drop-out moves the next one up; an unanswered guest list
+  -- 212.217: a Cup tee time takes no guests now; ones from before 0274 still hold a spot, so they are put there without the rule
+  alter table public.tee_time_rsvps disable trigger cup_tee_time_guests;
   update public.tee_time_rsvps set guest_names = array['Bob'] where tee_time_id = t and user_id = pg_temp.u(3); got := pg_temp.fld(t); if got is distinct from '1,2,3,4,5,6,7 | 8#1,9#2,10#3' then raise exception 'FAIL: a guest takes a spot: %', got; end if;
   update public.tee_time_rsvps set guest_names = array['Bob','Cy'] where tee_time_id = t and user_id = pg_temp.u(8); update public.tee_time_rsvps set guest_names = '{}' where tee_time_id = t and user_id = pg_temp.u(3);
   got := pg_temp.fld(t); if got is distinct from '1,2,3,4,5,6,7 | 8#1,9#2,10#3' then raise exception 'FAIL: nobody jumps past somebody waiting with guests: %', got; end if;
-  update public.tee_time_rsvps set guest_names = '{}' where tee_time_id = t;
+  update public.tee_time_rsvps set guest_names = '{}' where tee_time_id = t; alter table public.tee_time_rsvps enable trigger cup_tee_time_guests;
   update public.tee_times set max_spots = null where id = t; got := pg_temp.fld(t); if got is distinct from '1,2,3,4,5,6,7,8,9,10 | ' then raise exception 'FAIL: no limit: %', got; end if;
   update public.tee_times set max_spots = 8 where id = t;
   update public.tee_time_rsvps set choice = 'out' where tee_time_id = t and user_id = pg_temp.u(2); got := pg_temp.fld(t); if got is distinct from '1,3,4,5,6,7,8,9 | 10#1' then raise exception 'FAIL: a drop-out moves the next one up: %', got; end if;

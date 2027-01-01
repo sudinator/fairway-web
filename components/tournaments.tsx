@@ -30,7 +30,7 @@ import { shortNamer } from "@/lib/short-names";
 import { balanceTeams, balanceSummary } from "@/lib/balance-teams";
 import { autoScoreAllowed, autoScores, autoStats, playerStrokes, sideStrokes } from "@/lib/auto-score";
 import { useScoringDevice } from "@/components/scoring-device";
-import { isPrimaryScoringDevice, isDeviceRejection, markScoringDeviceRevoked, storageWriteFailed, archiveScoringBackups } from "@/lib/scoring-device";
+import { isPrimaryScoringDevice, isDeviceRejection, markScoringDeviceRevoked, storageWriteFailed, noteStorageWriteFailure, archiveScoringBackups } from "@/lib/scoring-device";
 import { createTeamScoreWriter, teamHoleKey, sameTeamScore } from "@/lib/team-score-sync";
 import { scoringMemory, clearScoringMemory } from "@/lib/scoring-memory";
 import { scoreKeptElsewhere, canSendScore } from "@/lib/score-owner";
@@ -38,7 +38,7 @@ import { createGameScoreWriter } from "@/lib/game-score-sync";
 
 import React, { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import { readAltShotSideScores } from "@/lib/alt-shot-scores";
-import { canonicalAltShotGross, upsertAltShotScoreLocal, loadAltShotDrafts, saveAltShotDraft, clearAltShotDraft, clearAllAltShotDrafts, type AltShotScoreRow, type AltShotScoreSide } from "@/lib/alt-shot-side-scores";
+import { canonicalAltShotGross, upsertAltShotScoreLocal, loadAltShotDrafts, saveAltShotDraft, clearAltShotDraft, clearAllAltShotDrafts, type AltShotScoreDraft, type AltShotScoreRow, type AltShotScoreSide } from "@/lib/alt-shot-side-scores";
 import { MatchLengthPicker } from "@/components/game/match-length-picker";
 import { holesForLength, matchLengthFromHoles, type MatchLength } from "@/lib/match-length";
 import { nineFor } from "@/lib/nine-holes";
@@ -100,7 +100,7 @@ import { autoSplitFlights, flightForIndex, flightRangeLabel, flightTagColor, typ
 // leaning on the DB default. A drifted default (0059's `if not exists` skipped it)
 // once caused a NOT-NULL violation on `bets`; these columns carry the same risk.
 import { logActivity, recordFeatureUse } from "@/lib/activity";
-import { saveActiveGame, loadActiveGame, clearActiveGame, saveGameScores, loadGameScores, clearGameScores, clearAllGameScores, saveGameSnapshot, loadGameSnapshot, saveSyncedWatermark, loadSyncedWatermark, loadUnsure, markUnsure, mergeBase, ownUnsure, clearSyncedWatermark, rowPendingHoles, backupWriteFailed } from "@/lib/draft";
+import { saveActiveGame, loadActiveGame, clearActiveGame, saveGameScores, loadGameScores, clearGameScores, clearAllGameScores, saveGameSnapshot, loadGameSnapshot, saveSyncedWatermark, loadSyncedWatermark, loadUnsure, markUnsure, mergeBase, ownUnsure, handOverBackup, clearSyncedWatermark, rowPendingHoles, backupWriteFailed } from "@/lib/draft";
 import {
   btn,
   inputStyle,
@@ -2248,6 +2248,7 @@ function GameRoom({
   // discard it. 212.26 stamped it with the game's CURRENT version at refresh, so after Reset scores the old entries
   // passed the reset check, came back on screen and were sent again (owner, Oct 23, production).
   type MemEntry = { scores: any[]; putts: any[]; fairways: any[]; penalties: any[]; sand: any[]; at: number; scoringVersion: number };
+  const claimingRef = React.useRef(false);   // 212.217: taking a card over right now
   const memBackupRef = React.useRef(scoringMemory(user.id, gameId).cards as Map<string, MemEntry>);   // 212.209: one for every opening of a game, so a room that was left holds nothing older
   const clearMemBackups = () => { for (const p of playersRef.current) memBackupRef.current.delete(p.id); teamWriterRef.current?.reset(); };
   /** the newest this phone has for a card: a full phone keeps the OLD stored copy, and only memory has the new entry (cold review) */
@@ -2425,7 +2426,8 @@ function GameRoom({
     setCardView(true);
     setPlayers((ps) => ps.map((p) => (p.tee_group === myRow.tee_group ? { ...p, is_marker: p.id === myRow.id } : p))); // optimistic
     lastEditRef.current = Date.now();
-    await write(supabase.rpc("claim_group_marker", { p_game: game.id }), "You're not keeping score for the group yet");
+    claimingRef.current = true;
+    try { await write(supabase.rpc("claim_group_marker", { p_game: game.id }), "You're not keeping score for the group yet"); } finally { claimingRef.current = false; }
     load();   // the real scorer, either way
   };
   const releaseGroupMarker = async () => {
@@ -2575,10 +2577,13 @@ function GameRoom({
       .select("game_id,foursome_id,side,hole_index,strokes,drive_key,updated_at,updated_by")
       .eq("game_id", gameId);
     if (request !== loadRequestRef.current || revision !== scoreRevisionRef.current || scoreWriterRef.current?.busy || teamWriterRef.current?.busy) return;
+    const sideOver: AltShotScoreDraft[] = [];
     let loadedAlt = (altRows || loadGameSnapshot(gameId)?.altShotScores || []) as AltShotScoreRow[];
     const altResetAt = (g as any)?.scores_reset_at ? new Date((g as any).scores_reset_at).getTime() : 0;
     for (const d of isPrimaryScoringDevice() ? teamWriterRef.current?.pending() ?? loadAltShotDrafts(gameId) : []) {
       if (((d.scoringVersion ?? 0) !== (g.scoring_version ?? 0)) || (d.scoringVersion == null && altResetAt && d.at < altResetAt)) { teamWriterRef.current?.forget(d); clearAltShotDraft(gameId, d.foursomeId, d.side, d.holeIndex); continue; }
+      const keys: string[] = (((g as any).foursomes || []) as any[]).find((f) => f.id === d.foursomeId)?.[d.side] || [], rows = (ps as Player[]).filter((p) => keys.includes(pkey(p)));
+      if (rows.length && !correctingRef.current && !claimingRef.current && (g as any).status !== "ended" && rows.every((p) => scoreKeptElsewhere(p, ps as Player[], g as Game, user.id))) { sideOver.push(d); continue; }   // 212.217: another scorer's now
       loadedAlt = upsertAltShotScoreLocal(loadedAlt, gameId, d.foursomeId, d.side, d.holeIndex, d.strokes, d.driveKey);
     }
     // 212.207: a scramble's or alternate-shot game's team scores ARE its scores: without them this is a failed load, not a blank card
@@ -2602,6 +2607,14 @@ function GameRoom({
     const n = (safeGame as any)?.holes_meta?.length || 18;
     const resetAt = (safeGame as any)?.scores_reset_at ? new Date((safeGame as any).scores_reset_at).getTime() : 0;
     const reconciled: any[] = [];
+    // 212.217: a card somebody else keeps now (they took over while this phone had no signal, say): their entries stand, and what this phone
+    // hadn't sent is no longer waiting and no longer holds up Finish. The recovery copy on the phone is written first.
+    let handedOver = 0; const overGroups = new Set<number | null>();
+    // never on an ended game: what waits there is a correction or a late score, with its own way out. Not while this phone is taking a card over either
+    const handOver = !correctingRef.current && !claimingRef.current && (safeGame as any)?.status !== "ended", taken = (p: any) => handOver && scoreKeptElsewhere(p, ps as Player[], safeGame as Game | null, user.id);
+    // no copy (a full phone), no hand-over: it stays as it was, and the next refresh tries again
+    let copied: boolean | null = null; const recoveryCopy = (): boolean => { if (copied == null) try { archiveScoringBackups(); copied = true; } catch { noteStorageWriteFailure(); copied = false; } return copied; };
+    const copyOf = (id: string, b: { scores: any[]; putts: any[]; fairways: any[]; penalties: any[]; sand: any[]; at: number; scoringVersion?: number }) => { saveGameScores(gameId, id, b, true, b.at, b.scoringVersion); return recoveryCopy(); };   // an entry held only in memory goes into the copy too
     const scoredOf = (arr: any) => (Array.isArray(arr) ? arr.filter((v: any) => v != null && v > 0).length : 0);
     trace(`refresh: scorer ${isPrimaryScoringDevice() ? "yes" : "NO — phone entries ignored"} · ready ${recoveryReadyRef.current ? "yes" : "no"}`);
     for (const p of ps) {
@@ -2619,6 +2632,8 @@ function GameRoom({
         clearSyncedWatermark(gameId, p.id);
         backup = null;
       }
+      const over = backup && taken(p) ? handOverBackup(backup, p, loadSyncedWatermark(gameId, p.id), p.user_id === user.id) : null;
+      if (over && copyOf(p.id, backup!)) { overGroups.add(p.tee_group ?? null); handedOver += over.holes; backup = over.backup; memBackupRef.current.delete(p.id); trace(`refresh: ${String(p.display_name || "")} — ${over.holes} unsent, card kept by somebody else now`); }
       // what was sent and never answered counts only where this phone still writes: after a hand-over the new scorer's entry stands
       const unsure = ownUnsure(loadUnsure(gameId, p.id), !correctingRef.current && !canSendScore(p, (ps || []) as Player[], safeGame as Game | null, user.id), p.user_id === user.id);
       const { merged } = mergeBackupRow(p, backup || p, n, backup ? mergeBase(loadSyncedWatermark(gameId, p.id), unsure, p) : null);
@@ -2629,6 +2644,8 @@ function GameRoom({
       saveSyncedWatermark(gameId, p.id, confirmed, unsure);
       reconciled.push({ ...p, ...merged });
     }
+    if (sideOver.length && handOver && sideOver.every((d) => { saveAltShotDraft(gameId, d); return true; }) && recoveryCopy()) { handedOver += sideOver.length; for (const d of sideOver) { teamWriterRef.current?.forget(d); clearAltShotDraft(gameId, d.foursomeId, d.side, d.holeIndex); } }
+    if (handedOver) notifyInfo(`${(ps as Player[]).find((p) => p.is_marker && p.user_id !== user.id && (overGroups.size === 0 || overGroups.has(p.tee_group ?? null)))?.display_name || "Somebody else"} keeps this card now. ${handedOver} ${handedOver === 1 ? "score" : "scores"} your phone hadn't sent ${handedOver === 1 ? "wasn't" : "weren't"} added.`);
     gameRef.current = safeGame as any; setLoadFailed(false);
     if (endedRejectedRef.current && safeGame && safeGame.status !== "ended") endedRejectedRef.current = false;   // reopened, perhaps before this phone ever saw it end
     playersRef.current = reconciled;
@@ -3203,7 +3220,9 @@ function GameRoom({
     if (!requireOnline("You're offline. Changing who keeps score needs a connection — reconnect at the clubhouse first. Keep playing; scores are saved on this phone.")) return;
     setGame({ ...game, marker_user_id: user.id }); // optimistic
     setCardView(true);
-    if (!(await write(supabase.rpc("claim_marker", { p_game_id: game.id }), "You're not keeping score yet"))) load();
+    claimingRef.current = true; let ok = false;
+    try { ok = !!(await write(supabase.rpc("claim_marker", { p_game_id: game.id }), "You're not keeping score yet")); } finally { claimingRef.current = false; }
+    if (!ok) load();
   };
   const releaseScoring = async () => {
     if (!isPrimaryScoringDevice()) { notifyError("Make this device primary to manage scoring."); return; }
@@ -3232,17 +3251,9 @@ function GameRoom({
     // so individual cards stay hidden the whole time and no two devices ever write
     // the same row.
     const STILL = "Scoring wasn't handed back, so one person still keeps it";   // 212.207: stop at the first refusal and show who really has it
-    if (game.marker_user_id) {
-      if (game.marker_user_id !== user.id && !(await write(supabase.rpc("claim_marker", { p_game_id: game.id }), STILL))) { load(); return; }
-      if (!(await write(supabase.rpc("release_marker", { p_game_id: game.id }), STILL))) { load(); return; }
-      setGame({ ...game, marker_user_id: null }); // optimistic
-    }
-    const grpMarker = players.find((p) => p.tee_group != null && p.tee_group === myRow?.tee_group && p.is_marker);
-    if (grpMarker) {
-      if (grpMarker.id !== myRow?.id && !(await write(supabase.rpc("claim_group_marker", { p_game: game.id }), STILL))) { load(); return; }
-      if (!(await write(supabase.rpc("release_group_marker", { p_game: game.id }), STILL))) { load(); return; }
-      setPlayers((ps) => ps.map((p) => (p.tee_group === myRow?.tee_group ? { ...p, is_marker: false } : p))); // optimistic
-    }
+    if (!(await write(supabase.rpc("everyone_scores_own", { p_game: game.id }), STILL))) { load(); return; }   // 0274: claims and releases in one go, and tells nobody "took over"
+    setGame({ ...game, marker_user_id: null }); // optimistic
+    setPlayers((ps) => ps.map((p) => (myRow?.tee_group != null && p.tee_group === myRow.tee_group ? { ...p, is_marker: false } : p))); // optimistic
     setCardView(false);
     load();
   };

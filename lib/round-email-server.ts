@@ -43,6 +43,7 @@ export function gameContextFor(game: Game, players: Player[], userId: string, cu
       allowancePct: allowPct, positionFull,
       // review (212.150): the member's course handicap from the GAME row (the recap's and the position's own figure) — the
       // posted round of a 9-hole game is already a nine-hole snapshot, so re-deriving it from the round halved it twice
+      strokeHoles: (game.holes_meta ?? []).map((h) => ({ hole_number: h.n, stroke_index: h.si ?? null })),
       courseHandicapExact: Number(chBasis(me as any, game.course_par, nh >= 18 ? undefined : nh) ?? 0) },   // 212.150: the game's own allowance — the email adds the member's net for the game
     groupHtml: pbEmailHtml(newBests, allowPct) + recapEmailHtml(recap, cup, contests),   // 212.71: the side contests join the email; personal bests: the recipient's own new ones first
   };

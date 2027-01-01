@@ -123,7 +123,12 @@ export function ScoreHistory({ gameId, inTile = false }: { gameId: string; /** o
             <div style={{ color: C.sage, fontSize: 13, lineHeight: 1.5 }}>No changes recorded yet. Edits are logged from when migration 0042 is applied onward.</div>
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: 320, overflowY: "auto" }}>
-              {rows.map((r) => (
+              {rows.map((r) => r.field === "reset" ? (   // 212.217: one line for a reset, whoever did it
+                <div key={r.id} data-score-reset style={{ display: "flex", alignItems: "baseline", gap: 8, fontSize: 12, color: C.gold, borderBottom: `1px solid ${C.green}`, paddingBottom: 4 }}>
+                  <span style={{ flex: 1, minWidth: 0, fontWeight: 700 }}>Scores reset</span>
+                  <span style={{ color: C.sage, fontSize: 11, whiteSpace: "nowrap" }}>{r.changed_by_name} · {fmtWhen(r.changed_at)}</span>
+                </div>
+              ) : (
                 <div key={r.id} style={{ display: "flex", alignItems: "baseline", gap: 8, fontSize: 12.5, color: C.cream, borderBottom: `1px solid ${C.green}`, paddingBottom: 4 }}>
                   <span style={{ color: C.gold, fontWeight: 700, minWidth: 64, whiteSpace: "nowrap" }}>H{r.hole_index + 1} {fieldLabel[r.field] || r.field}</span>
                   <span style={{ flex: 1, minWidth: 0 }}>{r.player_name}: <b>{fmtVal(r.old_value)} → {fmtVal(r.new_value)}</b></span>

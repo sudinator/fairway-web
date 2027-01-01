@@ -2,7 +2,8 @@
 // round + the player's prior badge state and returns the awards that round earns.
 // No I/O here — the caller (compute-on-finish / backfill) persists to member_badges.
 import { completePenaltyRound } from "./round-penalties";
-import { Round, Hole, played, isGrossOnly, isGIR, roundDifferential, allocateStrokes, roundCourseHandicap } from "./golf";
+import { Round, Hole, played, isGrossOnly, isGIR, roundDifferential, roundCourseHandicap } from "./golf";
+import { prepareRound } from "./round-prep";
 
 export type BadgeKind = "once" | "count" | "best" | "milestone";
 export type BadgeTier = "common" | "rare" | "elite";
@@ -74,6 +75,12 @@ export type PriorBadges = {
   earned: Set<string>;                 // keys already earned (for once/milestone gating)
 };
 
+/** 212.217: the strokes the round's own page gives (nine holes of eighteen, stopped rounds). It used to put the whole handicap on the holes played. */
+const strokesOnHoles = (r: Round): Record<number, number> => {
+  const ch = r.course_handicap ?? (r.handicap_index != null && r.rating != null && r.slope != null && r.course_par != null ? roundCourseHandicap(r.handicap_index, r.slope, r.rating, r.course_par) : null);
+  return Object.fromEntries(prepareRound({ ...r, course_handicap: ch }).holes.map((h) => [h.hole_number, h.recv || 0]));
+};
+
 // Evaluate a single finished round. Returns the awards it produces. Pure.
 export function evaluateRound(r: Round, prior: PriorBadges): Award[] {
   const awards: Award[] = [];
@@ -131,10 +138,7 @@ export function evaluateRound(r: Round, prior: PriorBadges): Award[] {
     // gross-to-par minus the strokes their course handicap allocates to that hole. This lets a
     // mid/high handicapper earn the streak by playing to their handicap, and levels low vs high.
     // Par-train, bounce-back and blow-ups stay gross (they're absolute scoring feats).
-    let ch = r.course_handicap;
-    if (ch == null && r.handicap_index != null && r.rating != null && r.slope != null && r.course_par != null)
-      ch = roundCourseHandicap(r.handicap_index, r.slope, r.rating, r.course_par);
-    const recv = allocateStrokes(holes, ch);
+    const recv = strokesOnHoles(r);
     const netToPar = holes.map((h) => (h.strokes != null ? h.strokes - h.par - (recv[h.hole_number] || 0) : null));
     const netFree = (h: Hole) => h.strokes != null && (h.strokes - h.par - (recv[h.hole_number] || 0)) <= 0;
 
@@ -328,10 +332,7 @@ export function badgeEvidence(key: string, r: Round): Evidence {
   const s = (a: number[]) => (a.length > 1 ? "s" : "");
 
   // Net bogey-free uses the player's allocated handicap strokes (same as the award), not gross.
-  let ch = r.course_handicap;
-  if (ch == null && r.handicap_index != null && r.rating != null && r.slope != null && r.course_par != null)
-    ch = roundCourseHandicap(r.handicap_index, r.slope, r.rating, r.course_par);
-  const recv = allocateStrokes(hs, ch);
+  const recv = strokesOnHoles(r);
   const netFree = (h: Hole) => h.strokes != null && (h.strokes - h.par - (recv[h.hole_number] || 0)) <= 0;
   const allRuns = (minLen: number, pred: (h: Hole) => boolean): number[][] => {
     const runs: number[][] = []; let cur: number[] = [];

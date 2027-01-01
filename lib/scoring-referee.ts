@@ -181,3 +181,22 @@ export function cupPoints(ms: { o: Outcome; aTeam: "A" | "B" }[], each: number):
   for (const { o, aTeam } of ms) if (o.decided) { const other = aTeam === "A" ? "B" : "A"; if (o.lead === 0) { out.A += each / 2; out.B += each / 2; } else out[o.lead > 0 ? aTeam : other] += each; }
   return out;
 }
+
+// ---------------- 212.217 (owner, Dec 31: "what else could be out there that causes inconsistencies"): what is worked out AFTER the games ----------------
+/** sixes or nines won: against the pace of the holes played (net par, or two points a hole); everybody level shares it. Won once all who play have finished it. */
+export function stretches(g: G, ps: RP[], size: number, stroke: boolean): { won: string[]; done: boolean }[] {
+  const on = ps.filter((p) => p.scores.some(has)), n = new Map(on.map((p) => [p.key, ownNets(g, p)]));
+  return Array.from({ length: Math.ceil(g.holes.length / size) }, (_, k) => {
+    const idx = g.holes.map((_, i) => i).filter((i) => Math.floor(i / size) === k), over = (p: RP) => { const v = idx.filter((i) => n.get(p.key)![i] != null); if (!v.length) return null;
+      return v.reduce((s, i) => { const d = n.get(p.key)![i]! - g.holes[i].par; return s + (stroke ? d : Math.min(d, 2)); }, 0); };
+    const all = on.map(over).filter((x): x is number => x != null), lo = all.length ? Math.min(...all) : null;
+    return { won: lo == null ? [] : on.filter((p) => over(p) === lo).map((p) => p.key), done: on.length > 0 && on.every((p) => idx.every((i) => has(p.scores[i]))) };
+  });
+}
+/** Handicap index from score differentials, newest first (Rule 5.2a): the best of the last 20, by how many there are; a tenth, a half going up. In millionths. */
+export const BEST_OF: [number, number, number][] = [[3, 1, 20], [4, 1, 10], [5, 1, 0], [6, 2, 10], [8, 2, 0], [11, 3, 0], [14, 4, 0], [16, 5, 0], [18, 6, 0], [19, 7, 0], [20, 8, 0]];
+export function indexFrom(millionths: number[]): { index10: number; best: number } | null {
+  const last = millionths.slice(0, 20); if (last.length < 3) return null;
+  const [, best, off] = BEST_OF.find(([upTo]) => last.length <= upTo)!, low = [...last].sort((x, y) => x - y).slice(0, best);
+  return { index10: nearest(plus(fr(low.reduce((s, x) => s + x, 0), best * 100000), fr(-off))), best };
+}

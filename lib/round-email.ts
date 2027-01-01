@@ -6,7 +6,7 @@
 // round stats only when recorded on most holes; scorecard on cream with the app's circles and squares.
 import { completePenaltyRound } from "@/lib/round-penalties";
 import type { Round, Hole } from "@/lib/golf";
-import { allocateStrokes , applyAllowance } from "@/lib/golf";
+import { allocateStrokes, applyAllowance, handicapView, viewHandicap, spreadStrokes } from "@/lib/golf";
 import { roundStats, isGIR } from "@/lib/round-stats";
 import { chBasis } from "@/lib/game-shape";
 
@@ -35,6 +35,8 @@ export type EmailGameContext = {
   positionFull?: { rank: number; of: number } | null;
   /** 212.150: the member's unrounded course handicap from the game (the recap's figure) — shown; never in the fingerprint */
   courseHandicapExact?: number | null;
+  /** 212.217: the holes the game was set up over, with their stroke indexes — the strokes go by these, not by the holes that were played */
+  strokeHoles?: { hole_number: number; stroke_index: number | null }[] | null;
 };
 export type RoundEmail = { subject: string; html: string; text: string; fingerprint: string };
 
@@ -72,13 +74,18 @@ export function buildRoundEmail(o: {
   // 212.213: so for nine holes it keeps the rule of that time, half of the 18-hole figure, written out here; it is never shown.
   const wasBasis = holes.length > 9 || o.round.course_handicap_source === "manual" ? chBasis(o.round, coursePar, holes.length >= 18 ? undefined : holes.length) : chBasis(o.round, coursePar) / 2;
   const chRound = Math.round(Number(wasBasis ?? 0));
-  const allocRound = allocateStrokes(holes, chRound);
+  const allocRound = spreadStrokes(holes, chRound);
   const netFingerprint = played.reduce((s, h) => s + ((h.strokes as number) - (allocRound[h.hole_number] || 0)), 0);
   // What the email SHOWS: a game round uses the game's own course handicap (the recap's figure; for a 9-hole game the posted
   // round is a nine-hole snapshot, and deriving from it again halved the handicap twice — review, 212.150); a solo round its own.
-  const chExact = o.game?.courseHandicapExact != null ? Number(o.game.courseHandicapExact) : Number(chBasis(o.round, coursePar, holes.length >= 18 ? undefined : holes.length) ?? 0);
+  // 212.217: a solo round reads as on its own page (lib/round-prep: nine holes of an eighteen have the nine's handicap). A game's strokes sit on the game's
+  // own holes: a round posted after nine or twelve has rows only for those, and all eighteen holes' strokes used to be put on them.
+  const own = handicapView({ ...o.round, holes } as unknown as Round), ownNine = own.rating !== o.round.rating;
+  const chExact = o.game?.courseHandicapExact != null ? Number(o.game.courseHandicapExact) : ownNine ? viewHandicap(own)
+    : Number(chBasis(o.round, coursePar, holes.length >= 18 ? undefined : holes.length) ?? 0);
+  const strokeHoles: { hole_number: number; stroke_index: number | null }[] = o.game?.strokeHoles?.length ? o.game.strokeHoles : ownNine ? played : holes;
   const ch = Math.round(chExact);   // the full course handicap, whole, as the recap
-  const allocFull = o.game?.courseHandicapExact != null ? allocateStrokes(holes, ch) : allocRound;
+  const allocFull = allocateStrokes(strokeHoles, ch);
   const netFull = played.reduce((s, h) => s + ((h.strokes as number) - (allocFull[h.hole_number] || 0)), 0);
   // 212.150 (owner, Dec 13: "keep it simple - if the game allowance is 85% then the net score is based on that playing
   // handicap for everyone. And we can instead have the email add at full handicap allowance your score was x net"):
@@ -87,7 +94,7 @@ export function buildRoundEmail(o: {
   // or a 100% game is at the full course handicap, and says so.
   const allowPct = o.game?.allowancePct ?? 100;
   const ph = allowPct !== 100 ? applyAllowance(chExact, allowPct) : null;
-  const alloc = ph == null ? allocFull : allocateStrokes(holes, ph);
+  const alloc = ph == null ? allocFull : allocateStrokes(strokeHoles, ph);
   const netOf = (h: Hole) => (h.strokes == null ? null : h.strokes - (alloc[h.hole_number] || 0));
   const net = played.reduce((s, h) => s + (netOf(h) || 0), 0);
   const basisLine = ph == null ? `Net at your full course handicap (${ch}).`

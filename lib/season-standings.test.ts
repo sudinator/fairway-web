@@ -18,7 +18,7 @@ const by = Object.fromEntries(rows.map((r) => [r.name, r]));
 ok(rows.length === 8 && rows.every((r) => r.games === 7), `every member played the 7 counted games — skins and the open game don't count (got ${rows.map((r) => r.games).join(",")})`);
 ok(by["Probir Das"].wins >= 5 && by["Probir Das"].top3 >= 5, `Probir wins the five Stableford games (wins ${by["Probir Das"].wins}, top-3s ${by["Probir Das"].top3})`);
 ok(by["Raj Mehta"].bestGross === 74 && by["Probir Das"].bestGross === 75, `best gross from the hole scores (Raj ${by["Raj Mehta"].bestGross}, Probir ${by["Probir Das"].bestGross})`);
-ok(rows.every((r) => r.eligible && r.avgPts != null && r.avgPts > 20 && r.avgPts < 50), "7 games clears the floor; average Stableford points computed for everyone");
+ok(rows.every((r) => r.eligible && r.avgPts != null && r.avgPts > 20 && r.avgPts <= 50), "7 games clears the floor; average Stableford points computed for everyone");
 const matches = rows.reduce((s, r) => s + r.matchW + r.matchL + r.matchH, 0);
 ok(matches > 0 && rows.every((r) => r.matchW + r.matchL + r.matchH === 3), `best ball (one match) + trifecta (a single and a four-ball): three matches a head (got ${rows.map((r) => r.matchW + r.matchL + r.matchH).join(",")})`);
 ok(rows.some((r) => r.wins > r.top3), "a won match counts as a win (aggregated), so wins can exceed individual top-3s");

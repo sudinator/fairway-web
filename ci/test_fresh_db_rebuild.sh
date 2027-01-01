@@ -299,6 +299,7 @@ psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$ROOT/ci/assert-matchups-decide.sql"   
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$ROOT/ci/assert-waitlist.sql"   # 0267: the waitlist isn't playing; group times and last scores in the public feeds
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$ROOT/ci/assert-club-story-at-nine.sql"   # 0273: the club's year story at 9 a.m. Eastern, with Season Wrapped
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$ROOT/ci/assert-club-admins-fix-scores.sql"   # 0272: club admins take over live scoring and correct an ended game, scores only
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$ROOT/ci/assert-cup-tee-times-takeover-resets.sql"   # 0274: no guests on a Cup tee time, a club one becomes the Cup's, takeovers are told, resets are logged
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$ROOT/ci/assert-scores-in-order.sql"   # 0268: a late save changes nothing; a club admin changes a handicap
 BNN_DISPOSABLE_DATABASE=1 bash "$ROOT/ci/test_daily_stale_concurrency.sh" "$DB_URL"
 
