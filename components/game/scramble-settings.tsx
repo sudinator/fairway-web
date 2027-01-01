@@ -54,7 +54,7 @@ export function ScrambleSettings({ game, locked, onSave }: { game: Game; locked:
       </div>
       {/* 212.16: one line; the full explanation on a tap */}
       <details data-scramble-method style={{ color: C.sage, fontSize: 12, marginTop: 6, lineHeight: 1.45 }}>
-        <summary style={{ cursor: "pointer" }}>{hcp === "agreed" ? "You enter each team's handicap in Setup → Teams." : "Each team's handicap: a percentage of each player's course handicap."} <span style={{ color: C.gold }}>How?</span></summary>
+        <summary style={{ cursor: "pointer" }}>{hcp === "agreed" ? "You enter each team's handicap with the teams." : "Each team's handicap: a percentage of each player's course handicap."} <span style={{ color: C.gold }}>How?</span></summary>
         <div style={{ marginTop: 4 }}>{scrambleMethodText(hcp, size)}</div>
       </details>
       {hcp === "usga" && !captains ? <ScrambleAllowanceEditor value={game.scramble_allowance} disabled={locked || busy} onChange={(next) => save({ scramble_allowance: next }, false)} /> : null}

@@ -1,6 +1,7 @@
 // The ONE Web Push sender. Used by /api/push (webhook on notification insert) and /api/push/test
 // (a signed-in person pushing to their own devices). Records every call in push_delivery_log so
 // "was a push ever sent to me, and did it arrive at the push service?" has an answer (0172).
+import { quiet } from "./db-must";
 import { setVapidDetails, sendNotification } from "web-push"; // web-push 4 is ESM with named exports only (no default)
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -25,6 +26,7 @@ export async function sendPushToUser(
           /** Test seam: replaces web-push's sender (and the retry pause). */
           sendImpl?: SendOne; sleep?: (ms: number) => Promise<void> },
 ): Promise<SendOutcome> {
+  // bounded: one member's devices
   const { data: subs, error: lookupErr } = await admin
     .from("push_subscriptions")
     .select("id, endpoint, p256dh, auth, fail_count")
@@ -49,13 +51,13 @@ export async function sendPushToUser(
         try {
           await send({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload);
           sent++;
-          if (typeof s.fail_count === "number" && s.fail_count > 0) await admin.from("push_subscriptions").update({ fail_count: 0 }).eq("id", s.id);
+          if (typeof s.fail_count === "number" && s.fail_count > 0) await quiet(admin.from("push_subscriptions").update({ fail_count: 0 }).eq("id", s.id), "a counter; the push was sent");
         } catch (err: any) {
           const code = err?.statusCode as number | undefined;
           lastCode.set(s.id, code);
           if (code === 404 || code === 410) {
             permanentFailed++;
-            await admin.from("push_subscriptions").delete().eq("id", s.id);
+            await quiet(admin.from("push_subscriptions").delete().eq("id", s.id), "a dead device; tried again on the next push");
             notes.push(`endpoint gone (${code}), removed`);
           } else if (!isRetryable(code)) {
             permanentFailed++;
@@ -71,7 +73,7 @@ export async function sendPushToUser(
     for (const s of pending) {
       retryableFailed++;
       const next = (typeof s.fail_count === "number" ? s.fail_count : 0) + 1;
-      await admin.from("push_subscriptions").update({ fail_count: next, disabled: next >= 8 }).eq("id", s.id);
+      await quiet(admin.from("push_subscriptions").update({ fail_count: next, disabled: next >= 8 }).eq("id", s.id), "a counter; the failure is in the delivery log");
       notes.push(`HTTP ${lastCode.get(s.id) ?? "network error"} after ${RETRY_DELAYS_MS.length + 1} attempts${next >= 8 ? ", endpoint disabled after 8 failures" : ""}`);
     }
   }
@@ -81,17 +83,13 @@ export async function sendPushToUser(
     : list.length === 0
       ? "no enrolled devices"
       : `${sent} delivered to the push service, ${failed} failed${notes.length ? ": " + notes.join("; ") : ""}`;
-  try {
-    await admin.from("push_delivery_log").insert({
+  await quiet(admin.from("push_delivery_log").insert({
       notification_id: opts.log.notificationId ?? null, user_id: opts.userId, type: opts.log.type,
       delivery: opts.log.delivery, endpoints: list.length, sent, failed, result: result.slice(0, 300),
-    });
-  } catch { /* the log must never block a send */ }
+    }), "the log never blocks a send");
   return { endpoints: list.length, sent, failed, result, lookupFailed: !!lookupErr, retryableFailed, permanentFailed };
 }
 
 export async function logPushDecision(admin: SupabaseClient, row: { notificationId?: string | null; userId: string; type: string | null; delivery: string; result: string }) {
-  try {
-    await admin.from("push_delivery_log").insert({ notification_id: row.notificationId ?? null, user_id: row.userId, type: row.type, delivery: row.delivery, endpoints: 0, sent: 0, failed: 0, result: row.result.slice(0, 300) });
-  } catch { /* never block */ }
+  await quiet(admin.from("push_delivery_log").insert({ notification_id: row.notificationId ?? null, user_id: row.userId, type: row.type, delivery: row.delivery, endpoints: 0, sent: 0, failed: 0, result: row.result.slice(0, 300) }), "the log never blocks a send");
 }

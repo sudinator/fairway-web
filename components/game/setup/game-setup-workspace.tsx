@@ -6,7 +6,7 @@ import { CompactTeamEditor } from "@/components/game/compact-team-editor";
 import { groupShapesOk } from "@/lib/grouping";
 import { decideSetupChange } from "@/lib/game-setup-policy";
 import { isDraftGame } from "@/lib/one-step-create";
-import { handicapRefresh, refreshBlocked, refreshStatus } from "@/lib/handicap-refresh";
+import { handicapRefresh, indexText, outOfDate, refreshBlocked, refreshStatus, setForGame } from "@/lib/handicap-refresh";
 import { ScrambleTeamsBuilder } from "@/components/game/scramble-teams-builder";
 import { scrambleSetupProblem, scrambleTeamsOf, type ScrambleGroup } from "@/lib/scramble-teams";
 import { lowdownSetupProblem, lowdownCountOf, lowdownSubtitle, lowdownModeOf } from "@/lib/lowdown";
@@ -207,7 +207,7 @@ export function GameSetupWorkspace({
   const summary = [
     { key: "details" as const, title: "Game", sub: `${game.course}${(game as any).played_at ? ` · ${String((game as any).played_at).slice(0, 10)}` : ""}`, done: true },
     { key: "players" as const, title: "Players", sub: `${total} player${total === 1 ? "" : "s"} · ${cWithHcp}/${total} handicaps set`, done: playersDone },
-    { key: "format" as const, title: "Format", sub: game.game_type === "lowdown" ? `Lowdown · ${usesTeams ? `Ryder Cup · ${perSide} v ${perSide} · ` : ""}${lowdownSubtitle(lowdownCountOf(game as never), usesTeams ? perSide : Number((game as { lowdown_team_size?: number | null }).lowdown_team_size) || null)} · ${game.allowance_pct ?? 100}%` : game.game_type === "scramble" ? `Scramble · ${usesTeams ? `Ryder Cup · ${perSide} v ${perSide}` : (game as { scramble_team_size?: number | null }).scramble_team_size === 1 ? "captains only" : "teams of 2 to 4"} · ${SCRAMBLE_METHOD_LABEL[scrambleMethodOf(game as never) as ScrambleMethod] ?? "USGA allowance"}` : `${game.game_type === "colosseum" ? "Colosseum · everyone plays everyone" : game.game_type.replace("fourball", "Four-ball")} · ${game.allowance_pct ?? 100}%`, done: true },
+    { key: "format" as const, title: "Format", sub: game.game_type === "lowdown" ? `Lowdown · ${usesTeams ? `Ryder Cup · ${perSide} v ${perSide} · ` : ""}${lowdownSubtitle(lowdownCountOf(game as never), usesTeams ? perSide : Number((game as { lowdown_team_size?: number | null }).lowdown_team_size) || null)} · ${game.allowance_pct ?? 100}%` : game.game_type === "scramble" ? `Scramble · ${usesTeams ? `Ryder Cup · ${perSide} v ${perSide}` : (game as { scramble_team_size?: number | null }).scramble_team_size === 1 ? "captains only" : "teams of 2 to 4"} · ${SCRAMBLE_METHOD_LABEL[scrambleMethodOf(game as never) as ScrambleMethod] ?? "USGA allowance"}` : `${game.game_type === "colosseum" ? "Colosseum · everyone plays everyone" : gameTypeLabel(game.game_type)} · ${game.allowance_pct ?? 100}%`, done: true },
     { key: "structure" as const, title: "Teams & groups", sub: structureSummary, done: structureDone },
     { key: "review" as const, title: "Review", sub: allDone ? "Setup looks good" : "Setup items remain", done: allDone },
   ];
@@ -218,7 +218,7 @@ export function GameSetupWorkspace({
         {draftBanner}
         <div style={{ ...cardStyle, padding: 14, marginBottom: 10 }}>
           <div style={{ color: C.cream, fontFamily: "Georgia, serif", fontSize: 18, fontWeight: 800 }}>{game.name}</div>
-          <div style={{ color: C.sage, fontSize: 12, marginTop: 3 }}>{game.course} · {game.game_type === "fourball" ? "Four-ball" : game.game_type}</div>
+          <div style={{ color: C.sage, fontSize: 12, marginTop: 3 }}>{game.course} · {gameTypeLabel(game.game_type)}</div>
           <span style={{ display: "inline-block", marginTop: 7, padding: "3px 9px", borderRadius: 999, background: anyScores ? "#5BD08A" : C.gold, color: anyScores ? "#0E241B" : "#23303A", fontSize: 11, fontWeight: 800 }}>
             {game.status === "ended" ? "FINAL" : anyScores ? "SCORING" : "SETUP"}
           </span>
@@ -372,10 +372,10 @@ export function GameSetupWorkspace({
               isBlocked={(p) => { const d = decideSetupChange({ game, players, action: { type: "set_team", player: p, team: null } } as never); return d.decision === "block" ? (d as { reason?: string }).reason ?? "Can't change team now." : null; }} />
           ))}
           {setupTab === "groups" && <GroupsBuilder game={game} players={players} onSetTeeGroup={onSetTeeGroup} onSetUnitGroup={onSetUnitGroup}
-            onClearGroups={onClearGroups} clearGroupsBlocked={(() => { const d = decideSetupChange({ game, players, action: { type: "clear_groups" } } as never); return d.decision === "block" ? (d as { reason?: string }).reason ?? null : null; })()} onSetTeamGroupSlot={onSetTeamGroupSlot} onSetAltShotFirstDriver={onSetAltShotFirstDriver} onSetTrifectaPairing={onSetTrifectaPairing} getTeeGroupPolicy={getTeeGroupPolicy} onRandomize={onRandomizeGroups} canRandomize={canRandomize} randomizeReason={randomizeReason} randomizing={randomizing} overflowIds={groupOverflow} />}
+            onClearGroups={onClearGroups} clearGroupsBlocked={(() => { const d = decideSetupChange({ game, players, action: { type: "clear_groups" } } as never); return d.decision === "block" ? (d as { reason?: string }).reason ?? null : null; })()} onSetTeamGroupSlot={onSetTeamGroupSlot} onSetAltShotFirstDriver={onSetAltShotFirstDriver} onSetTrifectaPairing={onSetTrifectaPairing} getTeeGroupPolicy={getTeeGroupPolicy} onSaveScramble={onSetScrambleTeams} onRandomize={onRandomizeGroups} canRandomize={canRandomize} randomizeReason={randomizeReason} randomizing={randomizing} overflowIds={groupOverflow} />}
           {setupTab === "matchups" && (isScramble
-            ? <div style={cardStyle}><ScrambleTeamsBuilder game={game} players={players} readOnly={anyScores || !onSetScrambleTeams} onSave={(g) => onSetScrambleTeams?.(g)} /></div>
-            : <div style={{ ...cardStyle, color: C.sage, fontSize: 12 }}>Build and review matchups below. The existing matchup editor is unchanged.</div>)}
+            ? <div style={cardStyle}><ScrambleTeamsBuilder game={game} players={players} readOnly={anyScores || !onSetScrambleTeams} askFirst onSave={(g) => onSetScrambleTeams?.(g)} /></div>
+            : <div style={{ ...cardStyle, color: C.sage, fontSize: 12 }}>Build and review matchups below.</div>)}
         </>
       )}
 
@@ -386,12 +386,18 @@ export function GameSetupWorkspace({
             const club = organizerPanelProps.handicapRefresh?.clubIndexes;
             if (!club || refreshBlocked(game, players)) return null;
             const r = handicapRefresh(game, players, club);
-            return r.changes.length ? (
-              <div data-handicaps-moved style={{ ...cardStyle, border: `1px solid ${C.gold}`, marginBottom: 10 }}>
+            const late = outOfDate(r), here = setForGame(r);
+            return late.length || here.length ? (<>
+              {late.length ? <div data-handicaps-moved style={{ ...cardStyle, border: `1px solid ${C.gold}`, marginBottom: 10 }}>
                 <div style={{ color: C.cream, fontWeight: 800, fontSize: 14 }}>{refreshStatus(r)}</div>
-                <div style={{ color: C.sage, fontSize: 12, lineHeight: 1.45, marginTop: 4 }}>{r.changes.map((c) => c.name).join(", ")}</div>
+                <div style={{ color: C.sage, fontSize: 12, lineHeight: 1.45, marginTop: 4 }}>{late.map((c) => c.name).join(", ")}</div>
                 <button type="button" onClick={() => onSetupTabChange("players")} style={{ ...btn(true), width: "100%", minHeight: 44, marginTop: 10, fontSize: 13 }}>Go to Refresh handicaps</button>
-              </div>
+              </div> : null}
+              {here.length ? <div data-handicaps-set-here style={{ ...cardStyle, marginBottom: 10 }}>
+                <div style={{ color: C.sage, fontSize: 12 }}>Set for this game</div>
+                {here.map((c) => <div key={c.id} style={{ color: C.cream, fontSize: 14, fontWeight: 700, marginTop: 4 }}>{c.byHand ? `${c.name} course handicap ${c.chFrom}` : `${c.name} ${indexText(c.from)}`} <span style={{ color: C.sage, fontWeight: 500 }}>(club {indexText(c.to)})</span></div>)}
+              </div> : null}
+            </>
             ) : null;
           })()}
           {/* The roster, as a shareable card. Opens the same modal the scorecard share uses, so

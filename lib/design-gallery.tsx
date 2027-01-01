@@ -24,7 +24,8 @@ import * as path from "path";
 import type { Game, Player } from "@/lib/game-types";
 import { ScrambleTeamsBuilder } from "@/components/game/scramble-teams-builder";
 import { ScrambleSettings } from "@/components/game/scramble-settings";
-import { GroupScorecard, TeamGroupsBuilder } from "@/components/game/scorecard-views";
+import { GroupScorecard } from "@/components/game/scorecard-views";
+import { GroupTimesProvider } from "@/components/game/group-times";
 import { ScrambleView } from "@/components/game/scramble-view";
 import { RecapBody } from "@/components/game/recap-body";
 import { mockups as recapMockups, formatMockups as recapFormatMockups } from "@/lib/recap-mockups";
@@ -96,13 +97,23 @@ add("member-guide-tgc", <HelpPage isAdmin={false} user={{ id: "guide-sample", em
 add("01-teams-usga", <ScrambleTeamsBuilder game={field({ foursomes: [{ id: "t1", name: "Team 1", a: ["u0", "u1", "u2", "u3"], b: [] }, { id: "t2", name: "Team 2", a: ["u4", "u5", "u6"], b: [] }] })} players={players()} readOnly={false} onSave={noop} />);
 add("02-teams-captains-agreed", <ScrambleTeamsBuilder game={field({ scramble_team_size: 1, scramble_handicap: "agreed", foursomes: [0, 1, 2, 3].map((t) => ({ id: `c${t}`, name: `Team ${t + 1}`, a: [`u${t}`], b: [], ...(t < 2 ? { a_hcp: 6 + t * 3 } : {}) })) })} players={players().slice(0, 5)} readOnly={false} onSave={noop} />);
 add("03-format-settings", <ScrambleSettings game={field({ scramble_allowance: { "4": [30, 20, 15, 10] } })} locked={false} onSave={noop} />);
-add("04-cup-groups", <TeamGroupsBuilder game={match({ scramble_team_size: 3 }) as never} players={players((i) => (i % 2 ? "B" : "A")).slice(0, 10).map((p, i) => ({ ...p, tee_group: i < 4 ? 1 : null })) as never}
-  onSetTeamGroupSlot={async () => {}} onRandomize={async () => {}} onBalanceMatchups={async () => {}} canRandomize randomizeReason="" randomizing={false} />);
+// 212.210: a Cup scramble's matches and tee groups — 3 v 3 (each team its own group), 2 v 2 (sharing), and one still being filled
+const cupMatches = (size: number, n = 2) => Array.from({ length: n }, (_, m) => ({ id: `match-${m + 1}`, name: `Match ${m + 1}`, a: Array.from({ length: size }, (_, k) => `u${m * 2 * size + k}`), b: Array.from({ length: size }, (_, k) => `u${(m * 2 + 1) * size + k}`) }));
+const cupSide = (size: number) => players((i) => (Math.floor(i / size) % 2 ? "B" : "A")).slice(0, size * 4);
+const matchesScreen = (size: number, fs: ReturnType<typeof cupMatches>, tee: (i: number) => number | null) => <GroupTimesProvider value={["8:00 AM", "8:10 AM", "8:20 AM", "8:30 AM"]}><GroupsBuilder game={match({ scramble_team_size: size, foursomes: fs })} players={cupSide(size).map((p, i) => ({ ...p, tee_group: tee(i) }))} onSetTeeGroup={async () => {}} onSaveScramble={noop} onRandomize={async () => {}} onClearGroups={async () => {}} canRandomize /></GroupTimesProvider>;
+add("04-cup-matches-3v3", matchesScreen(3, cupMatches(3), (i) => Math.floor(i / 3) + 1));
+add("04b-cup-matches-2v2", matchesScreen(2, cupMatches(2), (i) => Math.floor(i / 4) + 1));
+add("04d-create-cup-3v3", <GroupTimesProvider value={["8:00 AM", "8:10 AM"]}><ScrambleTeamsBuilder game={match({ scramble_team_size: 3, foursomes: cupMatches(3) })} players={cupSide(3).map((p, i) => ({ ...p, tee_group: Math.floor(i / 3) + 1 }))} readOnly={false} onSave={noop} /></GroupTimesProvider>);
+add("04e-club-team-v-team", <ScrambleTeamsBuilder game={match({ teams: null, scramble_team_size: 3, foursomes: cupMatches(3, 1) })} players={cupSide(3).slice(0, 6).map((p, i) => ({ ...p, tee_group: Math.floor(i / 3) + 1 }))} readOnly={false} onSave={noop} />);
+add("04c-cup-matches-filling", matchesScreen(3, [{ id: "match-1", name: "Match 1", a: ["u0", "u1"], b: ["u3"] }], (i) => (i < 2 ? 1 : i === 3 ? 2 : null)));
 // play
 const four = players().slice(0, 4);
 add("05-scorecard-team", <GroupScorecard game={field({ foursomes: [{ id: "t1", name: "Team 1", a: ["u0", "u1", "u2", "u3"], b: [] }] })} players={four} allPlayers={four} user={{ id: "u0" } as never} isMarker markerName={null} onTakeOver={noop} onRelease={noop} onSetHole={noop} altShotScores={fieldRows.filter((r) => r.foursome_id === "t1").slice(0, 12) as never} />);
 const mp = players((i) => (i % 4 < 2 ? "A" : "B")).slice(0, 4);
 add("06-scorecard-match", <GroupScorecard game={match({ foursomes: [{ id: "m1", name: "Match 1", a: ["u0", "u1"], b: ["u2", "u3"] }] })} players={mp} allPlayers={mp} user={{ id: "u0" } as never} isMarker markerName={null} onTakeOver={noop} onRelease={noop} onSetHole={noop} altShotScores={matchRows.filter((r) => r.foursome_id === "m1") as never} />);
+{ const sp = cupSide(3).map((p, i) => ({ ...p, tee_group: Math.floor(i / 3) + 1 })), g3 = match({ scramble_team_size: 3, foursomes: cupMatches(3) });   // 212.210: theirs is view only
+  const rows = (["a", "b"] as const).flatMap((side, si) => S[si].slice(0, si ? 9 : 12).map((s, i) => ({ game_id: "g", foursome_id: "match-1", side, hole_index: i, strokes: s, drive_key: `u${si * 3 + (i % 3)}` })));
+  add("06b-scorecard-other-group", <GroupScorecard game={g3} players={sp.slice(0, 3)} allPlayers={sp} user={{ id: "u0" } as never} isMarker markerName={null} teeMode groupLabel="Group 1" onTakeOver={noop} onRelease={noop} onReleaseGroup={noop} onSetHole={noop} altShotScores={rows as never} />); }
 add("07-leaderboard-live", <ScrambleView game={field()} players={players()} altShotScores={fieldRows as never} />);
 // 212.147 (cold review): a renamed team with one long word must still fit a 320px phone
 add("07b-leaderboard-long-nickname", <ScrambleView game={field({ foursomes: [0, 1, 2].map((t) => ({ id: `t${t + 1}`, name: t === 0 ? "Christophersonabernathyshire" : `Team ${t + 1}`, a: [0, 1, 2, 3].map((k) => `u${t * 4 + k}`), b: [] })) })} players={players()} altShotScores={fieldRows as never} />);
@@ -156,7 +167,7 @@ add("11e-teams-groups-captains", <ScrambleTeamsBuilder game={capsGame} players={
   ];
   add("14c-create-review-ready", steps("review", <OneStepReview lines={lines} problem={null} busy={false} onCreate={noop} onCreateLater={noop} onCancel={noop} />));
   add("14d-create-review-blocked", steps("review", <OneStepReview lines={lines.map((l) => (l.label === "Teams" ? { ok: false, label: "Teams", value: "Karan Patel isn't on a team" } : l))}
-    problem="Put every player on a team before creating the game — or create now and finish later." busy={false} onCreate={noop} onCreateLater={noop} onCancel={noop} />, false));
+    problem="Put every player on a team before creating the game — or save it as a draft and finish later." busy={false} onCreate={noop} onCreateLater={noop} onCancel={noop} />, false));
 // 212.44 (owner, Oct 26): the four-ball Teams step TODAY (Manage Game's full team editor) v a COMPACT editor — the same
 // 8 players, teams and 2 v 2 groups, as whole screens.
 {

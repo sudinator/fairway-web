@@ -94,7 +94,7 @@ ok(planStatus(null, "Red", "Blue") === "Pairings not started" && planStatus(plan
   const fb = renderToStaticMarkup(<PairingsPanel session={session} teamA="Red" teamB="Blue" aColor="#c33" bColor="#36c" roster={roster} inA={["a1", "a2"]} inB={["b1", "b2"]}
     plan={plan([], { absent: ["b2"] })} canEditA canEditB canPlayAlong onSetSide={noop} onConfirm={noop} onPlayAlong={noop} onSetAbsent={noop} />);
   ok(fb.includes("PLAYS ALONG") && (fb.match(/data-play-along=/g) || []).length === 4, "four-ball: the plays-along buttons are there for every player in the field");
-  ok(fb.includes("data-in-this-round") && fb.includes("IN THIS ROUND") && (fb.match(/data-in-round=/g) || []).length === 4 && fb.includes("data-in-round=\"b2\" aria-pressed=\"false\""), "no tee time: who is in this round, the absent player unticked");
+  ok(fb.includes("data-in-this-round") && fb.includes("IN THIS ROUND") && (fb.match(/data-in-round=/g) || []).length === 4 && /aria-checked="false" aria-label="[^"]*" data-in-round="b2"/.test(fb) && !/aria-checked="false" aria-label="[^"]*" data-in-round="b1"/.test(fb), "no tee time: who is in this round, the absent player unticked");
   const withTt = renderToStaticMarkup(<PairingsPanel session={{ ...session, tee_time_id: "tt1" } as CompetitionSession} teamA="Red" teamB="Blue" aColor="#c33" bColor="#36c" roster={roster} inA={["a1", "a2"]} inB={["b1", "b2"]}
     plan={null} canEditA canEditB canPlayAlong onSetSide={noop} onConfirm={noop} onPlayAlong={noop} onSetAbsent={noop} />);
   ok(!withTt.includes("data-in-this-round"), "with a tee time the sign-ups are the field — no tick list");

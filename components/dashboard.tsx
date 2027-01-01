@@ -1,4 +1,6 @@
 "use client";
+import { write } from "@/lib/db-write";
+import { hit } from "@/lib/db-read";
 import { noSplit } from "@/lib/no-split";
 import { penaltyHoles, penaltyRate } from "@/lib/round-penalties";
 import { AnalyticsFilterSheet } from "@/components/analytics-filters";
@@ -253,7 +255,7 @@ export function Dashboard({ rounds, name, onOpen, currentIndex, saveIndex, userE
       case "par3": { const a = hs.filter((h) => h.par === 3); return a.length ? a.reduce((s, h) => s + (h.strokes || 0), 0) / a.length : null; }
       case "par4": { const a = hs.filter((h) => h.par === 4); return a.length ? a.reduce((s, h) => s + (h.strokes || 0), 0) / a.length : null; }
       case "par5": { const a = hs.filter((h) => h.par === 5); return a.length ? a.reduce((s, h) => s + (h.strokes || 0), 0) / a.length : null; }
-      case "pts": return stablefordEstimable(r) ? estimatedStablefordPts(r) : null;
+      case "pts": return completeScoringRound(r, rawLength) && stablefordEstimable(r) ? estimatedStablefordPts(r) : null;   // 212.217: full rounds, like the average above it
       case "gir": { const g = girStats([r]); return g.total ? 100 * g.hit / g.total : null; }
       case "scramble": { const sc = scrambleStats([r]); return sc.total ? 100 * sc.hit / sc.total : null; }
       case "sandsave": { const ss = sandSaveStats([r]); return ss.total ? 100 * ss.hit / ss.total : null; }
@@ -555,7 +557,7 @@ function DashboardCoach({ aggregate, roundsUsed, userEmail, userId, saved, onSav
       const payload = { text: d.analysis || "", date: new Date().toISOString(), rounds: roundsUsed, scopeLabel };
       setData(payload); setState("idle");
       if (userId) {
-        supabase.from("profiles").update({ dashboard_ai: payload }).eq("id", userId).then(() => { onSaved && onSaved(); });
+        if (await write(hit(supabase.from("profiles").update({ dashboard_ai: payload }, { count: "exact" }).eq("id", userId)), "This summary couldn't be saved, so it won't be here next time")) onSaved?.();
       }
     } catch {
       setErr("Couldn't reach the analysis service. Check your connection and try again.");

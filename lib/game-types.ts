@@ -78,6 +78,10 @@ export type Player = {
    * correctly used chBasis — the exact opposite of what you would expect.
    */
   course_handicap_source?: "derived" | "manual" | null;
+  /** 0271: the rating, slope and par of the nine a nine-hole game is played over; the server fills it from the course library. Null: estimated. */
+  nine?: { rating: number; slope: number; par: number } | null;
+  /** 0268: the index was typed for this game on purpose, so it need not match the club's */
+  handicap_set_for_game?: boolean | null;
   scores: (number | null)[]; // strokes per hole
   putts: (number | null)[]; // putts per hole
   fairways: ("hit" | "miss" | "left" | "right" | null)[]; // fairway result per hole (par 4/5)
@@ -106,6 +110,8 @@ export type GameSeed = {
   memberIds: string[];
   /** 212.181: a Cup session — everyone who MAY be in the game (the Cup's roster); memberIds are the ones preselected (the sign-ups). Absent → memberIds is the whole allowed set. */
   rosterIds?: string[];
+  /** 212.207 (owner, Dec 30): said Out on the tee time — not offered as players; Create game names them under the list */
+  outIds?: string[];
   guests: { name: string; sponsorUserId: string }[];
   // Optional Cup-session handoff. These fields only prefill the existing Create Game flow;
   // the resulting child remains a normal BNN game.
@@ -114,7 +120,7 @@ export type GameSeed = {
   teamNames?: { A: string; B: string };
   participantTeams?: Record<string, "A" | "B">;
   /** 212.178: the captains' pairings plan — a tee group per match (by user id), singles pairings, and who is left out */
-  lineup?: { groups: Record<string, number>; pairs: { a: string; b: string }[]; /** 212.186: in the game, playing along (own card, no match) */ exclude: string[] };
+  lineup?: { groups: Record<string, number>; pairs: { a: string; b: string }[]; /** 212.211: each match's two sides, by member id */ matches?: { a: string[]; b: string[] }[]; /** 212.186: in the game, playing along (own card, no match) */ exclude: string[] };
   competitionSession?: {
     sessionId: string;
     competitionId: string;
@@ -134,4 +140,7 @@ export type GameSeed = {
 
 /** 212.186: a player who counts for nothing in the game's contest — a no-show, or one who plays along (0261). Their card
  *  is still theirs (a plays-along round posts to their history); every team, match and result reads skip them. */
+/** 212.206 (owner, Dec 29: "playing along by definition is not a part of any game being played so they win nothing"): who the game is
+ * scored over. A rider's score can't win a skin, tie a hole or set where the field started. */
+export const inTheGame = <T extends { plays_along?: boolean | null }>(players: T[]): T[] => players.filter((p) => !p.plays_along);
 export const outOfPlay = (p: { no_show?: boolean | null; plays_along?: boolean | null } | null | undefined) => !!p?.no_show || !!p?.plays_along;

@@ -26,11 +26,12 @@ export async function GET(req: Request) {
   if (!url || !serviceKey) return NextResponse.json({ error: "Server isn't configured." }, { status: 503 });
   const admin = createClient(url, serviceKey, { auth: { persistSession: false } });
   // an active member of the club (or a BNN admin), and never a test club's story
-  const [{ data: prof }, { data: gm }, { data: g }] = await Promise.all([
+  const [{ data: prof, error: e1 }, { data: gm, error: e2 }, { data: g, error: e3 }] = await Promise.all([
     admin.from("profiles").select("account_status,is_admin").eq("id", user.id).maybeSingle(),
     admin.from("group_members").select("status").eq("group_id", club).eq("user_id", user.id).eq("status", "active").maybeSingle(),
     admin.from("groups").select("name,is_test,status").eq("id", club).maybeSingle(),
   ]);
+  if (e1 || e2 || e3) return NextResponse.json({ error: "Couldn't load the club's year. Please try again." }, { status: 502 });   // 212.207: not "Not available"
   // one answer for "no such club", "not your club", "test club" and "club not active": nothing to learn from the status code
   if ((prof?.account_status ?? "active") !== "active" || !g || g.is_test || g.status !== "active" || (!gm && !prof?.is_admin)) return NextResponse.json({ error: "Not available." }, { status: 404 });
   try {

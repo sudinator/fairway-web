@@ -1,0 +1,13 @@
+alter table group_members add foreign key (group_id) references groups(id) on delete cascade not valid;
+alter table group_invites add foreign key (group_id) references groups(id) on delete cascade not valid;
+alter table favorite_courses add foreign key (group_id) references groups(id) not valid;
+alter table notifications add foreign key (group_id) references groups(id) on delete set null not valid;
+alter table activity_log add foreign key (group_id) references groups(id) on delete set null not valid;
+alter table holes add foreign key (round_id) references rounds(id) on delete cascade not valid;
+alter table rounds add foreign key (group_id) references groups(id) on delete set null not valid;
+alter table rounds add foreign key (game_id) references games(id) on delete set null not valid;
+alter table game_players add foreign key (game_id) references games(id) on delete cascade not valid;
+alter table games add foreign key (group_id) references groups(id) on delete set null not valid;
+alter table group_courses add foreign key (group_id) references groups(id) on delete cascade not valid;
+alter table group_courses add foreign key (course_id) references favorite_courses(id) on delete cascade not valid;
+update profiles set active_group_id='e2e00000-0000-0000-0000-00000000c1b0';

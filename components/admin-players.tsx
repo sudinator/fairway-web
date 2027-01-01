@@ -1,4 +1,6 @@
 "use client";
+import { LoadNotice, useLoad } from "@/components/load-notice";
+import { mustAll } from "@/lib/db-read";
 import { notifyError } from "@/components/toast";
 import { askConfirm, askText } from "@/components/confirm";
 // Admin → Players (208.0), from the approved mock. One Google account per member. The rule:
@@ -44,14 +46,15 @@ export function AdminPlayers({ user, isOwner }: { user: { id: string }; isOwner?
   const [admitClub, setAdmitClub] = useState<Record<string, string>>({});
   const [merge, setMerge] = useState<{ remove: Player | Pending; keep: string; preview: any | null } | null>(null);
 
-  const load = async () => {
-    const [{ data: u, error: uErr }, { data: p }, { data: g }] = await Promise.all([
-      rpcAll(supabase, "admin_list_users", undefined, "id"), rpcAll(supabase, "admin_pending_signups", undefined, "id"),
+  const ls = useLoad();
+  const load = async () => { await ls.run("players", async () => {
+    const [u, p, g] = await mustAll([
+      rpcAll<any>(supabase, "admin_list_users", undefined, "id"), rpcAll<any>(supabase, "admin_pending_signups", undefined, "id"),
+      // bounded: the active clubs
       supabase.from("groups").select("id, name").eq("status", "active").order("name"),
     ]);
-    if (uErr) { notifyError(`Couldn't load players: ${uErr.message}`); return; }
-    setRows((u || []) as Player[]); setPending((p || []) as Pending[]); setClubs((g || []) as { id: string; name: string }[]);
-  };
+    return () => { setRows((u || []) as Player[]); setPending((p || []) as Pending[]); setClubs((g || []) as { id: string; name: string }[]); };
+  }); };
   useEffect(() => { void load(); }, []);
 
   // Every action reports the server's own words — success or refusal — never fails silently.
@@ -146,6 +149,7 @@ export function AdminPlayers({ user, isOwner }: { user: { id: string }; isOwner?
 
   return (
     <div data-admin-players>
+      <LoadNotice state={ls} what="players and sign-ups" onRetry={load} />
       {pending.length ? (
         <div data-signup-queue style={{ marginBottom: 16 }}>
           <div style={{ color: C.gold, fontWeight: 800, fontSize: 12, letterSpacing: 1.5, marginBottom: 6 }}>NEW SIGN-UPS ({pending.length})</div>

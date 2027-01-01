@@ -16,7 +16,8 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
   const supabase = await createRouteClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Please sign in." }, { status: 401 });
-  const { data: cup } = await supabase.from("competitions").select("id").eq("id", id).maybeSingle();   // as the caller (RLS)
+  const { data: cup, error: cErr } = await supabase.from("competitions").select("id").eq("id", id).maybeSingle();   // as the caller (RLS)
+  if (cErr) return NextResponse.json({ error: "Couldn't read the Ryder Cup. Please try again." }, { status: 502 });
   if (!cup) return NextResponse.json({ error: "Ryder Cup not found." }, { status: 404 });
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL, key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) return NextResponse.json({ error: "Server isn't configured to send announcements." }, { status: 503 });

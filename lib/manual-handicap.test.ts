@@ -13,7 +13,7 @@
  * error. The match simply plays a stroke or two light and the result is plausible.
  */
 import { chBasis, dotStrokes, fullStrokes, strokeSets } from "./game-shape";
-import { applyAllowance, matchAllowance, matchStrokesFor } from "./golf";
+import { applyAllowance, matchAllowance, matchStrokesFor, nineHandicapExact } from "./golf";
 
 let pass = 0, fail = 0; const fails: string[] = [];
 const eq = <T,>(n: string, a: T, b: T) => {
@@ -34,7 +34,7 @@ eq("manual short-circuits even though index/slope/rating are present", chBasis(m
 
 // ── THE NINE-HOLE RULE: manual is NOT halved; derived IS ─────────────────────────────────────────
 eq("manual on a NINE is used as entered, not halved", chBasis(manual, 70, 9), 12);
-eq("derived on a nine is halved", chBasis(derived, 70, 9), chBasis(derived, 70, 18) / 2);
+eq("derived on a nine: half the index, and half the rest (212.213)", chBasis(derived, 70, 9), nineHandicapExact(derived.handicap_index!, derived.slope!, derived.rating!, 70));
 eq("FENCE manual on a nine is not half the entered figure", chBasis(manual, 70, 9) !== 6, true);
 // Entered without a source marker, the old behaviour must be untouched.
 const legacy = { handicap_index: null, slope: null, rating: null, course_handicap: 12 };

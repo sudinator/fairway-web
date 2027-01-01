@@ -1,5 +1,8 @@
 "use client";
 
+import { notifyInfo } from "@/components/toast";
+import { must, quiet } from "@/lib/db-read";
+import { TeeButtons } from "@/components/tee-picker";
 import { ScorecardScan } from "@/components/scorecard-scan";
 import { askConfirm } from "@/components/confirm";
 import { fetchAll, fetchAllIn } from "@/lib/fetch-all";
@@ -9,7 +12,7 @@ import { isPrimaryScoringDevice } from "@/lib/scoring-device";
 import React, { useEffect, useState, useCallback, useRef } from "react";
 import { createClient } from "@/lib/supabase";
 import {
-  C, Round, Hole, courseHandicap, strokesReceived, allocateStrokes, stablefordPts, validateStrokeIndexes,
+  C, Round, Hole, courseHandicap, roundCourseHandicap, strokesReceived, allocateStrokes, stablefordPts, validateStrokeIndexes,
   played, strokesOf, diffOf, puttsOf, pensOf, ptsOf, toParStr, fmtDate, isGrossOnly, hasHoleDetail,
   girStats, firStats, pct, fracPct, holeBuckets, avgByPar, roundDifferential, runningHandicap, threePuttsPerRound, estimatedStablefordPts, hasEstimatedStableford, stablefordDisplay,
 } from "@/lib/golf";
@@ -53,7 +56,7 @@ export function RoundSetup({ index, saveIndex, activeGroupId, activeGroupName, o
   const courseDirty = !!picked && !!originalPicked && hasMaterialCourseChanges(originalPicked, picked);
   useUnsavedGuard(courseDirty);
   const dismissFreshness = async () => {
-    if (loadedFavId) await supabase.rpc("dismiss_course_freshness", { p_course_id: loadedFavId, p_revision: freshness?.revision ?? -1, p_reason: null }).then(() => {}, () => {});
+    if (loadedFavId) await quiet(supabase.rpc("dismiss_course_freshness", { p_course_id: loadedFavId, p_revision: freshness?.revision ?? -1, p_reason: null }), "the prompt is asked again next time");
     setFreshness(null);
   };
   const [teeIdx, setTeeIdx] = useState<number>(() => restored?.teeIdx ?? 0);
@@ -94,7 +97,7 @@ export function RoundSetup({ index, saveIndex, activeGroupId, activeGroupName, o
         const teeWithHoles = d.tees.find((t: any) => t.holes && t.holes.length);
         if (teeWithHoles) {
           d.holes = teeWithHoles.holes;
-          d.tees = d.tees.map((t: any) => ({ name: t.name, rating: t.rating, slope: t.slope, par: t.par, yardages: t.yardages }));
+          d.tees = d.tees.map((t: any) => ({ name: t.name, rating: t.rating, slope: t.slope, par: t.par, yardages: t.yardages, nines: t.nines }));
         }
       }
       return {
@@ -139,7 +142,7 @@ export function RoundSetup({ index, saveIndex, activeGroupId, activeGroupName, o
         data: target,
       };
       if (courseId) {
-        const { data: currentRow } = await supabase.from("favorite_courses").select("data").eq("id", courseId).maybeSingle();
+        const currentRow = await must(supabase.from("favorite_courses").select("data").eq("id", courseId).maybeSingle());   // 212.207: unread, a correction looked like "no changes" and was dropped
         const proposedBase = { ...target };
         const currentData = (currentRow?.data as any) || proposedBase;
         const hasChanges = hasMaterialCourseChanges(currentData, proposedBase);
@@ -178,7 +181,7 @@ export function RoundSetup({ index, saveIndex, activeGroupId, activeGroupName, o
     if (!picked || !loadedFavId) return;
     setFavSaving(true); setFavMsg(null);
     try {
-      const { data: currentRow } = await supabase.from("favorite_courses").select("data").eq("id", loadedFavId).maybeSingle();
+      const currentRow = await must(supabase.from("favorite_courses").select("data").eq("id", loadedFavId).maybeSingle());
       const currentData = (currentRow?.data as any) || picked;
       const hasChanges = hasMaterialCourseChanges(currentData, picked);
       if (!hasChanges) {
@@ -206,7 +209,8 @@ export function RoundSetup({ index, saveIndex, activeGroupId, activeGroupName, o
   // Remove a course from THIS group (unlink — the shared record stays).
   const deleteFavorite = async (id: string) => {
     try {
-      await supabase.from("group_courses").delete().eq("group_id", activeGroupId).eq("course_id", id);
+      // zero rows: it was already off the list
+      await must(supabase.from("group_courses").delete().eq("group_id", activeGroupId).eq("course_id", id));
       if (loadedFavId === id) setLoadedFavId(null);
       await loadFavorites();
     } catch (e: any) {
@@ -217,7 +221,7 @@ export function RoundSetup({ index, saveIndex, activeGroupId, activeGroupName, o
   // Update a field on the currently-selected tee (for overriding rating/slope/name).
   const updateTee = (patch: Partial<{ name: string; rating: number; slope: number }>) => {
     if (!picked) return;
-    const tees = picked.tees.map((t, i) => (i === teeIdx ? { ...t, ...patch } : t));
+    const tees = picked.tees.map((t, i) => (i === teeIdx ? { ...t, ...patch, ...("rating" in patch || "slope" in patch ? { nines: null } : {}) } : t));   // 212.213: a new rating leaves the old nine-hole ones behind
     setPicked({ ...picked, tees });
   };
 
@@ -285,7 +289,7 @@ export function RoundSetup({ index, saveIndex, activeGroupId, activeGroupName, o
   const tee = picked?.tees[teeIdx];
   const idxVal = idxStr.trim() === "" ? null : parseFloat(idxStr);
   const coursePar = picked ? picked.holes.reduce((s, h) => s + (h.par || 0), 0) : null;
-  const realCH = tee && idxVal != null && coursePar ? courseHandicap(idxVal, tee.slope, tee.rating, coursePar) : null;
+  const realCH = tee && idxVal != null && coursePar ? roundCourseHandicap(idxVal, tee.slope, tee.rating, coursePar) : null;
 
   // Keep the rating text box in sync with the selected tee (so decimals type freely).
   useEffect(() => {
@@ -318,8 +322,8 @@ export function RoundSetup({ index, saveIndex, activeGroupId, activeGroupName, o
     (async () => {
       const { data: { user } } = await supabase.auth.getUser();
       if (cancelled || !user) return;
-      const { data } = await supabase.from("group_members").select("role").eq("group_id", activeGroupId).eq("user_id", user.id).maybeSingle();
-      if (!cancelled) setIsGroupAdmin(data?.role === "admin");
+      const r = await quiet(supabase.from("group_members").select("role").eq("group_id", activeGroupId).eq("user_id", user.id).maybeSingle(), "an admin's extra button; everything else works without it");
+      if (!cancelled) setIsGroupAdmin(r?.data?.role === "admin");
     })();
     return () => { cancelled = true; };
   }, [activeGroupId]);
@@ -379,14 +383,12 @@ export function RoundSetup({ index, saveIndex, activeGroupId, activeGroupName, o
       const uid = au?.user?.id;
       if (uid) {
         // 210.4: paged — every game a player has ever been in outgrows one request.
-        let gp: any[] = [];
-        try { gp = await fetchAll<any>((f, t) => supabase.from("game_players").select("game_id, id").eq("user_id", uid).order("id").range(f, t)); } catch { gp = []; }
+        const gp = await fetchAll<any>((f, t) => supabase.from("game_players").select("game_id, id").eq("user_id", uid).order("id").range(f, t));
         const ids = Array.from(new Set(gp.map((r: any) => r.game_id).filter(Boolean))) as string[];
         if (ids.length) {
-          let all: any[] = [];
-          try { all = await fetchAllIn<any>(supabase, "games", "id", ids); } catch { all = []; }
+          let all = await fetchAllIn<any>(supabase, "games", "id", ids);
           // 212.158: an unfinished game in a test club must not nag a member logging a real round (the island).
-          try { all = withoutTestClubs(all, await fetchTestClubIds(supabase)); } catch { /* keep all: the nag is advisory */ }
+          try { all = withoutTestClubs(all, await fetchTestClubIds(supabase)); } catch { /* quiet: at worst it asks about a test club's game too */ }
           const gs = all.filter((g: any) => g.status !== "ended");
           const norm = (s: string) => (s || "").trim().toLowerCase();
           const label = courseLabel(picked);
@@ -395,7 +397,7 @@ export function RoundSetup({ index, saveIndex, activeGroupId, activeGroupName, o
             // Only warn if the player's round in that game is still UNFINISHED (holes left to score).
             // A fully-scored-but-not-yet-ended game is effectively done — logging now is likely a
             // genuine second round, so don't nag. (Nothing auto-ends games, so they can linger active.)
-            const { data: gpRow } = await supabase.from("game_players").select("scores").eq("game_id", match.id).eq("user_id", uid).maybeSingle();
+            const gpRow = await must(supabase.from("game_players").select("scores").eq("game_id", match.id).eq("user_id", uid).maybeSingle());
             const scores = (gpRow?.scores || {}) as Record<string, any>;
             const n = picked.holes.length || 18;
             let entered = 0;
@@ -408,7 +410,8 @@ export function RoundSetup({ index, saveIndex, activeGroupId, activeGroupName, o
         }
       }
     } catch {
-      // Never block starting a round if this check fails.
+      // Never block starting a round if this check fails; say it wasn't made (212.207).
+      notifyInfo("Couldn't check whether you're already in a game here. If you are, score it there so the round isn't counted twice.");
     }
     if (idxVal != null && idxVal !== index) saveIndex(idxVal);
     if (!(await confirmPastDate())) return;
@@ -617,16 +620,8 @@ export function RoundSetup({ index, saveIndex, activeGroupId, activeGroupName, o
                 {editingTee ? "done editing" : "✎ override / add tee"}
               </button>
             </div>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 6 }}>
-              {picked.tees.map((t, i) => {
-                const yd = (t.yardages || []).reduce((s: number, v) => s + (v || 0), 0);
-                return (
-                <button key={i} onClick={() => setTeeIdx(i)} style={{ ...btn(i === teeIdx), padding: "8px 12px", fontSize: 13, textAlign: "left", lineHeight: 1.25 }}>
-                  <div style={{ fontWeight: 800 }}>{t.name}</div>
-                  <div style={{ fontSize: 11, opacity: 0.85, marginTop: 2 }}>{yd > 0 ? `${yd.toLocaleString()} yds · ` : ""}CR {t.rating} / SL {t.slope}</div>
-                </button>
-                );
-              })}
+            <TeeButtons tees={picked.tees} value={teeIdx} onPick={setTeeIdx} />
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
               {editingTee && (
                 <button onClick={addTee} style={{ ...btn(false), padding: "8px 14px", fontSize: 13, border: `1px dashed ${C.gold}` }}>＋ add tee</button>
               )}
@@ -728,7 +723,7 @@ export function RoundSetup({ index, saveIndex, activeGroupId, activeGroupName, o
             <div style={{ color: C.gold, fontWeight: 800, marginTop: 12, fontSize: 15 }}>
               Course handicap: {realCH} {realCH >= 0 ? `(you get ${realCH} stroke${realCH === 1 ? "" : "s"})` : "(plus handicap)"}
               <div style={{ color: C.sage, fontWeight: 500, fontSize: 11, marginTop: 4 }}>
-                index × (slope ÷ 113) + (rating − par), rounded
+                {(coursePar ?? 72) <= 50 ? "half your index" : "index"} × (slope ÷ 113) + (rating − par), rounded
               </div>
             </div>
           )}

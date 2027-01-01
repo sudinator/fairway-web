@@ -1,4 +1,6 @@
 "use client";
+import { LoadNotice, useLoad } from "@/components/load-notice";
+import { must, quiet } from "@/lib/db-read";
 import { askConfirm } from "@/components/confirm";
 import React, { useEffect, useMemo, useState } from "react";
 import { failureMessage } from "@/lib/errors";
@@ -7,12 +9,20 @@ import { C } from "@/lib/golf";
 import { btn, Eyebrow, BottomSheet, Avatar, inputStyle } from "@/components/ui";
 import {
   Contest, ContestEntry, ContestKind, ContestUnit,
-  contestLeaderboard, contestDefaults, fmtContestValue, ftInToInches,
+  contestLeaderboard, contestDefaults, counting, fmtContestValue, ftInToInches,
 } from "@/lib/contests";
+import { outOfPlay } from "@/lib/game-types";
 
 const supabase = createClient();
 
-type P = { user_id: string | null; display_name: string; is_marker?: boolean | null; is_guest?: boolean | null };
+type P = { user_id: string | null; display_name: string; is_marker?: boolean | null; is_guest?: boolean | null; no_show?: boolean | null; plays_along?: boolean | null };
+/** 212.221: who a result can be logged for. Somebody marked no-show or playing along isn't in the game and wins nothing (APP_RULES), so they aren't offered;
+ *  nor is "Me" to an organizer who isn't playing. The server refuses the same (0276). */
+const loggable = (players: P[], userId: string, canLogOthers: boolean) => {
+  const field = players.filter((p) => !outOfPlay(p)), me = field.some((p) => p.user_id === userId);
+  const members = canLogOthers ? field.filter((p) => p.user_id && p.user_id !== userId) : [], guests = canLogOthers ? field.filter((p) => !p.user_id) : [];
+  return { me, members, guests, first: me ? "me" : members[0]?.user_id ?? (guests.length ? "guest:0" : "") };
+};
 
 const KIND_ICON: Record<string, string> = { ctp: "🎯", long_drive: "💪", straightest: "📏", custom: "🏁" };
 
@@ -41,22 +51,21 @@ export function ContestsSection({
   const [err, setErr] = useState<string | null>(null);
 
   const meMarks = players.some((p) => p.user_id === userId && p.is_marker);
-  const canLogOthers = isOrganizer || meMarks;
+  const canLogOthers = isOrganizer || meMarks, mayLog = !!loggable(players, userId, canLogOthers).first;
   const par3s = useMemo(() => holesMeta.filter((h) => h.par === 3).map((h) => h.n), [holesMeta]);
   const allHoles = useMemo(() => holesMeta.map((h) => h.n), [holesMeta]);
 
+  const ls = useLoad();
   const load = async () => {
+    await ls.run(gameId, async () => {
     // bounded: one game's contests
-    const { data: cs, error: e1 } = await supabase.from("game_contests").select("*").eq("game_id", gameId);
-    if (e1) { setErr(failureMessage("Couldn't load that", e1)); setLoading(false); return; }
+    const cs = await must(supabase.from("game_contests").select("*").eq("game_id", gameId));
     const list = (cs || []) as Contest[];
     list.sort((a, b) => a.created_at! < b.created_at! ? -1 : 1);
-    setContests(list);
-    if (list.length) {
-      // bounded: one game's contest entries
-      const { data: es } = await supabase.from("game_contest_entries").select("*").in("contest_id", list.map((c) => c.id));
-      setEntries((es || []) as ContestEntry[]);
-    } else setEntries([]);
+    // bounded: one game's contest entries
+    const es = list.length ? await must(supabase.from("game_contest_entries").select("*").in("contest_id", list.map((c) => c.id))) : [];
+    return () => { setContests(list); setEntries((es || []) as ContestEntry[]); };
+    });
     setLoading(false);
   };
   useEffect(() => {
@@ -97,6 +106,7 @@ export function ContestsSection({
   // Nothing to show when there are no contests, UNLESS this is the place they are added.
   // Previously any organizer saw the whole panel — heading, prompt, Add button — on every
   // game during play, which reads as a side game running when none is.
+  if (ls.failed && !ls.at) return <LoadNotice state={ls} what="the side contests" onRetry={load} />;
   if (contests.length === 0 && !(isOrganizer && allowEmpty)) return null;
 
   return (
@@ -112,6 +122,7 @@ export function ContestsSection({
         )}
       </div>
 
+      <LoadNotice state={ls} what="the side contests" onRetry={load} />
       {err && <div style={{ color: C.overRedDark, fontSize: 12, marginTop: 8 }}>{err}</div>}
 
       {contests.length === 0 && isOrganizer && (
@@ -121,7 +132,7 @@ export function ContestsSection({
       )}
 
       {open && contests.map((c) => {
-        const board = contestLeaderboard(c, entries);
+        const board = contestLeaderboard(c, counting(entries, players));
         return (
           <div key={c.id} style={{ background: C.greenLight, borderRadius: 12, padding: 12, marginTop: 10 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -158,7 +169,7 @@ export function ContestsSection({
                           {expanded ? "hide" : `${w.attempts.length} attempts`}
                         </button>
                       )}
-                      {!isEnded && (
+                      {!isEnded && mayLog && (
                         <button onClick={() => { setLogCtx({ contest: c, hole: w.hole }); setErr(null); }} style={{ ...btn(false), fontSize: 11.5, padding: "5px 10px" }}>Log</button>
                       )}
                     </div>
@@ -263,11 +274,10 @@ function LogEntrySheet({ ctx, players, userId, myName, canLogOthers, onClose, on
   const [feet, setFeet] = useState("");
   const [inches, setInches] = useState("");
   const [num, setNum] = useState(""); // yards / ft-from-center
-  const [who, setWho] = useState<string>("me"); // "me" | user_id | "guest:<idx>"
+  const { me, members, guests, first } = loggable(players, userId, canLogOthers);
+  const [who, setWho] = useState<string>(first); // "me" | user_id | "guest:<idx>"
   const [busy, setBusy] = useState(false);
 
-  const guests = players.filter((p) => !p.user_id);
-  const members = players.filter((p) => p.user_id && p.user_id !== userId);
 
   const save = async () => {
     const value = isFtIn ? ftInToInches(Number(feet) || 0, Number(inches) || 0) : Number(num);
@@ -322,7 +332,7 @@ function LogEntrySheet({ ctx, players, userId, myName, canLogOthers, onClose, on
         <div style={{ color: C.sage, fontSize: 11, marginBottom: 6 }}>Who?</div>
         <select value={who} onChange={(e) => setWho(e.target.value)} disabled={!canLogOthers}
           style={{ ...inp, opacity: canLogOthers ? 1 : 0.7 }}>
-          <option value="me">Me ({myName})</option>
+          {me ? <option value="me">Me ({myName})</option> : null}
           {canLogOthers && members.map((m) => <option key={m.user_id!} value={m.user_id!}>{m.display_name}</option>)}
           {canLogOthers && guests.map((g, i) => <option key={`g${i}`} value={`guest:${i}`}>{g.display_name} (guest)</option>)}
         </select>
@@ -346,13 +356,16 @@ export function ContestHoleChip({ gameId, hole, players, userId, myName, canLogO
   const [openId, setOpenId] = useState<string | null>(null);
 
   const load = async () => {
+    const WHY = "the Side contests panel on the same page says it; this asks again on every hole";
     // bounded: one game's contests
-    const { data: cs } = await supabase.from("game_contests").select("*").eq("game_id", gameId);
-    const apply = ((cs || []) as Contest[]).filter((c) => c.holes.includes(hole));
+    const cs = (await quiet<any>(supabase.from("game_contests").select("*").eq("game_id", gameId), WHY))?.data as Contest[] | null;
+    if (!cs) return;
+    const apply = (cs as Contest[]).filter((c) => c.holes.includes(hole));
     if (!apply.length) { setRows([]); return; }
     // bounded: one game's contest entries
-    const { data: es } = await supabase.from("game_contest_entries").select("*").in("contest_id", apply.map((c) => c.id));
-    const all = (es || []) as ContestEntry[];
+    const es = (await quiet<any>(supabase.from("game_contest_entries").select("*").in("contest_id", apply.map((c) => c.id)), WHY))?.data as ContestEntry[] | null;
+    if (!es) return;
+    const all = es as ContestEntry[];
     setRows(apply.map((c) => ({ contest: c, entries: all.filter((e) => e.contest_id === c.id) })));
   };
   useEffect(() => { load(); }, [gameId, hole]);
@@ -362,7 +375,7 @@ export function ContestHoleChip({ gameId, hole, players, userId, myName, canLogO
   return (
     <div style={{ marginTop: 14, display: "flex", flexDirection: "column", gap: 8 }}>
       {rows.map(({ contest, entries }) => {
-        const board = contestLeaderboard(contest, entries).find((w) => w.hole === hole);
+        const board = contestLeaderboard(contest, counting(entries, players)).find((w) => w.hole === hole);
         const best = board?.best || null;
         const open = openId === contest.id;
         return (
@@ -375,10 +388,10 @@ export function ContestHoleChip({ gameId, hole, players, userId, myName, canLogO
                   {best ? <>best <b style={{ fontFamily: "Georgia, serif" }}>{fmtContestValue(contest.unit, best.value)}</b> — {best.player_name}</> : "no entries yet — be the first"}
                 </div>
               </div>
-              <button onClick={() => setOpenId(open ? null : contest.id)}
+              {loggable(players, userId, canLogOthers).first ? <button onClick={() => setOpenId(open ? null : contest.id)}
                 style={{ background: C.green, color: "#EAF3EC", border: "none", borderRadius: 8, padding: "6px 11px", fontWeight: 800, fontSize: 12, cursor: "pointer" }}>
                 {open ? "Close" : "Log ›"}
-              </button>
+              </button> : null}
             </div>
             {open && <InlineLog contest={contest} hole={hole} players={players} userId={userId} myName={myName} canLogOthers={canLogOthers}
               onSaved={async () => { setOpenId(null); await load(); }} />}
@@ -394,9 +407,8 @@ function InlineLog({ contest, hole, players, userId, myName, canLogOthers, onSav
 }) {
   const isFtIn = contest.unit === "ft_in";
   const [feet, setFeet] = useState(""); const [inches, setInches] = useState(""); const [num, setNum] = useState("");
-  const [who, setWho] = useState("me"); const [busy, setBusy] = useState(false); const [err, setErr] = useState<string | null>(null);
-  const guests = players.filter((p) => !p.user_id);
-  const members = players.filter((p) => p.user_id && p.user_id !== userId);
+  const { me, members, guests, first } = loggable(players, userId, canLogOthers);
+  const [who, setWho] = useState(first); const [busy, setBusy] = useState(false); const [err, setErr] = useState<string | null>(null);
   const li: React.CSSProperties = { ...inputStyle, padding: "8px 12px" };   // 212.9: was cream text on white — unreadable
 
   const save = async () => {
@@ -426,7 +438,7 @@ function InlineLog({ contest, hole, players, userId, myName, canLogOthers, onSav
       )}
       {canLogOthers && (members.length > 0 || guests.length > 0) && (
         <select value={who} onChange={(e) => setWho(e.target.value)} style={li}>
-          <option value="me">Me ({myName})</option>
+          {me ? <option value="me">Me ({myName})</option> : null}
           {members.map((m) => <option key={m.user_id!} value={m.user_id!}>{m.display_name}</option>)}
           {guests.map((g, i) => <option key={`g${i}`} value={`guest:${i}`}>{g.display_name} (guest)</option>)}
         </select>

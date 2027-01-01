@@ -3,21 +3,24 @@
 // a team selector on the right (No team · Team 1 … · New team; full teams can't be picked) — and a summary of the teams
 // below: players, and the team handicap by the game's method (USGA: the working; agreed: a box). Empty teams disappear
 // when their last player moves. "Make balanced teams of 2 / 3 / 4" is a shortcut. Captains only: each player is their
-// own team. (A Ryder Cup scramble builds its matches in Setup → Groups — 212.5.) Saving also sets tee groups.
+// own team. (In Manage Game a Ryder Cup scramble builds its matches in Groups — 212.5, components/game/scramble-tee-groups.) Saving also sets tee groups.
+import { askConfirm } from "@/components/confirm";
 import { noSplit } from "@/lib/no-split";
-import { playerTeams, TeamTag } from "@/components/game/team-tag";
+import { playerTeams, TeamHead, TeamTag } from "@/components/game/team-tag";
 import React, { useState } from "react";
 import { sortByName } from "@/lib/names";
 import { C } from "@/lib/golf";
 import { btn, inputStyle } from "@/components/ui";
 import { chBasis, pkey, scrambleMethodOf } from "@/lib/game-shape";
 import { scrambleTeamHandicap, customAllowanceFor } from "@/lib/scramble";
-import { balanceScrambleTeams, scrambleSetupProblem, scrambleTeeGroups, teamNameOf, versusNamed, storedName, cupScrambleMatches, cupSideNames, SCRAMBLE_GROUP_MAX, type ScrambleGroup } from "@/lib/scramble-teams";
+import { balanceScrambleTeams, scrambleSetupProblem, scrambleTeeGroups, teamNameOf, versusNamed, storedName, cupScrambleMatches, cupSideNames, currentMatchTees, SCRAMBLE_GROUP_MAX, type ScrambleGroup } from "@/lib/scramble-teams";
 import { defaultScrambleSize } from "@/lib/one-step-create";
 import { SCRAMBLE_METHOD_LABEL, scrambleMethodText } from "@/lib/scramble-method";
 import type { Game, Player } from "@/lib/game-types";
 import { lowdownCountOf, lowdownSetupProblem, lowdownSubtitle, sittersFor, lowdownModeOf } from "@/lib/lowdown";
 import { GroupTime, MissingGroupTimes } from "@/components/game/group-times";
+import { TeamTeeGroup, SplitNote, WhoGoesOut, ridersOf } from "@/components/game/scramble-tee-groups";
+import { cupTeamSize } from "@/lib/structure-ops";
 
 type Slot = { groupId: string; side: "a" | "b"; name: string; nick: boolean; members: string[]; hcp: number | null; matchName: string | null };
 
@@ -35,17 +38,21 @@ function slotsOf(groups: ScrambleGroup[], mode: "field" | "match", sideNames: [s
   return out;
 }
 
-export function ScrambleTeamsBuilder({ game, players, readOnly, onSave, teamSize: pickedSize, onSetPlaysAlong }: {
+export function ScrambleTeamsBuilder({ game, players, readOnly, onSave, teamSize: pickedSize, onSetPlaysAlong, startOwn, askFirst }: {
   game: Game; players: Player[]; readOnly: boolean; onSave: (groups: ScrambleGroup[]) => Promise<void> | void;
   /** 212.186: a player who plays along — on the course on their own card, on no team; the toggle after each name */
   onSetPlaysAlong?: (p: Player, next: boolean) => Promise<void>;
   /** 212.142: the team size picked on Format (Create's draft); Manage Game reads the game's own (or the teams') */
   teamSize?: 1 | 2 | 3 | 4 | null;
+  /** 212.211: the teams came from the Cup's captains, so open on "Pick my own", not on "Balanced by handicap" */
+  startOwn?: boolean;
+  /** 212.211: teams already saved, or set by the captains: Rebalance asks before it replaces them */
+  askFirst?: boolean;
 }) {
   const [busy, setBusy] = useState(false);
   // 212.142 (owner: "Balanced by handicap" or "pick my own" — no re-sizing here): balanced shows the teams and a
   // Rebalance at the same size; "Pick my own" adds each player's team selector
-  const [pickOwn, setPickOwn] = useState(false);
+  const [pickOwn, setPickOwn] = useState(!!startOwn);
   const [renaming, setRenaming] = useState<string | null>(null);
   // 212.141: the Lowdown builds its teams here too — own ball, so no team handicap: "Best 2 of 3", and each player's
   // sit-out holes when uneven teams rotate (the line-up order IS the rotation order)
@@ -66,6 +73,7 @@ export function ScrambleTeamsBuilder({ game, players, readOnly, onSave, teamSize
   const cup = Array.isArray(game.teams) && game.teams.length === 2 ? cupSideNames(game) : null;
   // 212.184 / 212.195: the Cup side after the name. A club game's own teams are what this screen picks — each row's selector says it
   const sideOf = cup ? playerTeams(game, players) : () => null;
+  const bySideThenName = (ps: Player[]) => { const at = (p: Player) => (sideOf(p)?.key ?? "~") === game.teams?.[0]?.key ? 0 : sideOf(p) ? 1 : 2; return [...sortByName(ps)].sort((x, y) => at(x) - at(y)); };
   const nameOfKey = (k: string) => byKey.get(k)?.display_name;
   const slots = slotsOf(groups, mode, mode === "match" ? cup : null, nameOfKey);
   const slotOf = (key: string) => slots.findIndex((t) => t.members.includes(key));
@@ -124,7 +132,8 @@ export function ScrambleTeamsBuilder({ game, players, readOnly, onSave, teamSize
     let k = 0;
     return next.map((g) => versusNamed(g, g.a.length ? nicks[k++] ?? null : null, g.b.length ? nicks[k++] ?? null : null));
   };
-  const balance = () => {
+  const balance = async () => {
+    if (askFirst && groups.length && !(await askConfirm({ title: "Replace the teams?", message: "The teams set now are replaced with new ones, balanced by handicap.", confirmLabel: "Replace", cancelLabel: "Keep them", danger: true }))) return;
     const tp = live.map((p) => ({ key: pkey(p), ch: ch(p) }));
     // a Ryder Cup game: teams within each side, side v side, at the session's size
     const next = cup && mode === "match"
@@ -161,6 +170,9 @@ export function ScrambleTeamsBuilder({ game, players, readOnly, onSave, teamSize
     const saved = [...g.a, ...g.b].map((k) => byKey.get(k)?.tee_group).filter((x): x is number => typeof x === "number");
     return saved.length ? Math.min(...saved) : plan.get(g.id) ?? 1;
   };
+  // 212.210: team v team — the tee group of each team, apart from its match
+  const tees = !lowdown && mode === "match" ? currentMatchTees(groups, (k) => byKey.get(k)?.tee_group, cupTeamSize(game)) : null;
+  const sideName = (m: ScrambleGroup, s: "a" | "b") => slots.find((t) => t.groupId === m.id && t.side === s)?.name ?? "Team";
   const teamSize = (g: ScrambleGroup) => g.a.length + g.b.length;
   const nameOfGroup = (g: ScrambleGroup) => slots.find((t) => t.groupId === g.id)?.name ?? g.name;
   const current = new Map(teams.map((g) => [g.id, groupOf(g)]));
@@ -224,12 +236,15 @@ export function ScrambleTeamsBuilder({ game, players, readOnly, onSave, teamSize
       {pickOwn || captains || live.some((p) => slotOf(pkey(p)) < 0) || out.length ? (<>
       <div style={{ color: C.gold, fontSize: 11, fontWeight: 800, letterSpacing: 1, marginTop: 14 }}>PLAYERS</div>
       <div data-scramble-players style={{ background: C.greenLight, borderRadius: 12, padding: "8px 12px", marginTop: 6 }}>
-        {sortByName(live).map((p, i) => {   /* 212.48: alphabetical by first name */
-          const k = pkey(p), at = slotOf(k);
+        {/* 212.48: alphabetical by first name. 212.216: a Cup game lists each side under its name */}
+        {bySideThenName(live).map((p, i, all) => {
+          const k = pkey(p), at = slotOf(k), side = sideOf(p), head = cup && (i === 0 || sideOf(all[i - 1])?.key !== side?.key) ? side ?? { name: "Not on a team", colour: C.sage } : null;
           return (
-            <div key={p.id} data-scramble-player={p.display_name} style={{ display: "flex", alignItems: "center", gap: 10, marginTop: i ? 8 : 0, paddingTop: i ? 8 : 0, borderTop: i ? `1px solid ${C.borderGreen}` : "none" }}>
+            <React.Fragment key={p.id}>
+            {head ? <TeamHead team={head} style={{ marginTop: i ? 14 : 4, marginBottom: 6 }} /> : null}
+            <div data-scramble-player={p.display_name} style={{ display: "flex", alignItems: "center", gap: 10, marginTop: i && !head ? 8 : 0, paddingTop: i && !head ? 8 : 0, borderTop: i && !head ? `1px solid ${C.borderGreen}` : "none" }}>
               <span style={{ flex: 1, minWidth: 0, color: C.cream, fontSize: 13.5, fontWeight: 700 }}>
-                {p.display_name}<TeamTag team={sideOf(p)} /><span style={{ display: "block", color: C.sage, fontSize: 11, fontWeight: 500 }}>course hcp {ch(p).toFixed(1)}</span>
+                {p.display_name}<span style={{ display: "block", color: C.sage, fontSize: 11, fontWeight: 500 }}>course hcp {ch(p).toFixed(1)}</span>
               </span>
               {!readOnly && onSetPlaysAlong ? (
                 <button data-plays-along={p.display_name} aria-pressed={false} title="Plays along: on the course on their own card, on no team" disabled={busy}
@@ -246,6 +261,7 @@ export function ScrambleTeamsBuilder({ game, players, readOnly, onSave, teamSize
                 </select>
               )}
             </div>
+            </React.Fragment>
           );
         })}
         {/* 212.33: no-shows — not playing; one tap takes them off their team (they can't be put on one) */}
@@ -318,11 +334,14 @@ export function ScrambleTeamsBuilder({ game, players, readOnly, onSave, teamSize
                     style={{ ...inputStyle, width: 110 }} />
                 </label>
               ) : null}
+              {tees ? <TeamTeeGroup matches={groups} tees={tees} teamKey={`${t.groupId}:${t.side}`} label={groups.length > 1 ? `${t.name}, ${groups.find((g) => g.id === t.groupId)?.name ?? ""}` : t.name} disabled={readOnly || busy} nameOf={sideName} riders={ridersOf(players)} onSave={(next) => void save(next)} /> : null}
             </div>
+            {tees && t.side === "b" && tees.get(`${t.groupId}:a`) != null && tees.get(`${t.groupId}:a`) !== tees.get(`${t.groupId}:b`) ? <SplitNote /> : null}
           </React.Fragment>
         );
       })}
 
+      {tees ? <><MissingGroupTimes groups={Math.max(0, ...tees.values())} /><WhoGoesOut matches={groups} tees={tees} players={players} nameOf={sideName} /></> : null}
       {showGroups ? (
         <div data-scramble-groups>
           <div style={{ color: C.gold, fontSize: 11, fontWeight: 800, letterSpacing: 1, marginTop: 16 }}>GROUPS ON THE COURSE</div>

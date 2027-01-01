@@ -96,7 +96,7 @@ for (let t = 0; t < CASES; t++) {
     } else {
       // derived still halves on a nine
       const full = chBasis({ ...p, course_handicap_source: "derived" } as never, par, 18);
-      ok(`t${t} derived halves on a nine`, n !== 9 || Math.abs(ch - full / 2) < 1e-9);
+      ok(`t${t} derived is about half on a nine`, n !== 9 || Math.abs(ch - full / 2) <= 0.05 * 155 / 113 + 1e-9);   // 212.213: the half index is rounded to a tenth
     }
 
     // 7 — every basis reads the same figure this player scores off

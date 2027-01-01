@@ -59,14 +59,16 @@ export function WaitingForApproval({ gate }: { gate: Extract<AccountGateState, {
 }
 
 export function AccountUnavailable({ reason }: { reason?: string | null }) {
-  const suspended = reason === "suspended";
+  const suspended = reason === "suspended", merged = reason === "merged";
   return (
     <div data-gate="unavailable" style={{ ...wrap, textAlign: "center" }}>
-      <div style={{ fontSize: 40 }}>{suspended ? "🚫" : "🔁"}</div>
-      <h2 style={h2}>{suspended ? "Account suspended" : "This account isn't used any more"}</h2>
+      <div style={{ fontSize: 40 }}>{merged ? "🔁" : "🚫"}</div>
+      <h2 style={h2}>{suspended ? "Account suspended" : merged ? "This account isn't used any more" : "This account can't be used"}</h2>
       <p style={p}>{suspended
         ? "Your access to Birdie Num Num has been suspended. If you think this is a mistake, contact the app administrator."
-        : "This Google account is no longer used for Birdie Num Num. Sign in with the Google account you normally use — your rounds and clubs are there."}</p>
+        : merged ? "This Google account is no longer used for Birdie Num Num. Sign in with the Google account you normally use — your rounds and clubs are there."
+        // 212.221: a stranger whose sign-up was rejected was told his rounds and clubs were waiting under another account
+        : "This Google account can't be used for Birdie Num Num. If you have another account here, sign in with that one. If you think this is a mistake, contact the app administrator."}</p>
       {!suspended ? <button type="button" style={{ ...btn(true), fontSize: 15 }} onClick={() => switchGoogleAccount()}>Sign in with another Google account</button> : null}
     </div>
   );

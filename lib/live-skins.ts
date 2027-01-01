@@ -11,7 +11,8 @@
 import { skinsTotals, membersOf } from "./game-results";
 import { computeTeamBestBallSkins, resultHoles } from "./golf";
 import { shapeOf, skinsTieOf } from "./game-shape";
-import type { Game, Player } from "./game-types";
+import { appGame } from "./live-game";
+import type { Player } from "./game-types";
 
 export type LiveSkinsGame = {
   game_type: string; skins_mode?: string | null; teams: { key: string; name: string }[] | null;
@@ -28,16 +29,9 @@ export type LiveSkins = {
 
 export function liveSkins(game: LiveSkinsGame, players: LiveSkinsPlayer[], pairings: { a: string | null; b: string | null }[],
   foursomes: { id: string; name: string; a: (string | null)[]; b: (string | null)[] }[]): LiveSkins {
-  const ids = (xs: (string | null)[]) => xs.filter((x): x is string => !!x);
-  const fs = (foursomes || []).map((f) => ({ id: f.id, name: f.name, a: ids(f.a || []), b: ids(f.b || []) }));
-  const g = {
-    ...game, teams: game.teams && game.teams.length ? game.teams : null,
-    pairings: (pairings || []).filter((p) => p.a && p.b) as { a: string; b: string }[],
-    foursomes: fs.length ? fs : null,
-  } as unknown as Game;
-  // live ids ARE the player keys (no user_id), and the feed's ch is the course handicap the app's chBasis would use
-  const ps = players.map((p) => ({ id: p.id, user_id: null, display_name: p.display_name, team: p.team, no_show: p.no_show || !!p.plays_along,
-    scores: p.scores || [], course_handicap: p.ch, course_handicap_source: p.course_handicap_source ?? null, handicap_index: null, start_hole: p.start_hole ?? null })) as unknown as Player[];
+  // 212.205: the feed's rows become the app's in one place (lib/live-game). Somebody playing along wins no skins.
+  const app = appGame({ game: game as never, players, pairings: pairings || [], foursomes: foursomes || [] }), g = app.game;
+  const ps = app.players.map((p) => ({ ...p, no_show: p.no_show || !!p.plays_along })) as Player[];
   const style = (shapeOf(g as never).skinsStyle ?? "individual") as LiveSkins["style"];
   const t = skinsTotals(g, ps);
   const holes = g.holes_meta?.length || 18;

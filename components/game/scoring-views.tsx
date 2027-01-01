@@ -1,6 +1,8 @@
 "use client";
+import { write } from "@/lib/db-write";
+import { hit, readOr } from "@/lib/db-read";
 import { matchHoles } from "@/lib/game-results";   // 212.149
-import { unplayedLabel, withPlayStart, sharedStartHole, playOrder, rowsInPlayOrder } from "@/lib/golf";   // 212.149: play order
+import { unplayedLabel, playOrder, rowsInPlayOrder, skinHoles } from "@/lib/golf";   // 212.149: play order
 import { noSplit } from "@/lib/no-split";
 import { HeadToHeadCard } from "@/components/game/head-to-head-card";
 import { askConfirm } from "@/components/confirm";
@@ -82,25 +84,27 @@ import {
   Avatar,
 } from "@/components/ui";
 import type { TrifectaRowSide } from "@/lib/golf";
-import type { Game, Player } from "@/lib/game-types";
+import { inTheGame, type Game, type Player } from "@/lib/game-types";
 import { singlesTeamStandings, foursomeTeamStandings, trifectaResults, membersOf, altShotInputsFor, fmtPoints } from "@/lib/game-results";
 import { teamAccent, teamColour, TEAM_COLOR_BY_NAME } from "@/lib/game-colors";
+import { TeamBar, TeamKey } from "@/components/game/team-tag";
 import { addPairing as nextPairingAdd, removePairing as nextPairingRemove, addFoursome as nextFoursomeAdd, removeFoursome as nextFoursomeRemove, renameFoursome as nextFoursomeRename, assignFoursomePlayer, unassignFoursomePlayer, deriveTeeGroupsFromFoursomes } from "@/lib/game-structure";
 
 const supabase = createClient();
 
-export function ScoreHistory({ gameId }: { gameId: string }) {
+export function ScoreHistory({ gameId, inTile = false }: { gameId: string; /** on a green tile the button needs its edge */ inTile?: boolean }) {
   const [open, setOpen] = useState(false);
   const [rows, setRows] = useState<any[] | null>(null);
   const [loading, setLoading] = useState(false);
   const toggle = async () => {
     const next = !open; setOpen(next);
-    if (next && rows === null) {
+    if (next) {   // 212.216: every time it is opened, so a correction just made is in it
       setLoading(true);
       // bounded: function returns at most 1,000 (latest edits, by design)
-      const { data } = await supabase.rpc("admin_score_audit", { p_game: gameId });
-      setRows(Array.isArray(data) ? data : []);
+      const data = await readOr(supabase.rpc("admin_score_audit", { p_game: gameId }), "Couldn't load the score history", null);
       setLoading(false);
+      if (!data) { setOpen(false); return; }   // closed again, so the next tap asks again
+      setRows(Array.isArray(data) ? data : []);
     }
   };
   const fmtVal = (v: number | null) => (v == null ? "—" : String(v));
@@ -108,7 +112,7 @@ export function ScoreHistory({ gameId }: { gameId: string }) {
   const fieldLabel: Record<string, string> = { score: "score", putts: "putts", penalties: "pen" };
   return (
     <div style={{ marginTop: 12 }}>
-      <button onClick={toggle} style={{ ...btn(false), fontSize: 12, padding: "8px 12px", width: "100%" }}>
+      <button onClick={toggle} style={{ ...btn(false), ...(inTile ? { border: `1px solid ${C.sage}`, minHeight: 44 } : null), fontSize: 12, padding: "8px 12px", width: "100%" }}>
         {open ? "▴" : "▾"} Score history
       </button>
       {open && (
@@ -119,7 +123,12 @@ export function ScoreHistory({ gameId }: { gameId: string }) {
             <div style={{ color: C.sage, fontSize: 13, lineHeight: 1.5 }}>No changes recorded yet. Edits are logged from when migration 0042 is applied onward.</div>
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: 320, overflowY: "auto" }}>
-              {rows.map((r) => (
+              {rows.map((r) => r.field === "reset" ? (   // 212.217: one line for a reset, whoever did it
+                <div key={r.id} data-score-reset style={{ display: "flex", alignItems: "baseline", gap: 8, fontSize: 12, color: C.gold, borderBottom: `1px solid ${C.green}`, paddingBottom: 4 }}>
+                  <span style={{ flex: 1, minWidth: 0, fontWeight: 700 }}>Scores reset</span>
+                  <span style={{ color: C.sage, fontSize: 11, whiteSpace: "nowrap" }}>{r.changed_by_name} · {fmtWhen(r.changed_at)}</span>
+                </div>
+              ) : (
                 <div key={r.id} style={{ display: "flex", alignItems: "baseline", gap: 8, fontSize: 12.5, color: C.cream, borderBottom: `1px solid ${C.green}`, paddingBottom: 4 }}>
                   <span style={{ color: C.gold, fontWeight: 700, minWidth: 64, whiteSpace: "nowrap" }}>H{r.hole_index + 1} {fieldLabel[r.field] || r.field}</span>
                   <span style={{ flex: 1, minWidth: 0 }}>{r.player_name}: <b>{fmtVal(r.old_value)} → {fmtVal(r.new_value)}</b></span>
@@ -144,6 +153,7 @@ export function SkinsView({ game, players, user, isCreator, mode, onChanged }: {
   const shortOf = shortNamer(players);
   const firstName = (uid: string) => shortOf(playerOf(uid), "—");
   const teamName = (key: string | null | undefined) => teams?.find((t) => t.key === key)?.name || "—";
+  const barOf = (key: string | null | undefined) => { const i = teams?.findIndex((t) => t.key === key) ?? -1; return i < 0 ? null : { name: teams![i].name, colour: teamColour(teams![i], i) }; };   // 212.216
   const skinPlayerOf = (uid: string): SkinPlayer | null => {
     const p = playerOf(uid);
     return p ? { id: pkey(p), name: p.display_name, gross: p.scores || [], ch: chBasis(p, game.course_par, game.holes_meta?.length), noShow: !!p.no_show || !!p.plays_along } : null;
@@ -303,13 +313,14 @@ export function SkinsView({ game, players, user, isCreator, mode, onChanged }: {
             <span style={{ color: "#F2C28A", fontSize: 13 }}>{carrying} unresolved skin{carrying > 1 ? "s" : ""} carrying across 1:1 skins matches</span>
           </div>
         )}
+        {isTeamSkins && teams ? <TeamKey teams={teams.map((t, i) => ({ name: t.name, colour: teamColour(t, i) }))} /> : null}
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
           {[...players].sort((a, b) => (totals[pkey(b)] || 0) - (totals[pkey(a)] || 0)).map((p) => {
             const n = totals[pkey(p)] || 0;
             return <div key={p.id} style={{ flex: 1, minWidth: 130, background: p.user_id === user.id ? C.greenMid : C.greenLight, borderRadius: 12, padding: "10px 14px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
               <span style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
                 <Avatar src={p.avatar_url} name={p.display_name} size={26} />
-                <span style={{ color: C.cream, fontWeight: 700, fontSize: 13, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.display_name}{p.user_id === user.id ? " (you)" : ""}{isTeamSkins && p.team ? ` · ${teamName(p.team)}` : ""}</span>
+                <span style={{ color: C.cream, fontWeight: 700, fontSize: 13, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{isTeamSkins ? <TeamBar team={barOf(p.team)} /> : null}{p.display_name}{p.user_id === user.id ? " (you)" : ""}</span>
               </span>
               <span style={{ color: n > 0 ? C.sage : C.cream, fontWeight: 800, fontSize: 20, fontFamily: "Georgia, serif", marginLeft: 8 }}>{fmtSkins(n)}</span>
             </div>;
@@ -318,7 +329,7 @@ export function SkinsView({ game, players, user, isCreator, mode, onChanged }: {
         {matchCards.map(({ idx, pa, pb, result }) => (
           <div key={idx} style={{ background: C.greenLight, borderRadius: 12, padding: 14, marginTop: 12, border: pa.id === myKey || pb.id === myKey ? `1px solid ${C.gold}` : "none" }}>
             <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
-              <div style={{ color: C.cream, fontWeight: 800, fontSize: 15 }}>{pa.name}{isTeamSkins ? ` (${teamName(playerOf(pa.id)?.team)})` : ""} <span style={{ color: C.sage, fontWeight: 500 }}>vs</span> {pb.name}{isTeamSkins ? ` (${teamName(playerOf(pb.id)?.team)})` : ""}</div>
+              <div style={{ color: C.cream, fontWeight: 800, fontSize: 15 }}>{isTeamSkins ? <TeamBar team={barOf(playerOf(pa.id)?.team)} /> : null}{pa.name} <span style={{ color: C.sage, fontWeight: 500 }}>vs</span> {isTeamSkins ? <TeamBar team={barOf(playerOf(pb.id)?.team)} /> : null}{pb.name}</div>
               <div style={{ flex: 1 }} />
               <div style={{ color: C.cream, fontWeight: 800, fontFamily: "Georgia, serif", whiteSpace: "nowrap" }}>{fmtSkins(result.skinsBySide[pa.id] || 0)}–{fmtSkins(result.skinsBySide[pb.id] || 0)}</div>
             </div>
@@ -346,19 +357,20 @@ export function SkinsView({ game, players, user, isCreator, mode, onChanged }: {
   // Fallback for old skins games that have not yet been configured with pairings.
   const nameById: Record<string, string> = {};
   players.forEach((p) => (nameById[p.id] = p.display_name));
-  const skinPlayers: SkinPlayer[] = players.map((p) => ({ id: p.id, name: p.display_name, gross: p.scores || [], ch: chBasis(p, game.course_par, game.holes_meta?.length) }));
+  const field = inTheGame(players);   // 212.206: whoever plays along wins no skins and isn't listed
+  const skinPlayers: SkinPlayer[] = field.map((p) => ({ id: p.id, name: p.display_name, gross: p.scores || [], ch: chBasis(p, game.course_par, game.holes_meta?.length), noShow: !!p.no_show }));
   const isSplit = game.skins_mode === "split";
-  const sh = withPlayStart(game.holes_meta || [], sharedStartHole(players));   // 212.149: carry-overs in play order
+  const sh = skinHoles(game, field, players);   // 212.149: carry-overs in play order
   const result = computeSkins(sh, skinPlayers, game.allowance_pct ?? 100, isSplit ? "split" : "carryover");
   const firstUndecided = playOrder(sh).map((i) => result.holes[i]).find((h) => !h.decided);
   const carrying = firstUndecided ? firstUndecided.carriedIn : result.carryAtEnd;
   const intoHole = firstUndecided ? firstUndecided.hole : null;
-  const totals = [...players].sort((a, b) => (result.skinsByPlayer[b.id] || 0) - (result.skinsByPlayer[a.id] || 0));
+  const totals = [...field].sort((a, b) => (result.skinsByPlayer[b.id] || 0) - (result.skinsByPlayer[a.id] || 0));
 
   return (
     <div style={{ marginTop: 18 }}>
       <Eyebrow>{`SKINS · ${isSplit ? "SPLIT" : "INDIVIDUAL"}${game.allowance_pct != null && game.allowance_pct !== 100 ? ` · ${game.allowance_pct}% ALLOWANCE` : ""}`}</Eyebrow>
-      <div style={{ color: C.sage, fontSize: 12, marginTop: 8 }}>{isSplit ? "Split skins — each hole is its own prize; a tie shares it evenly between the tied players, with no carryovers." : "Open Game setup to configure 1:1 pairings or team best-ball skins. Until then, this old game is shown as individual skins."}</div>
+      <div style={{ color: C.sage, fontSize: 12, marginTop: 8 }}>{isSplit ? "Split skins — each hole is its own prize; a tie shares it evenly between the tied players, with no carryovers." : "Each hole is its own prize; a tie carries it over to the next hole."}</div>
       {!isSplit && carrying > 0 && <div style={{ display: "flex", alignItems: "center", gap: 8, background: "#5A3210", border: `1px solid ${ORANGE}`, borderRadius: 10, padding: "8px 12px", marginTop: 10 }}><span style={{ color: ORANGE, fontSize: 18, fontWeight: 800 }}>↑</span><span style={{ color: "#F2C28A", fontSize: 13 }}>{carrying} skin{carrying > 1 ? "s" : ""} {intoHole ? `carrying into hole ${intoHole}` : "unclaimed (last hole tied)"}</span></div>}
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
         {totals.map((p) => {
@@ -369,8 +381,9 @@ export function SkinsView({ game, players, user, isCreator, mode, onChanged }: {
       <div style={{ marginTop: 16 }}>
         {result.holes.map((h) => {
           const won = h.decided && h.winnerId;
-          const tiedCarry = h.decided && !h.winnerId;
-          return <div key={h.hole} style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 4px", borderBottom: `1px solid ${C.greenLight}` }}><span style={{ width: 26, color: h.decided ? C.cream : C.sage, fontWeight: 700, fontSize: 13 }}>{h.hole}</span><span style={{ flex: 1, color: won ? C.cream : C.sage, fontSize: 13 }}>{won ? `${nameById[h.winnerId!] || "—"} · net ${h.netById[h.winnerId!]}` : tiedCarry ? (isSplit ? noSplit(`Split · ${(h.splitIds || []).map((id) => nameById[id] || "—").join(", ")}`) : "Tied — carries") : "Not played yet"}</span>{won ? <span style={{ background: C.greenLight, color: C.gold, fontSize: 12, padding: "3px 9px", borderRadius: 999 }}>{h.value} skin{h.value > 1 ? "s" : ""}</span> : tiedCarry ? (isSplit ? <span style={{ background: C.greenLight, color: C.sage, fontSize: 12, padding: "3px 9px", borderRadius: 999 }}>split</span> : <span style={{ background: "#5A3210", color: ORANGE, fontSize: 12, padding: "3px 9px", borderRadius: 999 }}>push →</span>) : <span style={{ color: C.faint, fontSize: 12 }}>{h.value} at stake</span>}</div>;
+          const nobody = h.decided && Object.values(h.netById).every((n) => n == null);   // 212.212: the game has ended and no one scored it
+          const tiedCarry = h.decided && !h.winnerId && !nobody;
+          return <div key={h.hole} style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 4px", borderBottom: `1px solid ${C.greenLight}` }}><span style={{ width: 26, color: h.decided ? C.cream : C.sage, fontWeight: 700, fontSize: 13 }}>{h.hole}</span><span style={{ flex: 1, color: won ? C.cream : C.sage, fontSize: 13 }}>{won ? `${nameById[h.winnerId!] || "—"} · net ${h.netById[h.winnerId!]}` : tiedCarry ? (isSplit ? noSplit(`Split · ${(h.splitIds || []).map((id) => nameById[id] || "—").join(", ")}`) : "Tied — carries") : nobody ? (isSplit ? "No scores — nobody wins it" : "No scores — carries") : "Not played yet"}</span>{won ? <span style={{ background: C.greenLight, color: C.gold, fontSize: 12, padding: "3px 9px", borderRadius: 999 }}>{h.value} skin{h.value > 1 ? "s" : ""}</span> : tiedCarry ? (isSplit ? <span style={{ background: C.greenLight, color: C.sage, fontSize: 12, padding: "3px 9px", borderRadius: 999 }}>split</span> : <span style={{ background: "#5A3210", color: ORANGE, fontSize: 12, padding: "3px 9px", borderRadius: 999 }}>push →</span>) : <span style={{ color: C.faint, fontSize: 12 }}>{h.value} at stake</span>}</div>;
         })}
       </div>
     </div>
@@ -380,7 +393,7 @@ export function SkinsView({ game, players, user, isCreator, mode, onChanged }: {
 
 type MatchDraft = { a: string; b: string };
 
-export function MatchSetupBuilder({ game, players, teams, blocked, blockedReason, onSave, onStartOver }: {   // 212.58: exported for the one-step Create flow
+export function MatchSetupBuilder({ game, players, teams, blocked, blockedReason, onSave, onStartOver, askFirst }: {   // 212.58: exported for the one-step Create flow
   game: Game;
   players: Player[];
   teams: { key: string; name: string }[] | null;
@@ -389,6 +402,8 @@ export function MatchSetupBuilder({ game, players, teams, blocked, blockedReason
   onSave: (pairings: MatchDraft[]) => Promise<void>;
   /** 212.60: clear every matchup (Create's draft offers it, as the Teams and Groups cards do). */
   onStartOver?: () => Promise<void>;
+  /** 212.211: matchups that are saved, or the captains': building new ones asks before it replaces them */
+  askFirst?: boolean;
 }) {
   const isTeam = !!(teams && teams.length === 2);
   const activePlayers = players.filter((p) => !p.no_show && !p.plays_along);   // 212.186
@@ -406,8 +421,8 @@ export function MatchSetupBuilder({ game, players, teams, blocked, blockedReason
 
   const playerByKey = (key: string) => players.find((p) => pkey(p) === key) || null;
   const playingHandicap = (p: Player) => applyAllowance(chBasis(p, game.course_par, game.holes_meta?.length), game.allowance_pct ?? 100);
-  // 212.184: the team after the name in the pickers too (each side's picker already lists only that team)
-  const optionLabel = (p: Player) => `${p.display_name}${isTeam && p.team ? ` · ${(teams || []).find((t) => t.key === p.team)?.name || p.team}` : ""} · PH ${playingHandicap(p)}`;
+  // 212.216: no team after the name — each picker sits under its team's name and lists only that team, and so do the unassigned
+  const optionLabel = (p: Player) => `${p.display_name} · PH ${playingHandicap(p)}`;
   const used = new Set(drafts.flatMap((pair) => [pair.a, pair.b]).filter(Boolean));
   const unassigned = activePlayers.filter((p) => !used.has(pkey(p)));
   const readyCount = drafts.filter((pair) => pair.a && pair.b && pair.a !== pair.b).length;
@@ -437,7 +452,8 @@ export function MatchSetupBuilder({ game, players, teams, blocked, blockedReason
     setDrafts(next);
     void persist(next);
   };
-  const buildBalanced = () => {
+  const buildBalanced = async () => {
+    if (askFirst && drafts.some((d) => d.a && d.b) && !(await askConfirm({ title: "Replace the matchups?", message: "The matchups set now are replaced with new ones.", confirmLabel: "Replace", cancelLabel: "Keep them", danger: true }))) return;
     const result = balancedOneVOne(
       activePlayers.map((p) => ({ id: pkey(p), team: p.team, playingHandicap: playingHandicap(p) })),
       isTeam ? [teams![0].key, teams![1].key] : undefined,
@@ -540,17 +556,17 @@ export function MatchView({
     const pairings = nextPairingAdd(game.pairings, aSel, bSel);
     if (pairings === game.pairings) return; // invalid or exact match already exists
     setBusy(true);
-    await supabase.from("games").update({ pairings }).eq("id", game.id);
+    const ok = await write(hit(supabase.from("games").update({ pairings }, { count: "exact" }).eq("id", game.id)), "Couldn't add that matchup");
+    setBusy(false);
+    if (!ok) return;
     setASel("");
     setBSel("");
-    setBusy(false);
     onChanged();
   };
   const removePairing = async (idx: number) => {
     if (!(await allowSetupMutation({ type: "set_pairings" }))) return;
     const pairings = nextPairingRemove(game.pairings, idx);
-    await supabase.from("games").update({ pairings }).eq("id", game.id);
-    onChanged();
+    if (await write(hit(supabase.from("games").update({ pairings }, { count: "exact" }).eq("id", game.id)), "Couldn't remove that matchup")) onChanged();
   };
 
   // ---- Team match play ----
@@ -562,7 +578,7 @@ export function MatchView({
   const useTeamPick = !!(teamA && teamB);
 
   if (mode === "setup") {
-    return <MatchSetupBuilder
+    return <MatchSetupBuilder askFirst
       game={game}
       players={players}
       teams={useTeamPick ? teams : null}
@@ -570,7 +586,7 @@ export function MatchView({
       blockedReason={matchupDecision.decision === "block" ? matchupDecision.reason : undefined}
       onSave={async (pairings) => {
         if (!(await allowSetupMutation({ type: "set_pairings" }))) return;
-        const { error } = await supabase.from("games").update({ pairings }).eq("id", game.id);
+        const { error } = await hit(supabase.from("games").update({ pairings }, { count: "exact" }).eq("id", game.id));
         if (error) { notifyError("Couldn't save those matchups — please try again."); return; }
         onChanged();
       }}
@@ -579,8 +595,7 @@ export function MatchView({
 
   const assignTeam = async (p: Player, key: string | null) => {
     if (!(await allowSetupMutation({ type: "set_team", player: p, team: key }))) return;
-    await supabase.from("game_players").update({ team: key }).eq("id", p.id);
-    onChanged();
+    if (await write(hit(supabase.from("game_players").update({ team: key }, { count: "exact" }).eq("id", p.id)), `Couldn't change ${p.display_name}'s team`)) onChanged();
   };
 
   // Running team points: each decided/leading pairing contributes to a team. Halved = ½ each.
@@ -1106,7 +1121,7 @@ export function FourballView({
 
   const saveFoursomes = async (next: typeof foursomes) => {
     if (!(await allowFoursomeMutation())) return;
-    const { error } = await supabase.from("games").update({ foursomes: next }).eq("id", game.id);
+    const { error } = await hit(supabase.from("games").update({ foursomes: next }, { count: "exact" }).eq("id", game.id));
     if (error) {
       notifyError(`Couldn't save the foursomes: ${error.message}`);
       return;
@@ -1115,7 +1130,8 @@ export function FourballView({
     // with the foursomes and there's no separate "Groups" step for four-ball.
     const groupOf = deriveTeeGroupsFromFoursomes(next);
     // 212.39: which players change group is decided by lib/structure-ops (moved verbatim)
-    await Promise.all(foursomeTeeGroupUpdates(players, groupOf).map((u) => supabase.from("game_players").update({ tee_group: u.tee_group }).eq("id", u.id)));
+    // one message, not one per player (the toast shows the same words once)
+    await Promise.all(foursomeTeeGroupUpdates(players, groupOf).map((u) => write(hit(supabase.from("game_players").update({ tee_group: u.tee_group }, { count: "exact" }).eq("id", u.id)), "The matchups were saved, but some players are still in their old group. Save them again")));
     onChanged();
   };
 

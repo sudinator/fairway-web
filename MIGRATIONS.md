@@ -168,7 +168,7 @@ Regenerate after shipping (adds new files, keeps ticks and the notes block):
 Confirm database-applied state with:
 `select id, applied_at from public.schema_migrations order by id;`
 
-Total: 251 migrations. Unchecked = not yet confirmed applied in this checklist.
+Total: 261 migrations. Unchecked = not yet confirmed applied in this checklist.
 
 ## Checklist (oldest → newest)
 
@@ -423,6 +423,16 @@ Total: 251 migrations. Unchecked = not yet confirmed applied in this checklist.
 - [ ] 0264_tee_time_changes.sql
 - [ ] 0265_cup_final_and_replace_player.sql
 - [ ] 0266_matchups_decide_matches.sql
+- [ ] 0267_waitlist_and_public_details.sql
+- [ ] 0268_scores_in_order_and_club_handicaps.sql
+- [ ] 0269_scramble_teams_in_their_own_groups.sql
+- [ ] 0270_format_names_in_notices.sql
+- [ ] 0271_nine_hole_handicaps.sql
+- [ ] 0272_club_admins_fix_scores.sql
+- [ ] 0273_club_story_at_nine.sql
+- [ ] 0274_cup_tee_times_takeover_resets.sql
+- [ ] 0275_friction_rounds_open.sql
+- [ ] 0276_side_contest_entries_in_the_game.sql
 
 <!-- NOTES:START -->
 

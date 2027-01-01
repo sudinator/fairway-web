@@ -27,7 +27,7 @@ const baseGame = (o: Partial<Game> = {}): Game => ({
 
 // Frozen pre-extraction implementations copied from 177.47 runtime logic.
 function oldFormatPatch(game: Game, next: Game["game_type"]): Record<string, unknown> {
-  const suggested = next === "fourball" || next === "trifecta" ? 85 : 100;
+  const suggested = next === "fourball" || next === "trifecta" ? 90 : 100;   // 212.215, 212.216: both 90 (were 85)
   const patch: Record<string, unknown> = { game_type: next, allowance_pct: suggested };
   if (next === "trifecta" && !game.team_score_mode) patch.team_score_mode = "best_ball";
   if (next === "trifecta" && game.trifecta_scoring !== "match") patch.trifecta_scoring = "match"; // 183.0: one rule; baseline mirrors it
@@ -87,7 +87,7 @@ for (const next of formats) {
 }
 
 const fbPatch = buildFormatPatch(baseGame({teams:null,foursomes:null}), "fourball");
-same(fbPatch, { game_type:"fourball", allowance_pct:85, teams:DEFAULT_TEAMS, foursomes:[] }, "fourball team structure is mandatory");
+same(fbPatch, { game_type:"fourball", allowance_pct:90, teams:DEFAULT_TEAMS, foursomes:[] }, "fourball team structure is mandatory");
 const asPatch = buildFormatPatch(baseGame({teams:null,foursomes:null}), "alt_shot");
 same(asPatch, { game_type:"alt_shot", allowance_pct:50, teams:DEFAULT_TEAMS, foursomes:[], leg_config:{scheme:"none",metric:"net",points:{}} }, "alternate shot team structure + side games off");
 

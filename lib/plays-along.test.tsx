@@ -12,6 +12,7 @@ import { colosseumMatchCountFor, inField } from "@/lib/colosseum";
 import { outOfPlay } from "@/lib/game-types";
 import { decideSetupChange } from "@/lib/game-setup-policy";
 import type { Game, Player } from "@/lib/game-types";
+import { skinsTotals } from "@/lib/game-results"; import { buildRecap } from "@/lib/game-recap"; import { liveResults } from "@/lib/live-results"; import { SkinsView } from "@/components/game/scoring-views";
 
 // --- the planned-match line -------------------------------------------------------------------------------------------
 const short = plannedMatchesLine(6, 5, ["Vikram"]);
@@ -82,5 +83,19 @@ ok(decideSetupChange({ game, players: ps, action: { type: "toggle_plays_along", 
   ok(JSON.stringify(flips) === JSON.stringify([["Raj", true], ["Lex", false]]), `tap = on, tap again = off (got ${JSON.stringify(flips)})`);
   const t2 = renderScreen(<CompactTeamEditor game={{ ...game, game_type: "fourball" } as Game} players={ps} onSetTeam={async () => {}} />);
   ok(!t2.el.querySelector("[data-plays-along]"), "no handler, no toggle (Manage Game's own card)");
+  // 212.206 (owner, Dec 29: "playing along by definition is not a part of any game being played so they win nothing"): individual
+  // skins on every surface. By hand: Raj takes every hole from Sam; Neil has the lowest card and only plays along.
+  const hm = Array.from({ length: 18 }, (_, i) => ({ n: i + 1, par: 4, si: i + 1 })), flat = (n: number) => Array(18).fill(n);
+  const sk = (id: string, name: string, n: number, along = false) => ({ id, user_id: `u-${id}`, display_name: name, team: null, tee_group: 1, no_show: false, plays_along: along, start_hole: along ? 10 : null, course_handicap: 0, course_handicap_source: "manual", handicap_index: 0, scores: flat(n), putts: [], fairways: [], penalties: [], sand: [] });
+  const field = [sk("r", "Raj", 4), sk("s", "Sam", 5), sk("n", "Neil", 3, true)] as unknown as Player[];
+  for (const mode of ["carryover", "split"]) {
+    const g = { id: "g", name: "G", course: "C", course_par: 72, game_type: "skins", skins_mode: mode, status: "ended", allowance_pct: 100, teams: null, foursomes: null, pairings: [], holes_meta: hm } as unknown as Game;
+    const t3 = skinsTotals(g, field); ok(t3.byPlayer["u-r"] === 18 && !t3.byPlayer["u-n"], `${mode}: Raj has all 18 skins, whoever plays along none (${JSON.stringify(t3.byPlayer)})`);
+    const rec = JSON.stringify(buildRecap(g, field)); ok(rec.includes("Raj won 18 skins") && !/Neil won|"name":"Neil"/.test(rec), `${mode}: the recap names Raj, and doesn't list Neil`);
+    const live = liveResults({ game: { ...g, teams: [] } as never, players: field.map((p) => ({ ...p, ch: 0 })) as never, pairings: [], foursomes: [] });
+    ok(live.skins["r"] === 18 && !live.skins["n"] && (live.carry?.carried.length ?? 0) === 0, `${mode}: the public link agrees`);
+    const v = renderScreen(<SkinsView game={g} players={field} user={{ id: "u-s" }} isCreator={false} mode="play" onChanged={() => {}} />), txt = v.el.textContent || "";
+    ok(txt.includes("Raj") && !txt.includes("Neil"), `${mode}: the Skins screen doesn't list him (${txt.slice(0, 160)})`);
+  }
   report("plays along (212.186)");
 })();

@@ -6,6 +6,9 @@ type SyncDeps = {
   backup: (rowId: string) => ScoreBundle | null;
   watermark: (rowId: string) => ScoreBundle | null;
   confirm: (rowId: string, bundle: ScoreBundle) => void;
+  /** 212.209: what was sent and not confirmed — the server may have it all the same (kept with the confirmed copy) */
+  unsure?: (rowId: string) => Partial<ScoreBundle> | null;
+  markUnsure?: (rowId: string, body: Partial<ScoreBundle>) => void;
   locked: (rowId: string) => boolean;
   paused: () => boolean;
   revision: () => void;
@@ -28,13 +31,17 @@ export function createGameScoreWriter(deps: SyncDeps) {
         const bundle = deps.backup(rowId);
         if (!bundle) { recordPhoneDiagnostic("sync.held", { phase: "missing", entityId: rowId }); return false; }
         const wm = deps.watermark(rowId);
-        const dirty = changedCols(bundle, wm);
+        // Undoing a tap back to the confirmed value looks like "nothing to send", but the undone one may have reached the server (its
+        // answer was lost, or it is still on its way). Such a column is sent until it is confirmed.
         const locked = deps.locked(rowId);
+        const unsure = (Object.keys(deps.unsure?.(rowId) ?? {}) as ScoreCol[]).filter((c) => !locked || c !== "scores");
+        const changed = changedCols(bundle, wm), dirty: ScoreCol[] = [...changed, ...unsure.filter((c) => !changed.includes(c))];
         const cols: ScoreCol[] = locked ? dirty.filter(c => c !== "scores") : dirty;
         if (!cols.length) { recordPhoneDiagnostic("sync.held", { phase: locked ? "locked" : "unchanged", entityId: rowId }); return dirty.length === 0; }
         deps.revision();
         recordPhoneDiagnostic("sync.start", { entityId: rowId, columns: cols.length });
         try {
+          deps.markUnsure?.(rowId, pickCols(bundle, cols));   // before the answer: the app may be closed while it waits
           if (!await deps.send(rowId, pickCols(bundle, cols), locked, clock)) { recordPhoneDiagnostic("sync.failed", { entityId: rowId }); return false; }
           deps.confirm(rowId, { scores: [], putts: [], fairways: [], penalties: [], sand: [], ...wm, ...pickCols(bundle, cols) });
           // A new tap while this request was in flight stays pending.

@@ -1,3 +1,4 @@
+import { typedForGame } from "./typed-for-game";
 import { courseHandicap } from "./golf";
 import { GAME_TYPES, type GameType } from "./game-shape";
 import { flightForIndex, type FlightBand } from "./flights";
@@ -140,12 +141,15 @@ export function buildGamePayload(o: GamePayloadOpts) {
  * saves can be pinned by a test (lib/create-behaviour.test) and reused by the one-step flow. No behaviour change.
  *
  * The handicap allowance a format starts at when it is chosen. Alternate shot is 50% of the partners' COMBINED course
- * handicaps — one ball in play, so half the strokes; four-ball and trifecta 85%; everything else 100%.
+ * handicaps — one ball in play, so half the strokes. Four-ball is match play: 90%, USGA Appendix C (212.215, owner,
+ * Dec 31; it was 85%, the figure for four-ball STROKE play). A trifecta is that four-ball plus two singles off one card: 90% too (212.216, owner:
+ * "yes 90% default works for Trifecta"). Everything else 100%.
+ * The one place these figures live: Create, a Ryder Cup session's game and Manage Game's format change all read them here.
  */
 export function defaultAllowanceFor(gameType: GameTypeOpt): number {
   // 212.141: a Lowdown's default is set from its scores-that-count and team size (lib/lowdown lowdownDefaultAllowance);
   // 90 here is its starting point — best 2 of 3, the Create screen's default.
-  return gameType === "alt_shot" ? 50 : gameType === "fourball" || gameType === "trifecta" ? 85 : gameType === "lowdown" ? 90 : 100;
+  return gameType === "alt_shot" ? 50 : gameType === "fourball" || gameType === "trifecta" || gameType === "lowdown" ? 90 : 100;
 }
 
 /** 212.141: the Lowdown settings Create saves (undefined for every other format). */
@@ -312,6 +316,9 @@ export function buildPlayerRows(o: PlayerRowsOpts) {
   });
   });
   const rows = [...rosterRows, ...guestRows];
+  // 0268: an index typed here for another member is for this game. On every row or on none: a list with gaps saves the gaps as null.
+  const typed = new Set(o.groupRoster.filter((p) => p.id !== o.userId && typedForGame(o.hcpOverrides[p.id] ?? null, p.handicap_index)).map((p) => p.id));
+  if (rows.some((r) => r.user_id && typed.has(r.user_id))) rows.forEach((r) => { (r as any).handicap_set_for_game = !!r.user_id && typed.has(r.user_id); });
   // 4 or fewer players tee off together — default everyone to one group (organizer
   // can still split them manually). Bigger rosters start ungrouped for assignment.
   if (rows.length <= 4) rows.forEach((r) => { (r as any).tee_group = 1; });

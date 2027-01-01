@@ -92,7 +92,13 @@ Three figures, three sources, deliberately kept apart. GHIN is the source of tru
 their number; the running index exists to converge with it over time.
 
 - **Handicap index.** The player's profile holds the number they entered (GHIN). A game copies it onto the player's
-  row when the game is created or the player joins; the organizer can change it for that game. Every game screen,
+  row when the game is created or the player joins; the organizer can change it for that game. **Who decides (212.209,
+  owner Dec 30):** the CLUB handicap (the profile) is changed by the member, a club admin of a club they are active in
+  (Clubs → member list, `set_member_handicap`: the member is told, and it applies in all their clubs), or a system admin.
+  The GAME handicap is the organizer's: what they type for somebody else stays in that game (`handicap_set_for_game`) and
+  never reaches a profile, even when the organizer is also a club admin. "Refresh handicaps from the club" ticks what is
+  out of date and lists what was set for this game apart, unticked. Changing a club handicap never changes a game that is
+  already set up. Every game screen,
   the line-up page, the recap and the emails read the ROW, never the profile — the handicap for a game is the one at
   the time it was set up, as modified. The dashboard's running index is computed from rounds and is never used by a game.
 - **Course handicap.** ONE accessor for a live player: `courseHandicapOf` / `hasCourseHandicap` (lib/game-shape),
@@ -119,8 +125,22 @@ their number; the running index exists to converge with it over time.
   an orphan is retired with a note in the release.
 
 ## Data safety
-8. **Never blank a screen on a query error.** A failed/empty query must not delete data or drop the user
-   onto a blank/new screen. Degrade gracefully (keep prior state, show a message). — manual
+8. **A failed database request is always made known (owner, Dec 29, 2026).** "If a database request fails this must be
+   made known to the user." It covers every read, write and server function a person's
+   screen depends on, and the app's own server calls (`fetch` does not throw on a server error: check the answer). — `ci/check_db_errors.cjs` fails the
+   build on any request whose failure nobody hears; `lib/failures-shown.test.tsx` refuses each request real screens make, one at a time
+   - **Writes.** Say what failed and what to do, beside the button or as a toast, through the shared helper
+     (lib/db-write `write` / `writeAll`). Put back anything the screen changed ahead of the save. Never say "Saved",
+     notify another person or write the activity log until the server has confirmed it. An update or delete that must hit
+     a row also asks for the row back: a refusal by the security rules returns NO error, only zero rows.
+   - **Reads.** "Nothing here" appears only after a read that succeeded. Otherwise keep the last good copy and say
+     "Couldn't refresh · Try again."; with no copy, "Couldn't load … · Try again.". A failed or empty query must not
+     delete data or drop the user onto a blank or different screen.
+   - **Acting on a failed read.** An action that depends on a list waits until that list has been read. Never save
+     anything built from a read that failed.
+   - **A lost reply is not a refusal.** When a write's outcome is unknown, check the real state before asking for a retry.
+   - **May stay quiet, with a comment saying why:** the activity log, usage analytics, "last active", the remembered
+     club, and a small notice to one other person. Nothing a person asked for, and never a results announcement.
 8a. **Ryder Cup deletion is format-aware and atomic.** Delete the Ryder Cup, its sessions, and every
     linked game in one permission-checked database operation. Preserve posted personal rounds only
     for own-ball formats (Four-Ball and Singles); remove posted Alternate Shot rounds because they
@@ -326,6 +346,11 @@ run any new migration manually in the Supabase SQL editor (see MIGRATIONS.md).
 
 22. **Assertion-count baseline changes are deliberate.** When a release intentionally adds or removes test assertions, update `ci/test_assertion_baseline.json` in the same release only after reconciling the counts against the actual test report; never weaken or bypass the ratchet. — CI (`ci/check_test_assertions.py`)
 ## Alternate Shot scoring surface (178.14)
+- **Every save of a score waits its turn and is numbered (212.209, owner Dec 30: "ensure this doesn't happen again").** One line per
+  player's card (lib/game-score-sync) and per team hole (lib/team-score-sync): the next save goes when the last is answered and sends
+  the newest entry; the phone's copy goes only when the answer is for exactly what it holds. Each save carries a number
+  (lib/save-numbers) and the database ignores an older one from the same scoring device (0268 `score_save_is_late`), solo rounds
+  included. A new format saves through one of these lines, never by itself: ci/check_score_saves.cjs fails the build otherwise.
 - Alternate Shot is **one ball per side**. User-facing scorecards must render a side/team as the scoring entity, never duplicated partner rows as separate player scores.
 - The score-entry title must use the team/side identity and the canonical side playing handicap; per-hole net uses the side's relative match strokes.
 - Alternate Shot has no individual personal scorecard and no individual six-hole/low-net/Stableford side-game leaderboard. Database fan-out to both partner rows is persistence only and must remain invisible as individual scoring.
@@ -363,10 +388,13 @@ run any new migration manually in the Supabase SQL editor (see MIGRATIONS.md).
 ## Unfinished matches (212.198, owner, Dec 27)
 - When a game is ended, a match with **at least 9 holes played counts as it stands** (2 up after 14 = won 2 up; level = halved). Fewer than 9: **no result** — nobody wins, nothing is halved, no record is kept, and in a Ryder Cup its points leave the total, so the score needed to win drops. Same rule in and out of a Cup, every match format. A nine-hole game needs all nine (or a lead that can't be caught).
 - A match between two tee groups (a Colosseum's, singles across groups) is the holes **both** groups played. Within one group, a score missing on a hole the group played still loses it (212.143).
+- **A team v team scramble's matches and tee groups are separate** (212.210, owner). `games.foursomes` says who plays whom; `game_players.tee_group` who goes out together. Never work one out from the other. Tee groups come from `lib/scramble-teams` `matchTeeGroups` (a team never splits, at most 4 in a group, the organizer's pick wins where it fits). Results use `lib/scramble` `scrambleMatchHoles`: teams in different groups are scored over the holes both have played. A card takes scores only for the teams in its own group.
 - One place decides: `matchCloseoutStatus` (lib/golf) with `closed`; `lib/game-matches` is the one list of a game's matches. Never re-derive "decided" from thru and lead. Applies to past games too (nothing is stored).
 - **A Ryder Cup ends by itself** (212.199, 0265): schedule locked and the last session's game ended. The database owns `competitions.status`; the app never sets it. Reopening a game, unlocking, or adding a session puts it back in progress. Each player is told once (type cup_final), and again only if the result changes. Words come from lib/cup-report (`cupState`, `cupScoreLine`): never write "won" from a lead.
 - **Nobody types a Cup session's match count** (212.200, 0266): it comes from the two teams when the session is added, then the matchups, then the game. Create never blocks because the number differs; it says what the Cup total becomes. With the schedule locked the count still follows, logged, until the session's first score (after that it can only go down). Points for each match stay the organizer's, per session, and stay locked.
 - **Removing a matchup**: the organizer any of them; a captain only one the other side hasn't filled. A half-filled matchup stops Create: finish it or remove it.
+- **A session's game is made of the captains' matchups, in every format** (212.211): `planToLineup` hands over `matches`; Create never suggests teams over them.
+- **Nothing already set is replaced or cancelled on one tap** (212.211): making matchups or teams again, or cancelling a tee time, asks first (`askConfirm`).
 - **Replace a player** (0265 `replace_game_player`) works until the first score and is one step: never remove-then-add, which loses the matchup.
 - Group n plays the nth tee time, in the order entered (components/game/group-times; 0264 in notices).
 
@@ -419,9 +447,59 @@ with a migration or SQL test, say so in the hand-off. 212.124 shipped after skip
 
 ## Scoring take-over and net bases (212.150, owner Dec 13, 2026)
 
-- **One scorer per tee group.** The organizer or a system admin may take over a group's scoring on a live game, fix it, and hand it back. While held, only the holder can save that group's scores (server-enforced, 0248). Members' own stats stay theirs.
+- **Say the team once** (212.216, owner Dec 31): as a heading, a column, or a side of a match that always has the same team on the left. The team's name after a player's name (TeamTag) is only for a list that mixes both teams and can't be split; a ranking of both teams has the colour in front of the name and a key above (TeamBar, TeamKey).
+- **No course handicap before a tee is picked** (212.216): tee times and their WhatsApp summary show the index.
+- **Who can fix a score** (212.216, owner Dec 31: "it is after all their club"): the organizer, a system admin, and an active club admin of the game's own club (0272). Live: by taking over the group. Ended: directly, with Correct scores on (0272 refuses an admin's save without it, so scores a phone kept offline can't change a finished result), and they can post the rounds again; the organizer is told when they do. Club admins see all of their club's games in the Games list. Scores, stats and the round clock only, never handicaps, tees, teams or settings; always in the score history under their own name.
+- **A round that came from a game is corrected in the game** (212.221), by the organizer, a club admin or a system admin with Correct scores, never on the round alone: the result, the card and the posted round must say the same.
+- **A name in a game stays the name it was played under** (0233, 212.77). A member's new name shows on his profile, in his club and in games made afterwards.
+- **Joining with a code** brings the member's handicap in BNN and the organizer's tee (212.221, lib/join-game); he is only asked when BNN has no handicap for him.
+- **A Ryder Cup tee time is for the Cup's players only** (212.217, owner Dec 31): no guests, and there is one kind of it: a club tee time is made the Cup's on Tee Times (Edit, "A Cup"), after a question that names who comes off (0274).
+- **A list offers only what may be chosen** (owner, Jan 1). Its test has something in the data that must not be offered, and compares the whole list. A side contest result: players in the game. A guest's host: a member playing in the game.
+- **Add session lists only this Cup's own tee times that are still to be played** (212.221, owner Jan 1). Never a club or invite-only tee time, a past one, one whose game exists (finished or not, whatever its date), or one another session uses. Editing a session always keeps its own in the list.
+- **Whoever keeps the card now, their card stands** (212.217, owner Dec 31): anybody in the group may take over, without asking. The old phone's unsent scores for it are dropped to the recovery copy (`handOverBackup`, lib/draft), never merged and never compared by time.
+- **A round's strokes are out of 18 unless it is a nine** (212.217): on 10 to 17 holes each hole has the strokes of its own stroke index; points are those scored, never scaled up, with the hole count beside them. `allocateStrokes` completes the list; a new screen that shows a round goes into lib/one-round-every-screen.test.ts.
+- **Season standings compare like with like** (212.217): best gross and average points over 18-hole games only.
+- **A failed list says why** (212.220, owner Dec 31): `loadFailureReason` in lib/errors; never "check your signal" for a fault of the app's own. A table without an `id` needs its key in ORDER (lib/fetch-all).
+- **One scorer per tee group.** The organizer, a system admin or a club admin of the game's club may take over a group's scoring on a live game, fix it, and hand it back. While held, only the holder can save that group's scores (server-enforced, 0248). Members' own stats stay theirs.
 - **Recap nets are at the game's allowance** (the playing handicap — course handicap × allowance, rounded once, as the matches). Standout rounds stay at the full course handicap.
 - **A game round's email is at the game's allowance throughout** (net, position, net birdies, scorecard) and adds the net at the full course handicap; a solo round or 100% game is at the full course handicap and says so. The email's change fingerprint keeps the full-handicap figures.
 - **Rounds, the dashboard, personal bests and Season standings are at the full course handicap.** Beside a game's net, the net personal best is labelled "(full handicap)"; the standings say so under the table.
 - **A player with two opponents has a column for each** (212.202): the lone player of a Trifecta 2 v 1, and a singles player with a second match. One score, entered once; the strokes and net are that match's. The strokes come from strokeSets with the opponent named, never from the first pairing found.
+- **Tees are listed Men's then Women's, hardest first** (212.206, owner Dec 29): rating, then slope, then yardage; one shared list
+  (lib/tee-order, components/tee-picker). A tee is picked by its position in the saved list, so the saved list is never reordered.
+- **A public page keeps its last good copy** (212.206): one failed refresh changes nothing; from the second it says how old it is. Only the
+  server's own answer makes a link "not available" (lib/public-feed).
+- **The tee time says who plays, the organizer included** (212.211): a game made from one ticks only those who are In. An organizer who isn't can tick themselves in.
+- **The waitlist isn't playing** (212.206, owner Dec 29): In, in signup order, one spot each plus one per guest, up to the tee time's spots; the
+  rest wait. One rule: 0267 `tee_time_field` decides, lib/tee-field shows it. Nobody waiting is newly paired; one already paired is
+  named, never dropped quietly, and blocks Confirm and Create.
+- **Whoever plays along is not in the game** (212.206, owner Dec 29: "they win nothing"): in every format no skin, place, point, match or
+  side contest, and their score can't tie anyone else's. The card is kept. Engines score `inTheGame(players)` (lib/game-types).
+- **Public pages lay results out, they never work one out** (212.205). The feed becomes the app's rows in lib/live-game only, typed so a
+  forgotten field fails the build; results come from the app's engines through lib/live-results. When two screens report the same
+  match they use the same calculated result. CI: check_live_page_one_result.
 - **Random scores are for testing only** (212.203): offered on staging and in the App Testing club's games (by its id), never in any other club; checked again before saving.
+
+## Testing by clicking through the app (212.211, owner, Dec 30)
+- **The default for every release**: run the built app in a real browser, one browser per member, over a scratch database, and follow the process that was added or changed, and what depends on it, from start to finish along each branch: cancel, change, no signal, a save refused, an answer lost, the app closed and reopened. Not the whole app each time.
+- **The whole app** once a quarter, and before a big event, a large production merge or a package upgrade; one of those counts as that quarter's run.
+- Check what was saved against what the people chose, not only that something was saved. Make their choices differ from what the app would suggest by itself.
+- The scripts are in `ci/clicks` (README there). A new or changed process gets its paths in the same release.
+
+## The scoring engine has a referee (212.212, owner, Dec 30)
+- `lib/scoring-referee.ts` scores games from the rules alone. It must never import from the app or be "simplified" by calling lib/golf. A change to a scoring rule is made in both, and a new format is added to both.
+- The two disagree: show the owner the game hole by hole before changing either.
+- **Round only through `exactly()`** (lib/golf): a decimal sum can sit a hair under a half. .5 goes up.
+- **Individual skins, game ended:** a player with no score on a hole the field got to is out of that skin; the others play for it.
+- A format's name comes from `gameTypeLabel` (lib/game-create), points in a Ryder Cup from `fmtCompetitionPoints`: never the stored word, never a decimal.
+
+## Nine-hole handicaps (212.213, owner, Dec 30)
+- USGA Rule 6.1b, as GHIN: half the index to one decimal x the nine's slope / 113 + the nine's rating - its par, rounded once, after the allowance. No nine-hole ratings on the tee: the same with the 18-hole slope and half of (rating - par), and it is called **Estimated** wherever it is explained. Never ask for nine-hole ratings: scorecards don't have them.
+- One formula in the app (`nineHandicapExact`, lib/golf), one in the database (`nine_handicap_exact`, 0271), one in the referee. The same table of cases is in lib/nine-holes.test.tsx and ci/assert-nine-hole-handicaps.sql: change both.
+- `game_players.nine` and `rounds.nines` are written by the server only.
+- Nine holes are never set against an 18-hole rating: read a saved round's rating, slope, par and handicap through `handicapView`.
+- Nobody waits for a player marked no-show.
+- **10 to 17 holes** (212.214, owner): each hole not played counts as par plus (course handicap + 3) / 18, "a typical finish" (lib/golf `typicalFinish`, `differentialParts`). Not net par. BNN's estimate, since the USGA doesn't publish its figures: say so where it is explained. Nine holes: half of (index + 3) for the other nine. Never in a game.
+- **Save numbers never go down on a phone** (212.215): the last one is kept in its storage (lib/save-numbers), and an answer of `late` is never treated as saved.
+- **The allowance a format starts at lives in one place** (212.215): `defaultAllowanceFor`, lib/game-create. Four-ball 90% (match play, USGA), trifecta 90% (212.216; from a Ryder Cup session too), alternate shot 50%, the rest 100%; a Lowdown's follows its team size. A starting figure only: the organizer can change it, and existing games are never changed.
+- **An estimate is shown where it is made**: before a round or game is ended early, on the round's page, and in "How it's calculated", in strokes over par, never as a bare number of strokes. All read `differentialParts`.

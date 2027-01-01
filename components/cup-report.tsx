@@ -7,6 +7,7 @@ import { noSplit } from "@/lib/no-split";
 import { fmtCompetitionPoints as pts, competitionFormatLabel } from "@/lib/competition";
 import { recordText, resultFor, type CupMatch, type CupState, type cupReport } from "@/lib/cup-report";
 import { shortNamer } from "@/lib/short-names";
+import { TeamHead } from "@/components/game/team-tag";
 
 type Report = ReturnType<typeof cupReport>;
 type Side = { name: string; color: string };
@@ -46,32 +47,38 @@ export function CupReport({ report, a, b, roster, meId }: { report: Report; a: S
         <span style={{ color: C.sage, fontSize: 11 }}>{m.session} · {competitionFormatLabel(m.format as never)}</span></span>
       <span style={{ color: C.cream, fontSize: 13, fontWeight: 700, whiteSpace: "nowrap" }}>{noSplit(resultFor(m, id))}</span></div>;
   };
-  const pairs = allPairs ? report.pairs : report.pairs.slice(0, 3);
+  const teams = ["A", "B"] as const, pairsOf = (t: "A" | "B") => report.pairs.filter((p) => p.team === t);
   return (
     <div data-cup-report>
       <div style={{ background: C.greenLight, borderRadius: 14, padding: "12px 14px" }}>
         <div style={eyebrow}>PLAYERS</div>
         <div style={{ color: C.sage, fontSize: 11, marginTop: 4 }}>Tap a player for their matches.</div>
-        <table style={{ width: "100%", borderCollapse: "collapse", marginTop: 6, tableLayout: "fixed" }}>
+        {/* 212.216 (owner, mockup B2): a table per team, best first — the team is said once, over its own players */}
+        {teams.filter((t) => report.players.some((p) => p.team === t)).map((t) => <React.Fragment key={t}>
+        <TeamHead team={{ name: side(t).name, colour: side(t).color }} style={{ fontSize: 14, marginTop: 14 }} />
+        <table data-cup-team-table={t} style={{ width: "100%", borderCollapse: "collapse", tableLayout: "fixed" }}>
           <colgroup><col /><col style={{ width: 48 }} /><col style={{ width: 62 }} /><col style={{ width: 50 }} /></colgroup>
           <thead><tr><th style={{ ...th, textAlign: "left" }}>Player</th><th style={th}>Played</th><th style={th}>W-L-H</th><th style={th}>Points</th></tr></thead>
-          <tbody>{report.players.map((p) => {
+          <tbody>{report.players.filter((p) => p.team === t).map((p) => {
             const on = open === p.userId, mine = report.matches.filter((m) => m.a.includes(p.userId) || m.b.includes(p.userId));
             return <React.Fragment key={p.userId}>
               <tr data-cup-player={p.name}>
                 <td style={{ ...cell, paddingTop: 0, paddingBottom: 0 }}><button type="button" aria-expanded={on} onClick={() => setOpen(on ? null : p.userId)} style={{ width: "100%", minHeight: 44, background: "none", border: "none", padding: 0, textAlign: "left", cursor: "pointer", color: C.cream, fontSize: 13, fontWeight: p.userId === meId ? 800 : 600, overflowWrap: "anywhere" }}>
-                  {p.name} <span style={{ color: side(p.team).color, fontSize: 11, fontWeight: 800, whiteSpace: "nowrap" }}>{side(p.team).name}</span></button></td>
+                  {p.name}</button></td>
                 <td style={num}>{p.played}</td><td style={num}>{recordText(p)}</td><td style={{ ...num, fontWeight: 800 }}>{pts(p.points)}</td>
               </tr>
               {on ? <tr><td colSpan={4} style={{ padding: 0, paddingLeft: 12, paddingBottom: 8 }}>{mine.length ? mine.map((m) => line(m, p.userId)) : <div style={{ color: C.sage, fontSize: 12 }}>No matches yet.</div>}</td></tr> : null}
             </React.Fragment>;
           })}</tbody>
-        </table>
+        </table></React.Fragment>)}
       </div>
       {report.pairs.length ? <div data-cup-pairs style={{ background: C.greenLight, borderRadius: 14, padding: "12px 14px", marginTop: 10 }}>
         <div style={eyebrow}>BEST PAIRS</div>
-        {pairs.map((p) => <div key={p.ids.join()} style={{ display: "flex", gap: 10, ...cell }}><span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{p.name} <span style={{ color: side(p.team).color, fontSize: 11, fontWeight: 800 }}>{side(p.team).name}</span></span><span style={{ whiteSpace: "nowrap" }}>{recordText(p)}</span><b style={{ whiteSpace: "nowrap", minWidth: 40, textAlign: "right" }}>{pts(p.points)}</b></div>)}
-        {report.pairs.length > 3 ? <button type="button" onClick={() => setAllPairs((v) => !v)} style={{ background: "none", border: "none", color: C.gold, fontSize: 12, fontWeight: 800, minHeight: 44, padding: 0, cursor: "pointer" }}>{allPairs ? "Show the best three" : `Show all ${report.pairs.length} pairs`}</button> : null}
+        {teams.filter((t) => pairsOf(t).length).map((t) => <React.Fragment key={t}>
+          <TeamHead team={{ name: side(t).name, colour: side(t).color }} style={{ fontSize: 14, marginTop: 12 }} />
+          {(allPairs ? pairsOf(t) : pairsOf(t).slice(0, 3)).map((p) => <div key={p.ids.join()} data-cup-pair style={{ display: "flex", gap: 10, ...cell }}><span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{p.name}</span><span style={{ whiteSpace: "nowrap" }}>{recordText(p)}</span><b style={{ whiteSpace: "nowrap", minWidth: 40, textAlign: "right" }}>{pts(p.points)}</b></div>)}
+        </React.Fragment>)}
+        {teams.some((t) => pairsOf(t).length > 3) ? <button type="button" onClick={() => setAllPairs((v) => !v)} style={{ background: "none", border: "none", color: C.gold, fontSize: 12, fontWeight: 800, minHeight: 44, padding: 0, cursor: "pointer" }}>{allPairs ? "Show each team's best three" : `Show all ${report.pairs.length} pairs`}</button> : null}
       </div> : null}
     </div>
   );

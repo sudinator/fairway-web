@@ -1,19 +1,19 @@
 // A scramble game's results (211.1) — teams, the leaderboard or the matches — from the game, its players and the
 // team scores. ONE implementation for the game screen, the recap and the emails. Pure.
-import type { Game, Player } from "@/lib/game-types";
-import { unplayedLabel, resultHoles } from "@/lib/golf";
-import type { AltShotScoreRow } from "@/lib/alt-shot-side-scores";
-import { canonicalAltShotGross } from "@/lib/alt-shot-side-scores";
-import { pkey, scrambleTeamHandicapFor, scrambleMethodOf } from "@/lib/game-shape";
-import { scrambleLeaderboard, scrambleMatch, scrambleCard, type LeaderboardRow, type ScrambleMatch } from "@/lib/scramble";
-import { scrambleTeamsOf, cupSideNames, type ScrambleGroup } from "@/lib/scramble-teams";
+import type { Game, Player } from "./game-types";
+import { unplayedLabel, resultHoles } from "./golf";
+import type { AltShotScoreRow } from "./alt-shot-side-scores";
+import { canonicalAltShotGross } from "./alt-shot-side-scores";
+import { pkey, scrambleTeamHandicapFor, scrambleMethodOf } from "./game-shape";
+import { scrambleLeaderboard, scrambleMatch, scrambleCard, scrambleMatchHoles, splitTeams, type LeaderboardRow, type ScrambleMatch } from "./scramble";
+import { scrambleTeamsOf, cupSideNames, matchTitle, type ScrambleGroup } from "./scramble-teams";
 
 export type ScrambleTeamResult = { key: string; name: string; short: string; groupId: string; side: "a" | "b"; memberNames: string[]; handicap: number; scores: (number | null)[] };
 export type ScrambleResults = {
   mode: "field" | "match"; gross: boolean;
   teams: ScrambleTeamResult[];
   board: LeaderboardRow[];
-  matches: { groupId: string; name: string; a: ScrambleTeamResult; b: ScrambleTeamResult; status: ScrambleMatch; line: string }[];
+  matches: { groupId: string; name: string; a: ScrambleTeamResult; b: ScrambleTeamResult; status: ScrambleMatch; line: string; /** 212.210: the teams are out in different tee groups */ split: boolean }[];
 };
 
 export function scrambleResults(game: Game, players: Player[], rows: AltShotScoreRow[]): ScrambleResults {
@@ -29,18 +29,18 @@ export function scrambleResults(game: Game, players: Player[], rows: AltShotScor
     scores: canonicalAltShotGross(rows, t.groupId, t.side, holes.length, null),
   }));
   const board = scrambleLeaderboard(holes as never, teams.map((t) => ({ key: t.key, name: t.name, scores: t.scores, handicap: t.handicap })), gross ? "gross" : "net");
-  const matches = mode !== "match" ? [] : groups.flatMap((g) => {
+  const matches = mode !== "match" ? [] : groups.flatMap((g, gi) => {
     const a = teams.find((t) => t.groupId === g.id && t.side === "a"), b = teams.find((t) => t.groupId === g.id && t.side === "b");
     if (!a || !b) return [];
     // 212.152: the match walks its holes in the group's play order (the start hole the server worked out from when the
     // team scores came in, 0250) — a shotgun group on 15 closes out by holes PLAYED, not by hole number
-    const groupPlayers = [...(g.a || []), ...(g.b || [])].map((k) => byKey.get(k)).filter((p): p is Player => !!p);
-    const status = scrambleMatch(resultHoles(game, groupPlayers) as never, { scores: a.scores, handicap: a.handicap }, { scores: b.scores, handicap: b.handicap });
+    const side = (ks: string[]) => (ks || []).map((k) => byKey.get(k)).filter((p): p is Player => !!p), pa = side(g.a), pb = side(g.b);
+    const status = scrambleMatch(scrambleMatchHoles(game, pa, pb, a.scores, b.scores) as never, { scores: a.scores, handicap: a.handicap }, { scores: b.scores, handicap: b.handicap });
     const leader = status.lead > 0 ? a.name : b.name;
     const line = status.thru === 0 ? unplayedLabel(status)
       : status.decided ? (status.lead === 0 ? "Halved" : `${leader} won ${status.result}`)
       : status.lead === 0 ? `All square thru ${status.thru}` : `${leader} ${Math.abs(status.lead)} UP thru ${status.thru}`;
-    return [{ groupId: g.id, name: g.name, a, b, status, line }];
+    return [{ groupId: g.id, name: matchTitle(g, gi), a, b, status, line, split: splitTeams(pa, pb) }];
   });
   return { mode, gross, teams, board, matches };
 }

@@ -34,7 +34,7 @@ check('Cup creation RPC validates active club roster and both teams', all(x in m
 check('Cup teams require distinct names and canonical A/B child keys', 'competitions_distinct_team_names_chk' in mig and "Cup team names must be different" in mig and "g.teams->0->>'key','') <> 'A'" in mig and "new.teams->1->>'key','') <> 'B'" in mig)
 check('cup entry lives inside Games surface', 'listMode === "cups"' in tour and '<Competitions' in tour)
 check('cup child game reuses CreateGame seed', 'competitionSession?:' in types and 'participantTeams?:' in types and 'seed?.competitionSession' in tour)
-check('Cup organizer opt-out contract exists in shared player-row builder', 'includeCreator?: boolean' in create and 'const includeCreator = o.includeCreator !== false' in create and 'includeCreator: seed?.competitionSession' in tour)
+check('Cup organizer opt-out contract exists in shared player-row builder', 'includeCreator?: boolean' in create and 'const includeCreator = o.includeCreator !== false' in create and 'includeCreator: creatorIn' in tour and 'const creatorIn = seed?.competitionSession ?' in tour)
 check('team assignment is inherited into child game rows', 'seed?.participantTeams' in tour and 'team: seed.participantTeams?.[row.user_id]' in tour)
 check('aggregation uses canonical existing scoring engines', all(x in logic for x in ['matchProgress(', 'fourballProgress(', 'altShotProgress(', 'computeTrifecta(', 'canonicalAltShotGross(']))
 check('UI exposes Four-Ball Alternate Shot Singles and Trifecta sessions', all(x in comp for x in ['Four-Ball', 'Alternate Shot', 'Singles', 'Trifecta']))

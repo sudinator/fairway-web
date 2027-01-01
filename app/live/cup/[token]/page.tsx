@@ -1,15 +1,16 @@
 "use client";
 
+import { gameTypeLabel } from "@/lib/game-create";
+import { fmtCompetitionPoints } from "@/lib/competition";
 import { cupScoreLine, type CupState } from "@/lib/cup-report";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useParams } from "next/navigation";
-import { createClient } from "@/lib/supabase";
+import { clockOf, ConnectionNotice, usePublicFeed } from "@/lib/public-feed";
 import { unplayedLabel, C, fmtDate } from "@/lib/golf";
 import { teamAccent } from "@/lib/game-colors";
 import { liveCupContext, type LiveCupSession, type LiveCupMatch, type LiveCupPlayer } from "@/lib/live-competition";
 
 export const dynamic = "force-dynamic";
-const supabase = createClient();
 
 type LiveCup = {
   competition: {
@@ -23,9 +24,8 @@ type LiveCup = {
   players?: LiveCupPlayer[];
 };
 
-const FORMAT_LABEL: Record<string, string> = {
-  fourball: "Four-Ball", alt_shot: "Alternate Shot", match: "Singles", trifecta: "Trifecta", scramble: "Scramble",
-};
+/** 212.212: the app's own names; Colosseum and Lowdown were missing here and read "colosseum", "lowdown" */
+const formatLabel = (f: string) => (f === "match" ? "Singles" : gameTypeLabel(f as never));
 /** What the viewer is actually watching, in one sentence per format. */
 const FORMAT_BLURB: Record<string, string> = {
   fourball: "Both partners play their own ball; the better net score counts for the side. One point per match.",
@@ -33,8 +33,10 @@ const FORMAT_BLURB: Record<string, string> = {
   match: "Singles: one player against one player, hole by hole. One point per match.",
   trifecta: "Two singles matches plus a team match inside every foursome \u2014 three points per group.",
   scramble: "Every player hits, the team picks the best shot and everyone plays from there \u2014 one score per team, team v team with team handicaps. One point per match.",
+  colosseum: "Every player on one side plays every player on the other, off the cards they already keep.",
+  lowdown: "Teams with everyone on their own ball; each hole the best net scores count for the team, side v side.",
 };
-const fmtPts = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1).replace(/\.0$/, ""));
+const fmtPts = fmtCompetitionPoints;   // 212.212: this rounded to one decimal, so a Colosseum's 4¼ read 4.3
 
 const card: React.CSSProperties = { background: C.card, borderRadius: 14, color: C.ink, padding: "8px 12px", marginBottom: 10 };
 const label: React.CSSProperties = { color: C.gold, fontSize: 11, fontWeight: 800, letterSpacing: 1.2, textTransform: "uppercase", margin: "16px 2px 6px" };
@@ -75,20 +77,13 @@ function MatchRow({ m, nameOf, aColor, bColor }: {
 export default function CupLivePage() {
   const params = useParams<{ token: string }>();
   const token = params?.token as string;
-  const [data, setData] = useState<LiveCup | null>(null);
-  const [state, setState] = useState<"loading" | "ok" | "missing">("loading");
-
-  const load = useCallback(async () => {
-    const { data: d } = await supabase.rpc("get_live_competition", { p_token: token });
-    if (!d) { setState("missing"); return; }
-    setData(d as LiveCup); setState("ok");
-  }, [token]);
-
-  useEffect(() => { void load(); const t = setInterval(() => void load(), 45000); return () => clearInterval(t); }, [load]);
+  const feed = usePublicFeed<LiveCup>("get_live_competition", token, 45000), { data, state } = feed;   // 212.206: a failed refresh said "This link isn't available"
+  const stale = feed.stale && data?.competition.status !== "complete";
 
   const ctx = useMemo(() => (data ? liveCupContext(data.sessions, data.competition.tie_rule, data.players) : null), [data]);
 
   if (state === "loading") return <Shell><div style={{ color: C.sage, padding: 20 }}>Loading&hellip;</div></Shell>;
+  if (state === "error") return <Shell><ConnectionNotice feed={feed} what="These scores are" /></Shell>;
   if (state === "missing" || !data || !ctx) {
     return <Shell><div style={{ ...card, textAlign: "center" }}>This link isn&rsquo;t available.</div></Shell>;
   }
@@ -107,9 +102,10 @@ export default function CupLivePage() {
 
   return (
     <Shell>
+      {stale ? <ConnectionNotice feed={feed} what="These scores are" /> : null}
       <div style={{ ...card, background: C.greenLight, color: C.cream }}>
         <div style={{ color: C.gold, fontSize: 11, fontWeight: 800, letterSpacing: 1.2 }}>
-          {cup.status === "complete" ? "FINAL" : "LIVE"} &middot; TEAM COMPETITION
+          {cup.status === "complete" ? "FINAL" : stale && feed.at ? `AS OF ${clockOf(feed.at).toUpperCase()}` : "LIVE"} &middot; TEAM COMPETITION
         </div>
         <div style={{ fontSize: 22, fontWeight: 800, marginTop: 4, fontFamily: "Georgia, serif" }}>{cup.name}</div>
         <div style={{ color: C.sage, fontSize: 12, marginTop: 4 }}>
@@ -184,6 +180,9 @@ function SessionCard({ s, sc, nameOf, userName, rosterIds, aColor, bColor, aName
   nameOf: (id: string) => string; userName: (userId: string) => string; rosterIds: string[]; aColor: string; bColor: string; aName: string; bName: string;
 }) {
   // 212.178: who is in the field but in no planned match and not playing along
+  // 212.206: a planned player who has lost their spot (or gone out) since — the captains have to change it
+  const inField = new Set(s.field || []), lost = (id: string) => !!s.tee_time && !inField.has(id), planName = (id: string) => `${userName(id)}${lost(id) ? " (to be replaced)" : ""}`;
+  const settled = !(s.plan?.matches || []).some((m) => [...m.a, ...m.b].some(lost)), along = (s.plan?.play_along || []).filter((id) => !lost(id));
   const sitOut = (x: LiveCupSession) => (x.field || []).filter((id) => !(x.plan?.matches || []).some((m) => m.a.includes(id) || m.b.includes(id)) && !(x.plan?.play_along || []).includes(id) && rosterIds.includes(id));
   // Not-started sessions still render, and still open: a viewer should be able to see WHO is playing
   // and what the format is before a ball is struck (product decision, Sep 2026).
@@ -193,7 +192,7 @@ function SessionCard({ s, sc, nameOf, userName, rosterIds, aColor, bColor, aName
     <div style={card}>
       <div onClick={() => setOpen((o) => !o)} style={{ display: "flex", alignItems: "baseline", gap: 8, cursor: "pointer" }}>
         <span style={{ fontWeight: 800, fontSize: 15 }}>{s.name}</span>
-        <span style={{ color: C.faint, fontSize: 12 }}>{FORMAT_LABEL[s.format] || s.format}</span>
+        <span style={{ color: C.faint, fontSize: 12 }}>{formatLabel(s.format)}</span>
         <span style={{ flex: 1 }} />
         <span style={{ fontFamily: "Georgia, serif", fontVariantNumeric: "tabular-nums lining-nums", fontWeight: 800, fontSize: 15 }}>
           {sc.notStarted ? <span style={{ color: C.faint, fontSize: 12, fontFamily: "inherit" }}>not started</span>
@@ -227,21 +226,21 @@ function SessionCard({ s, sc, nameOf, userName, rosterIds, aColor, bColor, aName
               </div>
               {s.plan.matches.filter((m) => m.a.length || m.b.length).map((m) => (
                 <div key={m.n} data-plan-match={m.n} style={{ display: "flex", gap: 8, fontSize: 13, padding: "8px 0", borderTop: "1px solid rgba(255,255,255,0.08)" }}>
-                  <span style={{ flex: 1, color: aColor, fontWeight: 700 }}>{m.a.map(userName).join(" & ") || "—"}</span>
+                  <span style={{ flex: 1, color: aColor, fontWeight: 700 }}>{m.a.map(planName).join(" & ") || "—"}</span>
                   <span style={{ color: C.faint }}>v</span>
-                  <span style={{ flex: 1, textAlign: "right", color: bColor, fontWeight: 700 }}>{m.b.map(userName).join(" & ") || "—"}</span>
+                  <span style={{ flex: 1, textAlign: "right", color: bColor, fontWeight: 700 }}>{m.b.map(planName).join(" & ") || "—"}</span>
                 </div>
               ))}
               <div style={{ color: C.faint, fontSize: 11, marginTop: 6 }}>
-                Planned by the captains{s.plan.a_confirmed_at && s.plan.b_confirmed_at ? ", both confirmed" : s.plan.a_confirmed_at || s.plan.b_confirmed_at ? ", one side confirmed" : ""}.
-                {s.plan.play_along.length ? ` Plays along, not scored: ${s.plan.play_along.map(userName).join(", ")}.` : ""}
+                Planned by the captains{!settled ? ", not final" : s.plan.a_confirmed_at && s.plan.b_confirmed_at ? ", both confirmed" : s.plan.a_confirmed_at || s.plan.b_confirmed_at ? ", one side confirmed" : ""}.
+                {along.length ? ` Plays along, not scored: ${along.map(userName).join(", ")}.` : ""}{s.waitlisted ? ` ${s.waitlisted} on the waitlist.` : ""}
                 {!s.tee_time && (s.plan.absent ?? []).length ? ` Not playing this round: ${(s.plan.absent ?? []).map(userName).join(", ")}.` : ""}
                 {s.plan.a_confirmed_at && s.plan.b_confirmed_at && sitOut(s).length ? ` Sitting out: ${sitOut(s).map(userName).join(", ")}.` : ""}
               </div>
             </div>
           ) : (
             <div style={{ color: C.faint, fontSize: 12, marginTop: 8 }}>
-              Matchups aren&rsquo;t set yet.{s.field && s.field.length ? ` ${s.field.length} signed up${s.tee_time?.course ? ` for ${s.tee_time.course}` : ""}.` : ""}
+              Matchups aren&rsquo;t set yet.{s.field && s.field.length ? ` ${s.field.length} playing${s.tee_time?.course ? ` at ${s.tee_time.course}` : ""}${s.waitlisted ? `, ${s.waitlisted} on the waitlist` : ""}.` : ""}
             </div>
           )}
         </>

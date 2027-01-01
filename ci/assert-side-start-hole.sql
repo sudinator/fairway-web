@@ -67,6 +67,35 @@ begin
   if (select count(*) from game_players where game_id = game and tee_group = 2 and start_hole = 15) <> 2 then
     bad := bad || E'\n  an own-score write let 0247 overwrite the team-score start'; end if;
 
+  -- 0269: a match whose teams are out in DIFFERENT groups — each team has its own start; the match sharing a group is as before
+  insert into games(id, code, name, course, created_by, status, game_type, course_par, holes_meta, foursomes)
+    select '25000000-0000-0000-0000-000000000040', '250040', 'Split teams', 'Course', '25000000-0000-0000-0000-000000000001', 'active', 'scramble', 72,
+           jsonb_agg(jsonb_build_object('n', n, 'par', 4, 'si', n) order by n),
+           '[{"id":"s1","a":["25000000-0000-0000-0000-0000000000f1"],"b":["25000000-0000-0000-0000-0000000000f2"]},{"id":"s2","a":["25000000-0000-0000-0000-0000000000f3"],"b":["25000000-0000-0000-0000-0000000000f4"]}]'::jsonb
+      from generate_series(1, 18) n;
+  insert into game_players(id, game_id, display_name, tee_group, is_guest) values
+    ('25000000-0000-0000-0000-0000000000f1', '25000000-0000-0000-0000-000000000040', 'F1', 1, true), ('25000000-0000-0000-0000-0000000000f2', '25000000-0000-0000-0000-000000000040', 'F2', 2, true),
+    ('25000000-0000-0000-0000-0000000000f3', '25000000-0000-0000-0000-000000000040', 'F3', 3, true), ('25000000-0000-0000-0000-0000000000f4', '25000000-0000-0000-0000-000000000040', 'F4', 3, true);
+  for h in 0 .. 5 loop
+    execute ins using '25000000-0000-0000-0000-000000000040'::uuid, 's1', 'a', h; execute ins using '25000000-0000-0000-0000-000000000040'::uuid, 's1', 'b', (h + 9) % 18;
+    execute ins using '25000000-0000-0000-0000-000000000040'::uuid, 's2', case when h % 2 = 0 then 'a' else 'b' end, (h + 4) % 18;
+  end loop;
+  if (select string_agg(start_hole::text, ',' order by display_name) from game_players where game_id = '25000000-0000-0000-0000-000000000040') is distinct from '1,10,5,5' then
+    bad := bad || E'\n  teams in different groups should each keep their own start (1 and 10), and a shared group one (5): got '
+        || coalesce((select string_agg(coalesce(start_hole::text, 'null'), ',' order by display_name) from game_players where game_id = '25000000-0000-0000-0000-000000000040'), 'none'); end if;
+  -- one team clear, the other two holes in: the first team's start isn't lent to it (its card would call holes 1-9 missing)
+  perform set_config('bnn.start_hole', 'on', true); update game_players set start_hole = null where game_id = '25000000-0000-0000-0000-000000000040'; perform set_config('bnn.start_hole', '', true);
+  delete from game_alt_shot_scores where game_id = '25000000-0000-0000-0000-000000000040' and (foursome_id = 's2' or (side = 'b' and hole_index > 10));
+  update games set foursomes = jsonb_build_array(foursomes -> 0), share_token = 'side-start-hole-share-token' where id = '25000000-0000-0000-0000-000000000040';
+  perform public.recompute_side_start_holes('25000000-0000-0000-0000-000000000040');
+  if (select string_agg(coalesce(start_hole::text, 'null'), ',' order by display_name) from game_players where game_id = '25000000-0000-0000-0000-000000000040' and display_name in ('F1', 'F2')) is distinct from '1,null' then
+    bad := bad || E'\n  a team two holes into a shotgun was lent its opponents'' start'; end if;
+  -- the public scorecard: each group's last score is its own team's
+  update game_alt_shot_scores set updated_at = now() - interval '2 hours' where game_id = '25000000-0000-0000-0000-000000000040' and side = 'b';
+  if (select count(*) from jsonb_array_elements(public.get_live_scorecard('side-start-hole-share-token') -> 'groups') x where (x ->> 'tee_group' = '1' and (x ->> 'last_score_at')::timestamptz > now() - interval '1 hour')
+        or (x ->> 'tee_group' = '2' and (x ->> 'last_score_at')::timestamptz < now() - interval '1 hour')) <> 2 then bad := bad || E'\n  a team that stopped scoring takes its opponents'' last score time: ' || coalesce((public.get_live_scorecard('side-start-hole-share-token') -> 'groups')::text, 'no feed'); end if;
+  if exists (select 1 from pg_proc where proname = 'side_tee_group' and has_function_privilege('authenticated', oid, 'execute')) then bad := bad || E'\n  side_tee_group is callable by app users'; end if;
+
   -- internal only
   if exists (select 1 from pg_proc where proname = 'recompute_side_start_holes' and has_function_privilege('authenticated', oid, 'execute')) then
     bad := bad || E'\n  recompute_side_start_holes is callable by app users'; end if;

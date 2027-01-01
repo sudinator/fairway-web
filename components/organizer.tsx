@@ -1,5 +1,8 @@
 "use client";
 
+import { typedForGame } from "@/lib/typed-for-game";
+import { notifyInfo } from "@/components/toast";
+import { hit, quiet } from "@/lib/db-read";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { write } from "@/lib/db-write";
 import { createClient } from "@/lib/supabase";
@@ -55,7 +58,8 @@ export function OrganizerConsole({ gameId }: { gameId: string }) {
     const { data: g, error: ge } = await supabase.from("games").select("*").eq("id", gameId).single();
     if (ge || !g) { setLoadErr("Couldn't load that game. Check the link, or that you're signed in as an organizer."); setLoading(false); return; }
     // bounded: one game's players
-    const { data: ps } = await supabase.from("game_players").select("*").eq("game_id", gameId).order("display_name", { ascending: true });
+    const { data: ps, error: pe } = await supabase.from("game_players").select("*").eq("game_id", gameId).order("display_name", { ascending: true });
+    if (pe) { setLoadErr("Couldn't load this game's players. Check your connection and reload the page."); setLoading(false); return; }
     setGame(g as any);
     setPlayers(((ps as any[]) || []) as GP[]);
     if ((g as any).flight_mode === "oneoff" && Array.isArray((g as any).flights) && (g as any).flights.length) setCount((g as any).flights.length);
@@ -77,8 +81,8 @@ export function OrganizerConsole({ gameId }: { gameId: string }) {
   const persistAssignments = async (assign: Record<string, string | null>, bandsToWrite?: FlightBand[]) => {
     setBusy(true);
     try {
-      if (bandsToWrite) await supabase.from("games").update({ flight_mode: "oneoff", flights: bandsToWrite }).eq("id", gameId);
-      await Promise.all(Object.entries(assign).map(([pid, key]) => supabase.from("game_players").update({ flight: key }).eq("id", pid)));
+      if (bandsToWrite && !(await write(hit(supabase.from("games").update({ flight_mode: "oneoff", flights: bandsToWrite }, { count: "exact" }).eq("id", gameId)), "Couldn't save the flights"))) return;
+      await Promise.all(Object.entries(assign).map(([pid, key]) => write(hit(supabase.from("game_players").update({ flight: key }, { count: "exact" }).eq("id", pid)), "Some players weren't put in their flight. Tap Rebalance")));
       await load();
     } finally { setBusy(false); }
   };
@@ -99,27 +103,27 @@ export function OrganizerConsole({ gameId }: { gameId: string }) {
     }
   };
   const assignOne = async (pid: string, key: string | null) => {
-    setPlayers((ps) => ps.map((p) => (p.id === pid ? { ...p, flight: key } : p))); // optimistic
+    const before = players; setPlayers((ps) => ps.map((p) => (p.id === pid ? { ...p, flight: key } : p))); // optimistic
     setBusy(true);
-    try { await supabase.from("game_players").update({ flight: key }).eq("id", pid); } finally { setBusy(false); }
+    try { if (!(await write(hit(supabase.from("game_players").update({ flight: key }, { count: "exact" }).eq("id", pid)), "Couldn't change that flight"))) setPlayers(before); } finally { setBusy(false); }
   };
   const turnOff = async () => {
     setBusy(true);
     try {
-      await supabase.from("games").update({ flight_mode: "off", flights: null }).eq("id", gameId);
-      await Promise.all(players.map((p) => supabase.from("game_players").update({ flight: null }).eq("id", p.id)));
+      if (!(await write(hit(supabase.from("games").update({ flight_mode: "off", flights: null }, { count: "exact" }).eq("id", gameId)), "Couldn't turn flights off"))) return;
+      await Promise.all(players.map((p) => write(hit(supabase.from("game_players").update({ flight: null }, { count: "exact" }).eq("id", p.id)), "Flights are off, but some players still carry their old one")));
       await load();
     } finally { setBusy(false); }
   };
   const setIndex = async (p: GP, val: number) => {
     setBusy(true);
     try {
+      const club = p.user_id ? (await quiet(supabase.from("profiles").select("handicap_index").eq("id", p.user_id).maybeSingle(), "unknown counts as typed for this game"))?.data as { handicap_index: number | null } | null : null;
       // try/finally without a catch does nothing here: a Supabase failure RESOLVES with { error }
       // rather than throwing, so this was silent — and the draft is cleared below, so the value
       // the organizer typed simply vanished on reload.
-      if (!(await write(supabase.from("game_players").update({ handicap_index: val }).eq("id", p.id),
+      if (!(await write(hit(supabase.from("game_players").update({ handicap_index: val, handicap_set_for_game: !!p.user_id && typedForGame(val, club?.handicap_index) }, { count: "exact" }).eq("id", p.id)),
         "Couldn't save that handicap"))) return;
-      if (p.user_id) { try { await supabase.from("profiles").update({ handicap_index: val }).eq("id", p.user_id); } catch { /* non-blocking */ } }
       setHcpDraft((d) => { const nx = { ...d }; delete nx[p.id]; return nx; });
       await load();
     } finally { setBusy(false); }

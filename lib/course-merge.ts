@@ -102,6 +102,8 @@ export function mergeSelected(stored: Course, api: Course, selected: string[], i
     if (!a) continue;
     if (sel.has(`rating:${tk(t.name)}`)) t.rating = a.rating;
     if (sel.has(`slope:${tk(t.name)}`)) t.slope = a.slope;
+    // 212.213: a tee's nine-hole ratings belong to its 18-hole ones: the provider's come with its rating or slope, never the old ones beside a new rating
+    if (sel.has(`rating:${tk(t.name)}`) || sel.has(`slope:${tk(t.name)}`)) t.nines = sameValue(t.rating, a.rating) && sameValue(t.slope, a.slope) ? a.nines ?? null : null;
     if (sel.has(`yardages:${tk(t.name)}`)) t.yardages = a.yardages ? [...a.yardages] : a.yardages;
   }
   tees = tees.filter((t) => !sel.has(`tee_remove:${tk(t.name)}`));

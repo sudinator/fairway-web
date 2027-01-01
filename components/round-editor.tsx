@@ -1,6 +1,9 @@
 "use client";
 
+import { useKeepAwake } from "@/lib/keep-awake";
+import { skipSaveNumbersAhead } from "@/lib/save-numbers";
 import { askConfirm } from "@/components/confirm";
+import { FinishEarlyBody } from "@/components/ended-early";
 import { useScoringDevice } from "@/components/scoring-device";
 import { isPrimaryScoringDevice, isDeviceRejection, markScoringDeviceRevoked } from "@/lib/scoring-device";
 import React, { useEffect, useState, useCallback } from "react";
@@ -31,6 +34,7 @@ export function RoundEditor({ round: suppliedRound, onSaved, onCancel }: { round
   const deviceState = useScoringDevice();
   const primary = deviceState === "primary";
   const isRecordedFinal = !!round.id && (round.status ?? "final") !== "in_progress";
+  useKeepAwake(!isRecordedFinal);   // 212.206
   const [sessionId] = useState(() => round.id || round.draft_session_id || crypto.randomUUID());
   const editKey = `round:${sessionId}`;
   const recovered = React.useMemo(() => {
@@ -169,9 +173,11 @@ export function RoundEditor({ round: suppliedRound, onSaved, onCancel }: { round
     backgroundPromiseRef.current = backgroundPromiseRef.current.then(async () => {
       if (discardedRef.current || savingRef.current || !isPrimaryScoringDevice()) return;
       try {
-        const { error } = await supabase.rpc("save_personal_round", {
-          p_round_id: sessionId, p_round: snapshot, p_final: false, p_metadata_only: false,
-        });
+        // score save: backups wait for each other in backgroundPromiseRef
+        const send = () => supabase.rpc("save_personal_round", { p_round_id: sessionId, p_round: snapshot, p_final: false, p_metadata_only: false });
+        let { data, error } = await send();
+        if (!error && data?.late) { skipSaveNumbersAhead(); ({ data, error } = await send()); }   // 212.215: nothing newer can be in, backups wait for each other
+        if (!error && data?.late) throw new Error("Round backup was not kept");
         if (isDeviceRejection(error)) markScoringDeviceRevoked();
         if (!error) {
           editRevisionRef.current++;
@@ -216,7 +222,7 @@ export function RoundEditor({ round: suppliedRound, onSaved, onCancel }: { round
       const prevTees = Array.isArray(prevData.tees) && prevData.tees.length ? prevData.tees : [];
       const teeName = round.tee_name || "Default";
       let tees = prevTees.length ? prevTees.map((t: any) =>
-        t.name === teeName ? { ...t, rating: round.rating ?? t.rating, slope: round.slope ?? t.slope, par: coursePar } : t
+        t.name === teeName ? { ...t, rating: round.rating ?? t.rating, slope: round.slope ?? t.slope, par: coursePar, ...((round.rating != null && Number(round.rating) !== Number(t.rating)) || (round.slope != null && Number(round.slope) !== Number(t.slope)) ? { nines: null } : {}) } : t
       ) : [{ name: teeName, rating: round.rating ?? 72, slope: round.slope ?? 113, par: coursePar }];
       if (prevTees.length && !prevTees.some((t: any) => t.name === teeName)) {
         tees = [...tees, { name: teeName, rating: round.rating ?? 72, slope: round.slope ?? 113, par: coursePar }];
@@ -366,6 +372,10 @@ export function RoundEditor({ round: suppliedRound, onSaved, onCancel }: { round
     if (manualCh != null && !Number.isFinite(manualCh)) { setErr("Enter a valid course handicap."); return; }
     if (ratingSlopeEdited && ratingSlopeError) { setErr(ratingSlopeError); return; }
     if (!(await confirmPastDate())) return;
+    // 212.214 (owner, mockup 1): stopping short says first what it means for the index
+    const scored = played(live).length;
+    if (!isRecordedFinal && scored > 0 && scored < holes.length && !(await askConfirm({ title: `Finish after ${scored} hole${scored === 1 ? "" : "s"}?`, message: `${holes.length - scored} of ${holes.length} holes have no score.`,
+      body: <FinishEarlyBody round={live} />, confirmLabel: "Finish round", cancelLabel: "Keep playing" }))) return;
     setSaving(true); setErr(null);
     try {
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
@@ -379,11 +389,12 @@ export function RoundEditor({ round: suppliedRound, onSaved, onCancel }: { round
         course_handicap_source: manualCh != null ? "manual" : "derived",
         gross_score: metadataOnly ? (round.gross_score ?? null) : null,
       };
-      const { data: result, error: saveError } = await supabase.rpc("save_personal_round", {
-        p_round_id: sessionId, p_round: payload, p_final: true, p_metadata_only: metadataOnly,
-      });
+      // score save: waits for the last backup (above), and nothing follows it
+      const send = () => supabase.rpc("save_personal_round", { p_round_id: sessionId, p_round: payload, p_final: true, p_metadata_only: metadataOnly });
+      let { data: result, error: saveError } = await send();
+      if (!saveError && result?.late) { skipSaveNumbersAhead(); ({ data: result, error: saveError } = await send()); }   // 212.215: "late" means nothing was saved
       if (isDeviceRejection(saveError)) markScoringDeviceRevoked();
-      if (saveError || !result) throw saveError || new Error("Round save was not confirmed");
+      if (saveError || !result || result.late) throw saveError || new Error("Round save was not confirmed");
       const wasFinal = result.was_final === true;
       // Log "Completed a round" only on the FIRST finalization — not on later edits/re-saves of an
       // already-final round (which otherwise spam the audit trail with a line per save). Also never
@@ -457,16 +468,17 @@ export function RoundEditor({ round: suppliedRound, onSaved, onCancel }: { round
         if (navigator.onLine === false) return;
         const requestRevision = editRevisionRef.current;
         const { data: server, error } = await supabase.from("rounds").select("*").eq("id", sessionId).maybeSingle();
-        if (error || !server || stopped) return;
+        if (error || !server || stopped) return;   // quiet: the card on screen stays; saving it checks the server itself
         // bounded: one round's holes (18 at most)
         const { data: serverHoles, error: holesError } = await supabase.from("holes").select("*").eq("round_id", sessionId).order("hole_number");
+        // quiet: as above
         if (holesError || !serverHoles || stopped || savingRef.current || requestRevision !== editRevisionRef.current) return;
         if (isPrimaryScoringDevice() && touchedRef.current) { if (!isRecordedFinal) backgroundSave(holesRef.current); return; }
         const fresh = { ...server, holes: serverHoles } as Round;
         setServerRound(fresh); holesRef.current = fresh.holes; setHoles(fresh.holes);
         setPlayDate(String(fresh.played_at).slice(0,10)); setRatingText(fresh.rating == null ? "" : String(fresh.rating));
         setSlopeText(fresh.slope == null ? "" : String(fresh.slope)); setChEdit(null);
-      } catch { /* Keep the current card and local recovery on failed reads. */ }
+      } catch { /* quiet: the card on screen and this phone's copy stay; saving checks the server itself */ }
     };
     void refresh();
     const visible = () => { if (document.visibilityState === "visible") void refresh(); };

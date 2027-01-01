@@ -5,7 +5,7 @@
  * open correctly, dates as YYYY-MM-DD, figures unformatted. Only the member's own data: nothing about other members
  * beyond opponents' and partners' names in match results, nothing from Money.
  */
-import { type Round, type Hole, strokesOf, parOf, puttsOf, pensOf, ptsOf, roundDifferential, adjustedGross, played, dedupeHoles, strokesReceived, isGIR, holePenalties, roundHoleCount } from "@/lib/golf";
+import { type Round, type Hole, strokesOf, parOf, puttsOf, pensOf, ptsOf, roundDifferential, handicapView, adjustedGross, played, dedupeHoles, strokesReceived, isGIR, holePenalties, roundHoleCount } from "@/lib/golf";
 import { completePenaltyRound } from "@/lib/round-penalties";
 import { chBasis, courseHandicapOf } from "@/lib/game-shape";
 import type { TeamRound } from "@/lib/team-rounds";
@@ -37,7 +37,7 @@ function withRecv(r: Round): Round {
 export function roundsCsv(rounds: Round[], gamesById: Map<string, Game>): ExportFile {
   const header = ["round_id", "date", "course", "tee", "rating", "slope", "par", "holes_played", "gross", "to_par", "course_handicap", "net", "stableford_points", "differential", "adjusted_gross", "putts", "penalties", "greens_in_regulation", "fairways_hit", "source", "game_code", "club"];
   const rows = rounds.map((raw) => {
-    const r = withRecv(raw), hs = played(r);
+    const r = withRecv(handicapView(raw)), hs = played(r);   // 212.213
     // ONE handicap rule for the whole export (the reads guards): the round's basis through chBasis, as every screen and
     // holes.csv's received strokes — not the stored column
     const gross = strokesOf(r), par = parOf(r);
@@ -54,7 +54,7 @@ export function holesCsv(rounds: Round[]): ExportFile {
   const header = ["round_id", "date", "course", "hole", "par", "stroke_index", "yardage", "strokes", "to_par", "strokes_received", "net_to_par", "putts", "fairway", "penalties", "greenside_bunker"];
   const rows: unknown[][] = [];
   for (const raw of rounds) {
-    const r = withRecv(raw);
+    const r = withRecv(handicapView(raw));
     for (const h of r.holes as Hole[]) {
       if (h.strokes == null || h.strokes <= 0) continue;
       rows.push([r.id, day(r.played_at), r.course, h.hole_number, h.par, h.stroke_index, h.yardage ?? "", h.strokes, h.strokes - h.par, h.recv ?? 0, h.strokes - (h.recv ?? 0) - h.par, h.putts, h.fairway ?? "", holePenalties(h) ?? "", h.sand ? "yes" : ""]);

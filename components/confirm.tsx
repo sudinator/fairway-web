@@ -12,7 +12,7 @@ import React, { useEffect, useState } from "react";
 import { C } from "@/lib/golf";
 import { BottomSheet, btn, inputStyle } from "@/components/ui";
 
-export type ConfirmOptions = { title: string; message?: string; confirmLabel?: string; cancelLabel?: string; danger?: boolean };
+export type ConfirmOptions = { title: string; message?: string; /** 212.209: one value becoming another, drawn large above the message */ change?: { from: string; to: string }; /** 212.214: shown in place of the message, which stays the plain-text version */ body?: React.ReactNode; confirmLabel?: string; cancelLabel?: string; danger?: boolean };
 type Pending = ConfirmOptions & { resolve: (ok: boolean) => void };
 let host: ((p: Pending) => void) | null = null;
 
@@ -99,8 +99,9 @@ export function ConfirmSheet({ ask, onDone }: { ask: ConfirmOptions; onDone: (ok
     <BottomSheet dismissOnBackdrop={false} onClose={() => done(false)} maxWidth={440}
       header={<div style={{ padding: 16, marginRight: 32, color: C.cream, fontFamily: "Georgia, serif", fontSize: 22, fontWeight: 700 }}>{noSplit(ask.title)}</div>}>
       <div data-confirm-sheet>
-        {ask.message ? <div style={{ color: C.cream, fontSize: 14, lineHeight: 1.5, whiteSpace: "pre-line" }}>{ask.message}</div> : null}
-        <div style={{ display: "flex", gap: 10, marginTop: ask.message ? 20 : 4 }}>
+        {ask.change ? <div data-confirm-change style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 12, background: C.green, borderRadius: 12, padding: 12, marginBottom: 12, fontSize: 24, fontWeight: 800, fontFamily: "Georgia, serif" }}><span style={{ color: C.sage }}>{ask.change.from}</span><span aria-label="becomes" style={{ color: C.sage, fontSize: 20 }}>→</span><span style={{ color: C.cream }}>{ask.change.to}</span></div> : null}
+        {ask.body ? <div>{ask.body}</div> : ask.message ? <div style={{ color: C.cream, fontSize: 14, lineHeight: 1.5, whiteSpace: "pre-line" }}>{ask.message}</div> : null}
+        <div style={{ display: "flex", gap: 10, marginTop: ask.message || ask.body ? 20 : 4 }}>
           <button type="button" data-confirm-cancel onClick={() => done(false)} style={{ ...btn(false), flex: 1 }}>{ask.cancelLabel ?? "Cancel"}</button>
           {ask.danger
             ? <button type="button" data-confirm-ok onClick={() => done(true)} style={{ ...btn(false), flex: 1, color: C.overRedDark }}>{ask.confirmLabel ?? "OK"}</button>

@@ -54,7 +54,8 @@ begin
   -- 0223 (owner, Oct 26: "Organizer + system admins only"): a club admin who isn't the organizer doesn't see a draft
   -- either — "only I see it until I send it". (An announced club game they still see, as before — checked below.)
   v := pg_temp.sees(adm, draft);      if v is distinct from '0/0' then raise exception 'a club admin (not the organizer) should NOT see the draft: %', v; end if;
-  if pg_temp.sees(adm, sent) is distinct from '1/0' then raise exception 'club admin access to an announced game changed: %', pg_temp.sees(adm, sent); end if;
+  -- 0272 (owner, Dec 31): once it is announced, a club admin reads its players too, so he can fix a score
+  if pg_temp.sees(adm, sent) is distinct from '1/1' then raise exception 'club admin access to an announced game: %', pg_temp.sees(adm, sent); end if;
   v := pg_temp.sees(player, draft);   if v is distinct from '0/0' then raise exception 'a player in the draft must not see it yet: %', v; end if;
   v := pg_temp.sees(mate, draft);     if v is distinct from '0/0' then raise exception 'a clubmate must not see the draft: %', v; end if;
   v := pg_temp.sees(outsider, draft); if v is distinct from '0/0' then raise exception 'an outsider must not see the draft: %', v; end if;

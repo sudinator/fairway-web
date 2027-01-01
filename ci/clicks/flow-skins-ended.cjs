@@ -1,0 +1,7 @@
+// 212.212: individual skins ended with a hole blank for one player: the others play for it, on every screen that shows it
+const k=require('./kit.cjs'),A=require('./app.cjs');const {ok,press,text,sql,has,idle,uid,NAMES}=k;
+k.start().then(()=>k.run('Skins, ended early',[['carry-overs: one player blank on hole 2',async()=>{const p=await A.home(1);const g=await A.create(p,{fmt:[/^Stroke The/,/^Skins/],players:[2,3]});await A.room(1,g);await A.card(p);
+ for(let h=1;h<=9;h++)for(let i=0;i<3;i++){if(h===2&&i===2)continue;await A.enter(p,h,h===1?4:i===0?4:5,i)}await idle(p,600);const blank=sql(`select display_name from game_players where game_id='${g}' and scores->1='null'`);ok(!!blank,'blank on hole 2: '+blank);
+ await A.room(1,g);await press(p,/^Results$/);let t=await text(p);const mine=()=>(t.match(/Amit Sud(?: \(you\))? ([\d½⅓]+)/)||[])[1];ok(mine()==='8','while it is played hole 2 waits for him (hole 1 is carried past it: 8 so far); Amit has '+mine());const live=mine();
+ await A.card(p);await press(p,/End game for everyone/);await press(p,/^Finish anyway$/);await A.confirm(p);await idle(p,1200);t=await text(p);await k.shot(p,'skins-ended');ok(/Amit Sud won 9 skins/.test(t),'ended: hole 1 carried, Amit wins hole 2 and all nine: '+(t.match(/[A-Z][a-z]+ [A-Z][a-z]+ won [\d½⅓]+ skins/)||[t.slice(200,500)])[0]+' (was '+live+')');
+ await A.games(await A.home(2));await k.text(await k.phone(2));const q=await A.room(2,g);ok(/Amit Sud won 9 skins/.test(await text(q)),'Raj sees the same')}]],process.argv[2])).then(k.end);

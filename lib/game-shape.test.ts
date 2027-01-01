@@ -52,7 +52,7 @@ const mk = (id: string, ch: number): ShapePlayer => ({ id, user_id: id, course_h
 {
   const p = { handicap_index: 12.7, slope: 137, rating: 73.5, course_handicap: 16 };
   check("CH basis delegates to exact WHS basis", chBasis(p, 70), courseHandicapExact(12.7, 137, 73.5, 70));
-  check("nine-hole CH halves the exact basis", chBasis(p, 70, 9), courseHandicapExact(12.7, 137, 73.5, 70)! / 2);
+  check("nine-hole CH: half the index to a tenth, half of rating less par (212.213)", chBasis(p, 70, 9), Math.round((6.4 * (137 / 113) + 3.5 / 2) * 1e9) / 1e9);
 }
 { // 4a individual skins -> absolute
   const A = mk("A", 18), B = mk("B", 0);

@@ -13,7 +13,7 @@ import { C } from "@/lib/golf";
 import { Eyebrow, Avatar, btn, Segmented } from "@/components/ui";
 import { seasonStandings, rankBy, METRICS, STANDINGS_MIN_GAMES, STANDINGS_FORMATS, type StandingRow, type StandingsMetric, type ContestWin } from "@/lib/season-standings";
 import { roundsStandings, rankRounds, ROUNDS_METRICS, ROUNDS_MIN, type RoundsStandingRow, type RoundsMetric, type RoundSummary } from "@/lib/season-rounds";
-import { contestLeaderboard, type Contest, type ContestEntry } from "@/lib/contests";
+import { contestLeaderboard, counting, type Contest, type ContestEntry } from "@/lib/contests";
 import type { Game, Player } from "@/lib/game-types";
 
 type Tab = "games" | "rounds";
@@ -55,7 +55,7 @@ export function SeasonStandings({ groupId, userId, year = new Date().getFullYear
         const contests = ids.length ? await fetchAllIn<Contest>(supabase, "game_contests", "game_id", ids) : [];
         const entries = contests.length ? await fetchAllIn<ContestEntry>(supabase, "game_contest_entries", "contest_id", contests.map((c) => c.id)) : [];
         const wins: ContestWin[] = [];
-        contests.forEach((c) => contestLeaderboard(c, entries.filter((e) => e.contest_id === c.id && !e.voided)).forEach((w) => { if (w.best) wins.push({ gameId: c.game_id, userId: w.best.player_id, name: w.best.player_name }); }));
+        contests.forEach((c) => contestLeaderboard(c, counting(entries.filter((e) => e.contest_id === c.id && !e.voided), byGame[c.game_id] ?? [])).forEach((w) => { if (w.best) wins.push({ gameId: c.game_id, userId: w.best.player_id, name: w.best.player_name }); }));
         if (live) setGames({ rows: seasonStandings(gs, byGame, wins), games: gs.filter((g) => STANDINGS_FORMATS.has(g.game_type)).length });
       } catch (e) { if (live) setErr("games", e); }
     })();

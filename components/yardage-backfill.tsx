@@ -15,6 +15,7 @@
 // slope, tee names, external_id, the `corrected` flag, name/location/vetted are
 // never touched.
 
+import { hit } from "@/lib/db-read";
 import { fetchAll } from "@/lib/fetch-all";
 import React, { useState } from "react";
 import { createClient } from "@/lib/supabase";
@@ -151,7 +152,7 @@ export function YardageBackfill() {
     addLog(`Applying yardages to ${ready.length} course(s)…`);
     let ok = 0, failed = 0;
     for (const p of ready) {
-      const { error } = await supabase.from("favorite_courses").update({ data: p.newData }).eq("id", p.id);
+      const { error } = await hit(supabase.from("favorite_courses").update({ data: p.newData }, { count: "exact" }).eq("id", p.id));
       if (error) { failed++; addLog(`✗ ${p.name}: ${error.message}`); }
       else { ok++; addLog(`✓ ${p.name}`); }
       await new Promise((r) => setTimeout(r, 80));
@@ -194,6 +195,7 @@ export function YardageBackfill() {
     try {
       const res = await fetch(`/api/courses?q=${encodeURIComponent(q.trim())}`);
       const j = await res.json();
+      if (!res.ok) { setEMsg(`Search failed: ${j?.error || `HTTP ${res.status}`}`); setLooking(false); return; }
       setResults(j.courses || []);
       if (!j.courses || !j.courses.length) setEMsg("No matches on golfcourseapi for that search.");
     } catch { setEMsg("Search failed."); }
@@ -235,7 +237,7 @@ export function YardageBackfill() {
       return Number.isFinite(num) && num > 0 ? num : null;
     }));
     const newData: Course = { ...orig, tees: (orig.tees || []).map((t, ti) => ({ ...t, yardages: parsed[ti] })) };
-    const { error } = await supabase.from("favorite_courses").update({ data: newData }).eq("id", sel.id);
+    const { error } = await hit(supabase.from("favorite_courses").update({ data: newData }, { count: "exact" }).eq("id", sel.id));
     if (error) { setEMsg("Save failed: " + error.message); setSaving(false); return; }
     setRows((R) => (R || []).map((r) => (r.id === sel.id ? { ...r, data: newData } : r)));
     setEMsg("Saved ✓  Only yardages were written.");

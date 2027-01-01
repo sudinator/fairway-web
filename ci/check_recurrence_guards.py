@@ -79,6 +79,7 @@ for src in [p for d in ("app", "components", "lib") for p in (ROOT / d).rglob("*
     text = src.read_text(encoding="utf-8")
     for m in re.finditer(r"\bvoid\s+[A-Za-z_][\w.()]*\s*\.\s*(rpc|from)\s*\(", text):
         stmt = text[m.start(): text.find(";", m.end()) if text.find(";", m.end()) > 0 else len(text)]
+        if re.match(r"void\s+(quiet|write|readOr)\s*\(", m.group(0)): continue   # 212.207: these helpers await it (lib/db-read)
         if ".then(" not in stmt:
             line = text.count("\n", 0, m.start()) + 1
             problems.append(f"G {src.relative_to(ROOT)}:{line}: discarded Supabase request (lazy builder — nothing is sent); await it or chain .then (205.4)")

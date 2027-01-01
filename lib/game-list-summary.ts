@@ -2,13 +2,14 @@
  * Games list — the richer row (212.126, owner, Nov 18): "we should add some more description like how many players,
  * once the game is FINAL, the person score and stableford points, differential, perhaps some summary stats".
  * Rules already decided: no money in any summary (game recap rule); shared-ball formats (scramble, alternate shot) show
- * the team result, no personal score or differential (shared-ball rule); the list only shows games the viewer plays in.
+ * the team result, no personal score or differential (shared-ball rule); a member's list shows the games they play in, an admin's all of the club's.
  * Everything is derived from what the app already computes: the viewer's posted round for the game (the Rounds tab's
  * figures) and the standings engine's per-game ranking — no new scoring arithmetic.
  */
 import type { Game, Player } from "@/lib/game-types";
-import { allocateStrokes, strokesOf, diffOf, toParStr, stablefordDisplay, roundDifferential, type Round } from "@/lib/golf";
+import { holesOf, strokesOf, diffOf, toParStr, stablefordDisplay, roundDifferential, type Round } from "@/lib/golf";
 import { gameTypeLabel } from "@/lib/game-create";
+import { prepareRound } from "@/lib/round-prep";
 import * as PS from "@/lib/player-scoring";
 import { matchOutcomes } from "@/lib/match-outcomes";
 import { skinsTotals, singlesTeamStandings, foursomeTeamStandings, trifectaResults } from "@/lib/game-results";
@@ -104,11 +105,11 @@ export function gameResultFor(game: Game, players: Player[], userId: string): Ga
 export function myRoundLine(r: Round): string | null {
   const scored = (r.holes || []).filter((h) => h.strokes != null && h.strokes > 0);
   if (!scored.length) return null;
-  const parts = [`Gross ${strokesOf(r)} (${toParStr(diffOf(r))})`];
+  const parts = [`Gross ${strokesOf(r)} (${toParStr(diffOf(r))})${scored.length < holesOf(r) ? ` thru ${scored.length}` : ""}`];
   const pts = stablefordDisplay(r); if (pts !== "—") parts.push(pts);
   const diff = roundDifferential(r); if (diff != null) parts.push(`Diff ${diff.toFixed(1)}`);
-  const alloc = allocateStrokes(scored.map((h) => ({ hole_number: h.hole_number, stroke_index: h.stroke_index ?? null })), r.course_handicap == null ? null : Math.round(Number(r.course_handicap)));
-  const nb = scored.filter((h) => h.par != null && (h.strokes || 0) - (alloc[h.hole_number] || 0) - (h.par || 0) <= -1).length;
+  const ready = prepareRound(r);   // 212.217: the strokes the round's own page gives (nine holes of eighteen and stopped rounds included)
+  const nb = ready.holes.filter((h) => h.par != null && (h.strokes || 0) > 0 && (h.strokes || 0) - (h.recv || 0) - (h.par || 0) <= -1).length;
   if (nb) parts.push(`${nb} net birdie${nb === 1 ? "" : "s"}`);
   return parts.join(" · ");
 }
@@ -154,13 +155,13 @@ export function titleMentions(name: string, what: "format" | "course" | "date", 
   return [`${mShort} ${dd}`, `${mLong} ${dd}`, `${mm}/${dd}`, `${mm}-${dd}`, `${dd} ${mShort}`].some((t) => n.includes(t));
 }
 
-export type GameRowSummary = { meta: string; result: string | null; caption: string | null; lines: Line[] };
+export type GameRowSummary = { meta: string; result: string | null; caption: string | null; lines: Line[]; /** 212.217: the viewer isn't in this game */ notPlaying?: boolean };
 
 /** Everything the row shows beyond its name: what the title doesn't already say, players, the headline result
  *  (with a caption for a record), and the detail lines — the matches, then your own line. */
 export function gameRowSummary(game: Game, players: Player[], userId: string, myRound: Round | null, teamRound: TeamRound | null): GameRowSummary {
   const n = players.filter((p) => !p.no_show && !p.plays_along).length;
-  const ended = game.status === "ended";
+  const ended = game.status === "ended", notPlaying = players.length > 0 && !players.some((p) => p.user_id === userId);
   const day = (game as { played_at?: string | null }).played_at || game.created_at;   // played_at is on the row, not yet on the Game type
   const date = day ? new Date(String(day).slice(0, 10) + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" }) : null;
   const meta = [
@@ -169,7 +170,9 @@ export function gameRowSummary(game: Game, players: Player[], userId: string, my
     titleMentions(game.name, "course", game) ? null : game.course || null,
     ended && !titleMentions(game.name, "date", game) ? date : null,
   ].filter(Boolean).join(" · ");
-  if (!ended) return { meta, result: null, caption: null, lines: [] };
+  if (!ended) return { meta, result: null, caption: null, lines: [], ...(notPlaying ? { notPlaying } : {}) };
+  // 212.217 (owner, Dec 31: "typically when a player is in a game there is a result on the right side … perhaps that is the place to say you didnt play")
+  if (notPlaying) return { meta, result: null, caption: null, lines: [], notPlaying };
   if (SHARED_BALL.has(game.game_type) && game.game_type !== "alt_shot") return { meta, result: teamRound?.result ?? null, caption: null, lines: teamRound ? [{ text: teamRound.team }] : [] };
   const r = gameResultFor(game, players, userId);
   const mine = !SHARED_BALL.has(game.game_type) && myRound ? myRoundLine(myRound) : null;

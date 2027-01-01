@@ -26,7 +26,7 @@ export function Toaster() {
   const [toasts, setToasts] = useState<Toast[]>([]);
   useEffect(() => {
     const on = (t: Toast) => {
-      setToasts((prev) => [...prev, t]);
+      setToasts((prev) => (prev.some((x) => x.msg === t.msg) ? prev : [...prev, t]));   // 212.207: one failed screen says it once
       setTimeout(() => setToasts((prev) => prev.filter((x) => x.id !== t.id)), 6000);
     };
     listeners.push(on);

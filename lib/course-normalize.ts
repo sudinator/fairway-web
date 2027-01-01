@@ -2,6 +2,8 @@
 // the /api/courses route (what the app plays with) and by the daily monitor's freshness sync
 // (what the upstream-change diff compares against). Two copies would eventually disagree on a
 // field name and the diff would flag changes that are artefacts of the copy (0166).
+import { providerNines } from "./nine-holes";
+
 export function locationString(loc: any): string {
   if (!loc) return "";
   if (typeof loc === "string") return loc;
@@ -44,6 +46,7 @@ export function normalizeCourse(c: any) {
         slope: t.slope_rating,
         par: t.par_total || holes.reduce((s: number, h: any) => s + (h.par || 0), 0),
         yardages: (t.holes || []).map((h: any) => h.yardage ?? null), // per-hole yardage for THIS tee
+        ...(providerNines(t) ? { nines: providerNines(t) } : {}),   // 212.213
       });
     });
   });

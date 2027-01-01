@@ -1,14 +1,14 @@
 /** 212.198: every match in a game, one list — the end-game sheet ("this is how they will count"), the recap's "ended early"
  * notes, head-to-head and partner records (lib/match-outcomes) and the Cup's player records read it, so they can't disagree. Each match's
  * state comes from its own format's engine; nothing is decided here. Empty for formats without matches. */
-import { matchStatus, fourballStatus, altShotStatus, computeTrifecta, resultHoles, type MatchCloseoutStatus } from "@/lib/golf";
-import { pkey, chBasis } from "@/lib/game-shape";
-import { membersOf, altShotInputsFor, playerLookup } from "@/lib/game-results";
-import type { AltShotScoreRow } from "@/lib/alt-shot-side-scores";
-import type { Game, Player } from "@/lib/game-types";
-import { colosseumMatches } from "@/lib/colosseum";
-import { lowdownCards, lowdownMatches, lowdownModeOf } from "@/lib/lowdown";
-import { scrambleResults } from "@/lib/scramble-game";
+import { matchStatus, fourballStatus, altShotStatus, computeTrifecta, resultHoles, type MatchCloseoutStatus } from "./golf";
+import { pkey, chBasis } from "./game-shape";
+import { membersOf, altShotInputsFor, playerLookup } from "./game-results";
+import type { AltShotScoreRow } from "./alt-shot-side-scores";
+import type { Game, Player } from "./game-types";
+import { colosseumMatches } from "./colosseum";
+import { lowdownCards, lowdownMatches, lowdownModeOf } from "./lowdown";
+import { scrambleResults } from "./scramble-game";
 
 /** kind "singles" = one against one; "sides" = two sides of a pair or team. a/b are player keys (pkey). lead > 0 = a up. */
 export type GameMatch = { key: string; kind: "singles" | "sides"; a: string[]; b: string[]; status: MatchCloseoutStatus };

@@ -188,5 +188,5 @@ export async function reconcileUpdateGames(read: (id: string) => Promise<{ statu
       }
     }
     if (resolved) { bootChecked = true; emit(); }
-  } catch { /* fail closed until a later successful read */ }
+  } catch { /* quiet: not known to be safe, so the update waits for a later successful read */ }
 }

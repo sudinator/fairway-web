@@ -109,10 +109,10 @@ begin
   perform pg_temp.as_user(adm); perform public.organizer_take_group_scoring(g, 2::smallint); perform pg_temp.as_maintenance();
   update public.games set status = 'ended' where id = g;
   perform pg_temp.as_user(adm);
-  update public.game_players set putts = '[1]'::jsonb where id = prow;
-  get diagnostics c_rows = row_count;
+  -- 0272: an admin may correct an ended game, but only through the save function (assert-club-admins-fix-scores); straight to the table is refused
+  begin update public.game_players set putts = '[1]'::jsonb where id = prow; get diagnostics c_rows = row_count; exception when others then c_rows := 0; end;
   perform pg_temp.as_maintenance();
-  if c_rows <> 0 then bad := bad || E'\n  the holder still wrote the group after the game ended'; end if;
+  if c_rows <> 0 then bad := bad || E'\n  the holder still wrote straight to the table after the game ended'; end if;
 
   if bad is distinct from '' then raise exception 'SCORING TAKEOVER mismatch:%', bad; end if;
   raise notice 'SCORING_TAKEOVER_PASS admin and organizer take over (players and outsiders refused), holder recorded and told, holder fixes scores and stats, others refused, no claim while held, no direct holder write, take-over between organizer and admin, hand-back by admin';

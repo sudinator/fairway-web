@@ -5,6 +5,8 @@
  * matches. The 28 (or 120) matches are never listed as cards. Numbers from lib/colosseum — the same as the recap.
  * The scorecard is the existing group card below this; nothing here enters a score.
  */
+import { TeamBar, TeamKey } from "@/components/game/team-tag";
+import { teamColour } from "@/lib/game-colors";
 import { matchHoles } from "@/lib/game-results";   // 212.149
 import React, { useState } from "react";
 import { unplayedLabel, C, resultHoles } from "@/lib/golf";
@@ -36,7 +38,8 @@ export function ColosseumView({ game, players, user, embedded = false }: { game:
   const cup = isCupColosseum(game);
   const teams = cup ? (game.teams as { key: string; name: string; color?: string | null }[]) : null;
   const sides = cup ? colosseumSidePoints(st, (k) => st.rows.find((r) => r.key === k)?.team) : null;
-  const teamName = (key: string | null) => teams?.find((t) => t.key === key)?.name ?? key ?? "";
+  // 212.216 (owner, mockup B1): one ranking of both teams — the colour in front of the name, and a key above
+  const bars = teams?.map((t, i) => ({ key: t.key, name: t.name, colour: teamColour(t, i) })) ?? null, barOf = (key: string | null | undefined) => bars?.find((t) => t.key === key) ?? null;
   const openRow = open ? st.rows.find((r) => r.key === open) : null;
   if (match) {
     const aKey = match.a === myKey || match.b !== myKey ? match.a : match.b, bKey = aKey === match.a ? match.b : match.a;
@@ -81,7 +84,7 @@ export function ColosseumView({ game, players, user, embedded = false }: { game:
       <tr data-colosseum-row={r.key} onClick={() => setOpen(r.key)} style={{ cursor: "pointer", background: mine ? C.greenLight : undefined }}>
         {/* the leaderboard's numerals: gold Georgia position with T for a shared place; cream on the viewer's own (greenLight) row — DISPLAY_RULES 7 */}
         <td style={{ ...td, textAlign: "left", color: mine ? C.cream : C.gold, fontFamily: "Georgia, serif", fontWeight: 800 }}>{r.pos}</td>
-        <td style={{ ...td, textAlign: "left", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}><b>{r.name}</b>{r.ch != null && <span style={{ color: C.sage, fontSize: 11, marginLeft: 6 }}>{Math.round(r.ch)}</span>}{cup && r.team && <span style={{ color: C.sage, fontSize: 11, marginLeft: 6 }}>{teamName(r.team)}</span>}</td>
+        <td style={{ ...td, textAlign: "left", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}><TeamBar team={barOf(r.team)} /><b>{r.name}</b>{r.ch != null && <span style={{ color: C.sage, fontSize: 11, marginLeft: 6 }}>{Math.round(r.ch)}</span>}</td>
         <td style={td}>{r.won}</td><td style={td}>{r.lost}</td><td style={td}>{r.halved}</td>
         <td style={{ ...td, color: mine ? C.cream : C.gold, fontFamily: "Georgia, serif", fontWeight: 800 }}>{fmtPts(r.points)}</td>
         <td style={td}>{fmtHoles(r.holes)}</td>
@@ -105,6 +108,7 @@ export function ColosseumView({ game, players, user, embedded = false }: { game:
           <span>My matches: <b style={{ color: C.cream }}>{colosseumSummaryLine(st, myKey)}</b></span><span style={{ color: C.sage }}>›</span>
         </button>
       )}
+      {bars ? <TeamKey teams={bars} /> : null}
       <table data-colosseum-board style={{ width: "100%", tableLayout: "fixed", borderCollapse: "collapse", marginTop: 8 }}>
         <colgroup><col style={{ width: "10%" }} /><col style={{ width: "38%" }} /><col style={{ width: "9%" }} /><col style={{ width: "9%" }} /><col style={{ width: "9%" }} /><col style={{ width: "12%" }} /><col style={{ width: "13%" }} /></colgroup>
         <thead><tr><th style={{ ...th, textAlign: "left" }}>Pos</th><th style={{ ...th, textAlign: "left" }}>Player</th><th style={th}>W</th><th style={th}>L</th><th style={th}>H</th><th style={th}>Pts</th><th style={th}>Holes</th></tr></thead>

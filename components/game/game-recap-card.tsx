@@ -2,6 +2,7 @@
 // The completed-game recap on a finished game's Play screen (207.2), with "Share with the group":
 // every player can send the 9:16 image (RecapBody in share mode) through the phone's share sheet.
 // One recap (lib/game-recap) drives both, so the in-app recap and the image never disagree.
+import { notifyError } from "@/components/toast";
 import { applyAllowance } from "@/lib/golf";   // 212.150
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { C } from "@/lib/golf";
@@ -19,6 +20,8 @@ import { RecapBody, type RecapContest } from "@/components/game/recap-body";
 import type { AltShotScoreRow } from "@/lib/alt-shot-side-scores";
 import type { Game, Player } from "@/lib/game-types";
 
+/** 212.207: one message however many parts fail; the recap itself comes from the scores already on screen */
+const PART = "Part of this recap couldn't be loaded. Open the game again to see all of it.";
 export function GameRecapCard({ game, players, altShotScores, userId, betStale, competition, onOpenCompetition }: {
   game: Game; players: Player[]; altShotScores: AltShotScoreRow[]; userId: string; betStale: boolean;
   competition?: { competition_id: string; name: string } | null; onOpenCompetition?: (id: string) => void;
@@ -31,12 +34,12 @@ export function GameRecapCard({ game, players, altShotScores, userId, betStale, 
   useEffect(() => {
     let live = true;
     if (game.status !== "ended" || !userId) { setNewBests([]); return; }
-    (async () => { try { const out = await newBestsForGame(supabase, userId, game.id); if (live) setNewBests(out); } catch { if (live) setNewBests([]); } })();
+    (async () => { try { const out = await newBestsForGame(supabase, userId, game.id); if (live) setNewBests(out); } catch { if (live) { setNewBests([]); notifyError(PART); } } })();
     return () => { live = false; };
   }, [game.id, game.status, userId]);
   useEffect(() => {
     let live = true;
-    (async () => { const out = await loadContestLines(supabase, game.id); if (live) setContests(out); })();   // 212.71: the shared loader
+    loadContestLines(supabase, game.id).then((out) => { if (live) setContests(out); }).catch(() => { if (live) notifyError(PART); });   // 212.71: the shared loader
     return () => { live = false; };
   }, [supabase, game.id]);
   // 209.5: a Cup session shows the Cup's standing after it (shared loader + lib/cup-standing — the Cup page's numbers).
@@ -47,7 +50,7 @@ export function GameRecapCard({ game, players, altShotScores, userId, betStale, 
     let live = true;
     // A failed load shows no Cup box (rather than partial numbers); the recap itself is unaffected.
     loadCupForGame(supabase, game.id).then((c) => { if (live) { const ses = c?.sessions.find((x) => x.game_id === game.id); setPointsPerMatch(ses ? Number(ses.points_per_match) || 1 : undefined); } if (live) setCup(c ? cupStandingAfter(c.competition, c.sessions, game.id) : null); })
-      .catch(() => { if (live) setCup(null); });
+      .catch(() => { if (live) { setCup(null); notifyError(PART); } });
     return () => { live = false; };
   }, [supabase, game.id, competitionId, players]);
 

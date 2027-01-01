@@ -1,10 +1,12 @@
 "use client";
 
+import { YearSection } from "@/components/year-section";
+import { byYear, openAtFirst, LIST_PAGE } from "@/lib/by-year";
 import React, { useEffect, useState, useCallback } from "react";
 import {
   C, Round, Hole, courseHandicap, strokesReceived, allocateStrokes, stablefordPts, validateStrokeIndexes,
   played, strokesOf, diffOf, puttsOf, pensOf, ptsOf, toParStr, fmtDate, isGrossOnly, hasHoleDetail,
-  girStats, firStats, pct, fracPct, holeBuckets, avgByPar, roundDifferential, runningHandicap, threePuttsPerRound, estimatedStablefordPts, hasEstimatedStableford, stablefordDisplay, partialHandicapInfo,
+  girStats, firStats, pct, fracPct, holeBuckets, avgByPar, roundDifferential, handicapView, runningHandicap, threePuttsPerRound, estimatedStablefordPts, hasEstimatedStableford, stablefordDisplay, holesOf, partialHandicapInfo,
 } from "@/lib/golf";
 import { penaltyLabel } from "@/lib/round-penalties";
 import { btn, inputStyle, Eyebrow, StatCard, NumPicker, ScoreEntryCard, ScoreViewCard, Wordmark } from "@/components/ui";
@@ -19,7 +21,20 @@ export function RoundsList({ rounds, onOpen }: { rounds: Round[]; onOpen: (r: Ro
         <div style={{ fontSize: 13, lineHeight: 1.5 }}>Tap <b style={{ color: C.cream }}>＋ New round</b> at the top to log your first one — go hole-by-hole for full stats, or enter a quick total for a past round. Games you finish show up here automatically too.</div>
       </div>
     );
-  return <div>{[...rounds].sort((a, b) => +new Date(b.played_at) - +new Date(a.played_at)).map((r) => <RoundRow key={r.id} r={r} onOpen={onOpen} />)}</div>;
+  return <RoundsByYear rounds={rounds} onOpen={onOpen} />;
+}
+
+/** 212.209 (owner, Dec 30; mockup 23): under the year they were played, newest first; the newest year open, 20 at a time. An unfinished round is
+ *  above the tabs already (RoundRecovery), with Resume, so it isn't listed twice. */
+function RoundsByYear({ rounds, onOpen }: { rounds: Round[]; onOpen: (r: Round) => void }) {
+  const years = React.useMemo(() => byYear(rounds, (r) => r.played_at), [rounds]);
+  const [openYears, setOpenYears] = React.useState<Set<number> | null>(null), [shown, setShown] = React.useState<Record<number, number>>({});
+  const open = openYears ?? openAtFirst(years);
+  return <div>{years.map((y) => { const limit = shown[y.year] ?? LIST_PAGE; return (
+    <YearSection key={y.year} year={y.year} noun="round" count={y.items.length} open={open.has(y.year)} shown={Math.min(limit, y.items.length)}
+      onToggle={() => { const next = new Set(open); if (next.has(y.year)) next.delete(y.year); else next.add(y.year); setOpenYears(next); }} onMore={() => setShown((m) => ({ ...m, [y.year]: limit + LIST_PAGE }))}>
+      {y.items.slice(0, limit).map((r) => <RoundRow key={r.id} r={r} onOpen={onOpen} />)}
+    </YearSection>); })}</div>;
 }
 
 export function RoundRow({ r, onOpen }: { r: Round; onOpen: (r: Round) => void }) {
@@ -42,7 +57,7 @@ export function RoundRow({ r, onOpen }: { r: Round; onOpen: (r: Round) => void }
           {r.game_id ? <span style={{ background: C.greenLight, color: C.gold, fontSize: 11, fontWeight: 800, letterSpacing: 0.5, padding: "2px 7px", borderRadius: 6, marginLeft: 8, verticalAlign: "middle" }}>🏆 GAME</span> : null}
         </div>
         <div style={{ color: C.sage, fontSize: 12, marginTop: 2 }}>
-          {r.group_name ? `${r.group_name} · ` : ""}{fmtDate(r.played_at)}{r.rating != null && r.slope != null ? ` · ${r.rating}/${r.slope}` : ""} · {played(r).length}/{r.holes.length} holes{(() => { const i = partialHandicapInfo(r); return i ? ` · ${i.filled} net par for hcp` : ""; })()} · GIR {pct(girStats([r]))} · FW {pct(firStats([r]))} · {puttsOf(r)} putts{penaltyLabel(r, false) ? ` · ${penaltyLabel(r, false)}` : ""}
+          {r.group_name ? `${r.group_name} · ` : ""}{fmtDate(r.played_at)}{(() => { const v = handicapView(r); return v.rating != null && v.slope != null ? ` · ${v.rating}/${v.slope}` : ""; })()} · {played(r).length}/{holesOf(r)} holes{(() => { const i = partialHandicapInfo(r); return i ? ` · ${i.filled} estimated for index` : ""; })()} · GIR {pct(girStats([r]))} · FW {pct(firStats([r]))} · {puttsOf(r)} putts{penaltyLabel(r, false) ? ` · ${penaltyLabel(r, false)}` : ""}
         </div>
       </div>
       <div data-round-result style={{ textAlign: "right" }}>

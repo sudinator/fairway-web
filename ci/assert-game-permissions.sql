@@ -147,18 +147,19 @@ begin
        'set_game_share', 'set_game_played_date', 'change_game_course_before_scoring', 'reset_game_scores', 'finish_game_and_post_rounds',
        'delete_game', 'finish_game', 'change_game_match_length_before_scoring', 'delete_game_contest', 'update_game_contest',
        'link_tee_time_game', 'delete_competition_session_game', 'create_game_complete', 'post_game_rounds',
-       'repost_game_rounds',   -- 0225: organizer only, on an ended game (tested in ci/assert-setup-locks.sql)
-       'organizer_take_group_scoring', 'organizer_release_group_scoring',   -- 0226: organizer only (ci/assert-organizer-group-scoring.sql)
+       'repost_game_rounds',   -- 0225: organizer, 0272: or a system admin or an admin of its club, on an ended game (ci/assert-setup-locks.sql, ci/assert-club-admins-fix-scores.sql)
+       'organizer_take_group_scoring', 'organizer_release_group_scoring',   -- 0226: organizer; 0248: system admin; 0272: an admin of its club
        -- system admin tools (is_admin inside)
        'admin_delete_game', 'admin_delete_stale_game', 'admin_end_game', 'admin_reassign_organizer', 'admin_reopen_game', 'admin_reset_game', 'admin_score_audit',
        -- scoring roles: a player's own card, a group's marker (covered by the scoring and recovery tests)
        'save_game_score_bundle', 'save_hole_scores', 'save_hole_stats', 'save_alt_shot_score_fenced', 'save_scramble_score_fenced', 'save_alt_shot_side_score',
        'begin_game_score_write', 'claim_group_marker', 'release_group_marker', 'set_group_marker', 'claim_marker', 'release_marker', 'join_group_to_marker',
-       'set_my_scorer', 'disband_group_scoring', 'finish_tee_group', 'finish_tee_group_and_post', 'post_group_rounds', 'log_contest_entry', 'void_contest_entry',
+       'set_my_scorer', 'disband_group_scoring', 'everyone_scores_own', 'finish_tee_group', 'finish_tee_group_and_post', 'post_group_rounds', 'log_contest_entry', 'void_contest_entry',
        -- telemetry only: derives actor; live_share requires organizer/admin + enabled link (0235 assertion)
        'record_feature_use',
        -- read-only answers
        'can_see_game', 'is_game_organizer', 'is_tee_group_marker', 'plays_with_guest', 'game_announced_or_mine', 'ensure_game_event',
+       'is_game_club_admin', 'is_club_admin_correcting',   -- 0272: the caller's own rights; ci/assert-club-admins-fix-scores.sql
        'game_exists',   -- 0242: one bit (does the row exist) for an id the caller already holds; ci/assert-deleted-game-truth.sql
        'game_group',    -- 0251: one id (the game's club) for an id the caller already holds; used by the rounds trigger; ci/assert-test-club-rounds.sql
        -- the club's Money tab (club admins manage money; not game setup)

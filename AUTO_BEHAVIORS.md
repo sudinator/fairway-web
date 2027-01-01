@@ -135,7 +135,8 @@ clock_end to the time its last hole was first scored (it had been stamped when h
 **D4 · A scramble or alternate-shot group's start hole is worked out as it scores (212.152, owner)** — on every team-score
 save the server re-reads when each of the group's holes was first scored and stores the hole the group teed off on
 (game_players.start_hole) — a shotgun gives each group its own; a group with too little to go on takes the start most
-groups share. Migration 0250 applied it once to every past scramble and alternate-shot game.
+groups share. Migration 0250 applied it once to every past scramble and alternate-shot game. When a scramble match's two teams are
+in different tee groups, each team's start is worked out from its own scores (0269, 212.210).
 
 **D3 · Who may save a held group's scores (212.150, owner)** — after the organizer or a system admin taps "Take over
 scoring" for a tee group, the server records them as that group's holder (games.organizer_scoring_holders) and from then

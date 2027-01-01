@@ -40,13 +40,13 @@ begin
      select * into r from public.rounds where game_id=gid and user_id=uid;
      if not found then raise exception 'FAIL: no round posted'; end if;
      rid:=r.id;
-     expected_ch:=case when n=9 and source='derived' then round(ch/2.0)::int else ch end;
+     expected_ch:=case when n=9 and source='derived' then floor(ch/2.0+0.5)::int else ch end;
      if r.course_handicap is distinct from expected_ch or r.course_handicap_source is distinct from source
         or r.course_handicap_set_by is distinct from (case when source='manual' then uid end)
         or r.course_handicap_set_at is distinct from (case when source='manual' then stamp end) then
       raise exception 'FAIL: % n=% source=% CH=% lost handicap or audit snapshot',posting,n,source,ch;
      end if;
-     if r.rating is distinct from (case when n=9 then 36 else 72 end)::numeric or r.slope <> 125
+     if r.rating is distinct from (case when n=9 then 35.5 else 72 end)::numeric or r.slope <> 125
         or r.course_par <> (case when n=9 then 35 else 71 end)
         or r.gross_score <> n*5 or (select count(*) from public.holes where round_id=rid) <> n then
       raise exception 'FAIL: rating/slope/par/gross/holes changed'; end if;

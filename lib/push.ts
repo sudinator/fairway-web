@@ -2,6 +2,7 @@
 // we only treat a device as push-capable if the APIs exist AND (on iOS) the app is
 // running installed. An iOS home-screen icon added from Chrome typically can't push,
 // so we fall back to "install via Safari" guidance whenever a real subscribe fails.
+import { quiet } from "./db-must";
 import { createClient } from "@/lib/supabase";
 
 const supabase = createClient();
@@ -115,7 +116,7 @@ export async function unsubscribeFromPush(): Promise<boolean> {
     if (sub) {
       const endpoint = (sub.toJSON() as any).endpoint as string;
       try { await sub.unsubscribe(); } catch { /* ignore */ }
-      if (endpoint) { try { await supabase.from("push_subscriptions").delete().eq("endpoint", endpoint); } catch { /* ignore */ } }
+      if (endpoint) await quiet(supabase.from("push_subscriptions").delete().eq("endpoint", endpoint), "this phone no longer accepts pushes; the server drops the row on its next try");
     }
     return true;
   } catch { return false; }
@@ -148,7 +149,7 @@ export async function syncPushSubscription(userId: string): Promise<boolean> {
       },
       { onConflict: "endpoint" },
     );
-    if (error) return false;
+    if (error) return false;   // quiet: Profile then shows notifications as off, which is what this phone has
     return true;
   } catch { return false; }
 }

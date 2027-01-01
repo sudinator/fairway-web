@@ -98,7 +98,8 @@ export function colosseumMatches(game: ColosseumGame, players: ColosseumPlayer[]
       const na = nets.get(pkey(a))!, nb = nets.get(pkey(b))!;
       let lead = 0;
       const rh = resultHoles(game as never, [a, b], players) as { closed?: boolean; pos?: number }[];   // 212.149: the pair's shared start hole
-      const closed = closedMask(rh, [na], [nb]);
+      // 212.212: by the scores, not the nets: a net of 0 or less read as no score, and a match lost its last hole or its result
+      const closed = closedMask(rh, [a.scores || []], [b.scores || []]);
       const progress = mapInPlayOrder(rh, (_h, k) => {
         const x = na[k];
         const r = holeOutcome(x, nb[k], closed[k]);   // 212.143: once ended, a missing score loses the hole

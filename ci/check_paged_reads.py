@@ -12,16 +12,19 @@ EXEMPT = re.compile(r'\.(single|maybeSingle)\(\)|\.limit\(|count:\s*"exact"|head
 bad = []
 for path in list((ROOT / "components").rglob("*.ts*")) + list((ROOT / "lib").rglob("*.ts*")) + list((ROOT / "app").rglob("*.ts*")):
     if ".test." in path.name or path.name == "fetch-all.ts": continue
-    lines = path.read_text(encoding="utf-8").split("\n")
-    for i, line in enumerate(lines):
-        for m in READ.finditer(line):
-            table, fn = m.group(1), m.group(2)
-            if fn and fn not in LIST_FNS: continue            # not a list-returning function
-            stmt = " ".join(lines[i:i + 4])                   # the statement may continue on the next lines
-            if EXEMPT.search(stmt.split(";")[0]): continue
-            ctx = lines[i] + (lines[i - 1] if i else "")
-            if "// bounded:" in ctx or re.search(r'fetchAll(In|Rpc)?<|rpcAll\(', ctx): continue
-            bad.append(f"{path.relative_to(ROOT)}:{i + 1}: {table or fn}")
+    text = path.read_text(encoding="utf-8"); lines = text.split("\n")
+    # 212.209: over the whole file, not line by line — `.from("x")` with `.select(` on the next line was never looked at, and the Games
+    # list stopped at 1,000 player rows (about 125 games of 8) without a word
+    for m in READ.finditer(text):
+        table, fn = m.group(1), m.group(2)
+        if fn and fn not in LIST_FNS: continue            # not a list-returning function
+        i = text.count("\n", 0, m.start())
+        stmt = text[m.start():m.start() + 900]             # to the end of the statement
+        if EXEMPT.search(stmt.split(";")[0]): continue
+        ctx = "\n".join(lines[max(0, i - 2):i + 1])
+        ctx = ctx if re.match(r"\s*\.from", lines[i]) or not lines[i].strip().startswith("//") else lines[i]
+        if "// bounded:" in ctx or re.search(r'fetchAll(In|Rpc)?<|rpcAll\(', ctx): continue
+        bad.append(f"{path.relative_to(ROOT)}:{i + 1}: {table or fn}")
 if bad:
     print("Unpaged list reads (page with lib/fetch-all, or add `// bounded: <why>`):")
     print("\n".join("  " + b for b in bad)); sys.exit(1)

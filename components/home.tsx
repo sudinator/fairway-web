@@ -1,4 +1,6 @@
 "use client";
+import { LoadNotice, useLoad } from "@/components/load-notice";
+import { hit, must, quiet, readOr } from "@/lib/db-read";
 import { askConfirm, ConfirmHost } from "@/components/confirm";
 import { useScoreCorrectionNavigation } from "@/components/score-correction-navigation";
 import { parseScoreCorrection } from "@/lib/score-correction-links";
@@ -20,6 +22,7 @@ import { write } from "@/lib/db-write";
 import { Toaster, notifyInfo, notifyError } from "@/components/toast";
 import { signOutSafely } from "@/lib/sign-out";
 import { loadDraft, clearDraft, sameDraftRound, personalRoundFingerprint, personalDraftIsPending, draftHasScores, clearActiveGame, loadGameSnapshot, shouldResumeGame } from "@/lib/draft";
+import { STAY_HOME } from "@/components/crash-page";
 import { loadActiveGame, saveAppBootCache, loadAppBootCache, loadEditorDraft, loadActiveCourseEdit } from "@/lib/draft";
 import { btn, Wordmark, inputStyle, Eyebrow } from "@/components/ui";
 import { IsThisYou, WaitingForApproval, AccountUnavailable, type AccountGateState } from "@/components/account-gate";
@@ -160,7 +163,6 @@ function ViewportDiag() {
 }
 
 export function Home({ session }: { session: any }) {
-  const scoringDevice = usePrimaryScoringDevice(session.user.id);
   const [rounds, setRounds] = useState<Round[]>([]);
   const [badgeSync, setBadgeSync] = useState(0);
   const [dbInProgress, setDbInProgress] = useState<Round | null>(null);
@@ -175,6 +177,8 @@ export function Home({ session }: { session: any }) {
   const [profile, setProfile] = useState<any>(null);
   // 208.0: a new or held account sees a gate screen before anything loads (components/account-gate).
   const [accountGate, setAccountGate] = useState<AccountGateState | null>(null);
+  // 212.221: an account that can't come in (rejected, merged, suspended, waiting) doesn't ask to be the scoring phone; it asked every 20 seconds and was refused
+  const scoringDevice = usePrimaryScoringDevice(accountGate || profile?.banned ? "" : session.user.id);
   const [groups, setGroups] = useState<AppGroup[]>([]);
   const [activeGroupId, setActiveGroupId] = useState<string | null>(null);
   const [groupsLoading, setGroupsLoading] = useState(true);
@@ -212,7 +216,7 @@ export function Home({ session }: { session: any }) {
     let cancelled = false;
     (async () => {
       try {
-        const { data } = await supabase.from("games").select("id, group_id").eq("code", deepGameCode).maybeSingle();
+        const data = await must(supabase.from("games").select("id, group_id").eq("code", deepGameCode).maybeSingle());
         if (cancelled) return;
         const gid = (data as any)?.group_id as string | undefined;
         const id = (data as any)?.id as string | undefined;
@@ -220,12 +224,12 @@ export function Home({ session }: { session: any }) {
           if (gid !== activeGroupId) {
             setActiveGroupId(gid);
             saveAppBootCache({ groups, activeGroupId: gid });
-            supabase.from("profiles").update({ active_group_id: gid }).eq("id", user.id).then(() => {});
+            void quiet(supabase.from("profiles").update({ active_group_id: gid }).eq("id", user.id), "remembered club");
             setProfile((p: any) => (p ? { ...p, active_group_id: gid } : p));
           }
-          setGameSeed(null); setOpenGameId(id); setTab("games");
+          setGameSeed(null); setOpenGameId(id); setOpenGameVisit((v) => v + 1); setOpenGameReturnTab(null); setTab("games");
         }
-      } catch { /* unknown code or not visible: stay where we are */ }
+      } catch (e) { if (!cancelled) notifyError(failureMessage("Couldn't open that game. Tap the link again", e as Error)); }
       if (!cancelled) {
         setDeepGameCode(null);
         try { const url = new URL(window.location.href); url.searchParams.delete("game"); window.history.replaceState({}, "", url.pathname + url.search); } catch { /* ignore */ }
@@ -238,6 +242,7 @@ export function Home({ session }: { session: any }) {
   // already-linked game. One-shot, cleared when we leave the Games tab (like money).
   const [gameSeed, setGameSeed] = useState<GameSeed | null>(null);
   const [openGameId, setOpenGameId] = useState<string | null>(null);
+  const [openGameVisit, setOpenGameVisit] = useState(0);   // 212.211: counts links and notifications, so the same one works twice
   const [openCupId, setOpenCupId] = useState<string | null>(null);   // 212.180: tee time → its Cup
   // 212.7: the member's team rounds (scramble / alternate shot) — listed under their rounds, not in their stats
   const [teamRounds, setTeamRounds] = useState<TeamRound[]>([]);
@@ -246,7 +251,7 @@ export function Home({ session }: { session: any }) {
     if (!uid || tab !== "rounds") return;
     let live = true;
     // 212.158: the Rounds tab is the member's own record; a test club's scrambles are not part of it (owner: "their own little island").
-    loadTeamRounds(createClient(), uid, { excludeTestClubs: true }).then((x) => { if (live) setTeamRounds(x); }).catch(() => {});
+    loadTeamRounds(createClient(), uid, { excludeTestClubs: true }).then((x) => { if (live) setTeamRounds(x); }).catch(() => { if (live) notifyError("Couldn't load your team rounds. Pull down to try again."); });
     return () => { live = false; };
   }, [session?.user?.id, tab]);
   const [openGameReturnTab, setOpenGameReturnTab] = useState<"admin" | "profile" | "rounds" | null>(null);
@@ -288,7 +293,7 @@ export function Home({ session }: { session: any }) {
     if (deepCup.club && deepCup.club !== activeGroupId && groups.some((g) => g.id === deepCup.club)) {
       const gid = deepCup.club;
       setActiveGroupId(gid); saveAppBootCache({ groups, activeGroupId: gid });
-      supabase.from("profiles").update({ active_group_id: gid }).eq("id", user.id).then(() => {});
+      void quiet(supabase.from("profiles").update({ active_group_id: gid }).eq("id", user.id), "remembered club");
       setProfile((p: any) => (p ? { ...p, active_group_id: gid } : p));
       return;   // runs again once that club is the active one
     }
@@ -340,16 +345,16 @@ export function Home({ session }: { session: any }) {
     (async () => {
       let gid: string | null = null;
       try {
-        const { data } = await supabase.from("tee_times").select("group_id").eq("id", deepTeeId).single();
+        const data = await must(supabase.from("tee_times").select("group_id").eq("id", deepTeeId).maybeSingle());
         gid = ((data as any)?.group_id as string) || null;
-      } catch { gid = null; }
+      } catch (e) { if (!cancelled) notifyError(failureMessage("Couldn't open that tee time. Tap the link again", e as Error)); }
       if (cancelled) return;
       if (gid && groups.some((g) => g.id === gid)) {
         setDeepTeeGroupId(gid);
         if (gid !== activeGroupId) {
           setActiveGroupId(gid);
           saveAppBootCache({ groups, activeGroupId: gid });
-          supabase.from("profiles").update({ active_group_id: gid }).eq("id", user.id).then(() => {});
+          void quiet(supabase.from("profiles").update({ active_group_id: gid }).eq("id", user.id), "remembered club");
           setProfile((p: any) => (p ? { ...p, active_group_id: gid } : p));
         }
       } else {
@@ -375,6 +380,7 @@ export function Home({ session }: { session: any }) {
       let serverStatus: string | null | undefined;
       try {
         const { data, error } = await supabase.from("games").select("status").eq("id", ag.gameId).maybeSingle();
+        // quiet: not known: the game on this phone is opened, and opening it says if it can't load
         serverStatus = error ? undefined : data ? ((data as { status?: string | null }).status ?? "active") : null;
       } catch { serverStatus = undefined; }
       if (!live) return;
@@ -388,8 +394,10 @@ export function Home({ session }: { session: any }) {
   // Priority: an active (still-being-played) game → this device's round draft → the server's in-progress round.
   useEffect(() => {
     if (resumeChecked || scoringDevice === "checking" || !activeGameChecked) return;
-    // A tee-time deep link takes priority over resuming a round/game.
-    if (deepTeeId || deepCup || openCupId || parseScoreCorrection(window.location.search)) { setResumeChecked(true); return; }
+    // 212.221: sent here by the page a broken screen shows: open on Home, don't go back into what broke. Nothing is forgotten
+    try { if (window.sessionStorage.getItem(STAY_HOME)) { window.sessionStorage.removeItem(STAY_HOME); setResumeChecked(true); return; } } catch { /* as usual */ }
+    // A deep link (a game, a tee time, a Cup) takes priority over resuming a round/game.
+    if (deepGameCode || openGameId || deepTeeId || deepCup || openCupId || parseScoreCorrection(window.location.search)) { setResumeChecked(true); return; }
     // If the user was in a game room, reopen the Games tab so it can restore the room.
     if (loadActiveGame()) {
       setResumeChecked(true);
@@ -445,10 +453,12 @@ export function Home({ session }: { session: any }) {
 
   const index = profile?.handicap_index ?? null;
 
+  // 212.207: the account, the clubs and the rounds each keep the last good copy when they can't be read, and say so
+  const acctLs = useLoad(), clubsLs = useLoad(), roundsLs = useLoad();
+  const runAcct = acctLs.run, runClubs = clubsLs.run, runRounds = roundsLs.run;
   const activateEmailInvites = useCallback(async () => {
-    const email = (user.email || "").toLowerCase();
-    if (!email) return;
-    await supabase.rpc("accept_group_email_invites");
+    if (!user.email) return;
+    await quiet(supabase.rpc("accept_group_email_invites"), "tried again every time the app opens");
   }, [user.id, user.email]);
 
   const loadGroups = useCallback(async (preferId?: string | null) => {
@@ -465,12 +475,14 @@ export function Home({ session }: { session: any }) {
     }
     setGroupsLoading(true);
     await activateEmailInvites();
-    const { data } = await supabase
+    const ok = await runClubs(user.id, async () => {
+    // bounded: one member's clubs
+    const data = await must(supabase
       .from("group_members")
       .select("group_id, role, status, is_support, groups(id, name, status, is_test)")
       .eq("user_id", user.id)
       .eq("status", "active")
-      .order("created_at", { ascending: true });
+      .order("created_at", { ascending: true }));
 
     let list: AppGroup[] = (data || [])
       // Drop memberships whose group row no longer exists (e.g. just deleted) —
@@ -490,9 +502,9 @@ export function Home({ session }: { session: any }) {
     if (!list.length && !(data && data.length) && profile?.account_status === "active") {
       // Stranded (or brand-new) — no membership rows at all. First try to land them
       // in the app's designated default group and bring any homeless rounds along.
-      const { data: gid } = await supabase.rpc("join_default_group", { p_email: user.email || "" });
+      const gid = await must(supabase.rpc("join_default_group", { p_email: user.email || "" }));
       if (gid) {
-        const { data: gg } = await supabase.from("groups").select("id, name").eq("id", gid as string).single();
+        const gg = await must(supabase.from("groups").select("id, name").eq("id", gid as string).maybeSingle());
         if (gg) list = [{ id: gg.id, name: gg.name, role: "member", status: "active" }];
       }
       // 210.8 (owner): no automatic club. The old fallback created an ACTIVE "Main" club the member ran — a club
@@ -500,6 +512,7 @@ export function Home({ session }: { session: any }) {
       // requests one (Clubs page) for a system admin to approve.
     }
 
+    return () => {
     setGroups(list);
     const preferred = preferId ?? pendingClubRef.current ?? profile?.active_group_id ?? null;
     if (pendingClubRef.current && list.some((g) => g.id === pendingClubRef.current)) pendingClubRef.current = null;   // selected now
@@ -507,11 +520,19 @@ export function Home({ session }: { session: any }) {
     setActiveGroupId(next);
     saveAppBootCache({ groups: list, activeGroupId: next });
     if (next && next !== profile?.active_group_id) {
-      supabase.from("profiles").update({ active_group_id: next }).eq("id", user.id).then(() => {});
+      void quiet(supabase.from("profiles").update({ active_group_id: next }).eq("id", user.id), "remembered club");
       setProfile((p: any) => p ? ({ ...p, active_group_id: next }) : p);
     }
+    }; });
+    if (!ok) {   // never "no clubs" from a failed read: the clubs on screen, or the ones this phone last saw
+      const cache = loadAppBootCache();
+      if (cache?.groups?.length) {
+        setGroups((g) => (g.length ? g : cache.groups as any));
+        setActiveGroupId((a) => a ?? cache.activeGroupId ?? cache.groups![0]?.id ?? null);
+      }
+    }
     setGroupsLoading(false);
-  }, [activateEmailInvites, user.id, user.email, profile?.active_group_id, profile?.account_status]);
+  }, [runClubs, activateEmailInvites, user.id, user.email, profile?.active_group_id, profile?.account_status]);
   useEffect(() => {
     if (!deepClubId || !user?.id) return;
     const id = deepClubId;
@@ -529,28 +550,31 @@ export function Home({ session }: { session: any }) {
       setProfile(cache?.profile || { id: user.id, display_name: user.user_metadata?.full_name || null, handicap_index: null, ghin_number: null, is_admin: false });
       return;
     }
-    let { data } = await supabase.from("profiles").select("*").eq("id", user.id).maybeSingle();
+    const ok = await runAcct(user.id, async () => {
+    let data: any = await must(supabase.from("profiles").select("*").eq("id", user.id).maybeSingle());
     if (!data || data.account_status === "new" || data.account_status === "pending") {
       // The server decides: creates the profile if needed, runs the duplicate check, admits invitees.
-      const { data: acct, error: aErr } = await supabase.rpc("begin_account", { p_invite_code: null });
-      if (aErr || !acct) { setAccountGate({ state: "pending", signed_in_as: user.email }); setProfile({ id: user.id }); return; }
-      if ((acct as any).state !== "active") { setAccountGate(acct as AccountGateState); setProfile({ id: user.id }); return; }
-      setAccountGate(null);
-      ({ data } = await supabase.from("profiles").select("*").eq("id", user.id).maybeSingle());
+      // 212.207: a request that failed is not "Waiting for approval" — an approved member was told that when the connection dropped
+      const acct = await must(supabase.rpc("begin_account", { p_invite_code: null }));
+      if (!acct) throw new Error("no answer about this account");
+      if ((acct as any).state !== "active") return () => { setAccountGate(acct as AccountGateState); setProfile({ id: user.id }); };
+      data = await must(supabase.from("profiles").select("*").eq("id", user.id).maybeSingle());
     }
-    if (data && ["merged", "removed"].includes(data.account_status)) {
-      setAccountGate({ state: "blocked", reason: data.account_status }); setProfile(data); return;
-    }
+    if (data && ["merged", "removed"].includes(data.account_status)) return () => { setAccountGate({ state: "blocked", reason: data.account_status }); setProfile(data); };
+    return () => {
+    setAccountGate((g) => (g && g.state !== "blocked" ? null : g));
     if (data) {
       setProfile(data);
       saveAppBootCache({ profile: data });
-      supabase.from("profiles").update({ last_active: new Date().toISOString(), email: user.email }).eq("id", user.id).then(() => {});
-      supabase.rpc("mark_active", { p_standalone: (typeof window !== "undefined") && ((window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || (window.navigator as any).standalone === true) }).then(() => {}); // record activity + install mode for analytics
+      void quiet(supabase.from("profiles").update({ last_active: new Date().toISOString(), email: user.email }).eq("id", user.id), "last active");
+      void quiet(supabase.rpc("mark_active", { p_standalone: (typeof window !== "undefined") && ((window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || (window.navigator as any).standalone === true) }), "activity and install mode, for analytics");
       return;
     }
     // (208.0: profiles are created on the server by begin_account, with the Google name — never by the browser.)
     setProfile({ id: user.id, display_name: (user.user_metadata?.full_name || user.user_metadata?.name || "").trim() || null, handicap_index: null, ghin_number: null, is_admin: false });
-  }, [user.id, user.email, user.user_metadata]);
+    }; });
+    if (!ok) { const cached = loadAppBootCache()?.profile; if (cached?.id === user.id) setProfile((p: any) => p ?? cached); }
+  }, [runAcct, user.id, user.email, user.user_metadata]);
 
   useEffect(() => { loadProfile(); }, [loadProfile]);
   useEffect(() => { if (profile && !accountGate) loadGroups(); }, [loadGroups, profile, accountGate]);
@@ -560,7 +584,7 @@ export function Home({ session }: { session: any }) {
   const onGroupDeleted = useCallback(async () => {
     setActiveGroupId(null);
     setProfile((p: any) => p ? ({ ...p, active_group_id: null }) : p);
-    await supabase.from("profiles").update({ active_group_id: null }).eq("id", user.id);
+    await quiet(supabase.from("profiles").update({ active_group_id: null }).eq("id", user.id), "remembered club");
     await loadGroups();
   }, [loadGroups, user.id]);
 
@@ -570,37 +594,31 @@ export function Home({ session }: { session: any }) {
     // A handicap that silently fails to save changes every net score recorded afterwards, and the
     // optimistic update above gives the player no reason to doubt it. On failure, put the old
     // value back so the screen matches the database.
-    if (!(await write(supabase.from("profiles").update({ handicap_index: idx }).eq("id", user.id),
+    if (!(await write(hit(supabase.from("profiles").update({ handicap_index: idx }, { count: "exact" }).eq("id", user.id)),
       "Couldn't save your handicap index"))) {
       setProfile((p: any) => ({ ...p, handicap_index: previous }));
     }
   };
 
   const loadRounds = useCallback(async () => {
-    if (typeof navigator !== "undefined" && navigator.onLine === false) {
-      setRounds([]); setDbInProgress(null); setInProgressCount(0); setLoading(false); return;
-    }
     setLoading(true);
+    // 212.207: offline or refused, the rounds already on screen stay ("Couldn't refresh"); the history never reads as empty
+    await runRounds(user.id, async () => {
+    if (typeof navigator !== "undefined" && navigator.onLine === false) throw new Error("offline");
     // Personal views intentionally show this user's rounds across every group.
     // 210.4: every row, paged — a single request stops at 1,000 rows (holes reach that at ~55 rounds).
-    let rs: any[] | null = null;
+    let rs: any[];
     try {
       rs = await fetchAll<any>((from, to) => supabase.from("rounds").select("*, groups(name)").eq("user_id", user.id).is("deleted_at", null)
         .order("played_at", { ascending: false }).order("id").range(from, to));
     } catch {
-      // The deleted_at column may not exist yet (migration 0058 not run). NEVER blank the
-      // rounds list on a query error — fall back to the unfiltered query so every round
-      // still loads. Data is never deleted; the filter only hides soft-deleted rows.
-      try {
-        rs = await fetchAll<any>((from, to) => supabase.from("rounds").select("*, groups(name)").eq("user_id", user.id)
-          .order("played_at", { ascending: false }).order("id").range(from, to));
-      } catch { rs = null; }
+      // quiet: 212.205 (owner, Dec 29): one more try, the SAME request. It used to retry without the deleted_at filter (from before
+      // migration 0058), so a deleted round came back into the history until the next good load.
+      rs = await fetchAll<any>((from, to) => supabase.from("rounds").select("*, groups(name)").eq("user_id", user.id).is("deleted_at", null)
+        .order("played_at", { ascending: false }).order("id").range(from, to));
     }
-    if (!rs) { setRounds([]); setLoading(false); return; }
     const ids = rs.map((r: any) => r.id);
-    let hs: any[] = [];
-    let holesLoaded = true;
-    try { hs = await fetchAllIn<any>(supabase, "holes", "round_id", ids); } catch { hs = []; holesLoaded = false; }
+    const hs = await fetchAllIn<any>(supabase, "holes", "round_id", ids);   // without its holes a round would show no scores
     const byRound: Record<string, Hole[]> = {};
     (hs || []).forEach((h: any) => { (byRound[h.round_id] ||= []).push(h); });
     // Shared preparation (lib/round-prep): the season summary uses exactly the same step.
@@ -614,16 +632,18 @@ export function Home({ session }: { session: any }) {
     // Daily completion may have happened while this installation was closed.
     // Retire only an acknowledged local copy after a successful complete read;
     // unknown server state and unacknowledged phone edits remain recoverable.
+    return () => {
     const local = loadDraft()?.round;
-    if (holesLoaded && local?.id && !personalDraftIsPending(local) && rs.some((r: any) => r.id === local.id && r.status === "final")) {
+    if (local?.id && !personalDraftIsPending(local) && rs.some((r: any) => r.id === local.id && r.status === "final")) {
       clearDraft(local.id);
       refreshDraft();
     }
     setRounds(finished);
     setDbInProgress(inProg);
     setInProgressCount(inProgAll.length);
+    }; });
     setLoading(false);
-  }, [user.id, refreshDraft]);
+  }, [runRounds, user.id, refreshDraft]);
 
   useEffect(() => { loadRounds(); }, [loadRounds]);
 
@@ -639,6 +659,7 @@ export function Home({ session }: { session: any }) {
     let alive = true;
     // 211.6: the SERVER works out badges and the player card from this member's rounds as the database holds
     // them (lib/member-stats-server) — the phone sends no numbers, so neither can be overwritten by hand.
+    // quiet: badges catch up on the next open
     fetch("/api/member-stats", { method: "POST" }).then((r) => (r.ok ? r.json() : null)).then((res) => {
       if (alive && res && (res.badgesChanged || res.badgesRemoved)) setBadgeSync((v) => v + 1);
     }).catch(() => {});
@@ -720,7 +741,7 @@ export function Home({ session }: { session: any }) {
   const chooseGroup = async (id: string) => {
     setActiveGroupId(id);
     setProfile((p: any) => p ? ({ ...p, active_group_id: id }) : p);
-    await supabase.from("profiles").update({ active_group_id: id }).eq("id", user.id);
+    await quiet(supabase.from("profiles").update({ active_group_id: id }).eq("id", user.id), "remembered club");
   };
 
   // Master admin: temporarily enter a group as a logged support member and drop
@@ -772,6 +793,7 @@ export function Home({ session }: { session: any }) {
       const { data, error } = await supabase.from("rounds").select("*,groups(name)").eq("id", id).eq("user_id", user.id).is("deleted_at", null).maybeSingle();
       if (error) throw new Error("Could not open this round. Reconnect and try again; saved scores are unchanged.");
       if (!data) return null;
+      // throws: the "fix this score" link that asked shows it
       const holes = await fetchAll<any>((from, to) => supabase.from("holes").select("*").eq("round_id", id).order("hole_number").range(from, to));
       return prepareRound({ ...data, group_name: (data.groups as any)?.name || null, holes: dedupeHoles(holes) }) as Round;
     },
@@ -779,7 +801,7 @@ export function Home({ session }: { session: any }) {
       setActiveGroupId(id);
       saveAppBootCache({ groups, activeGroupId: id });
       setProfile((p: any) => p ? { ...p, active_group_id: id } : p);
-      void supabase.from("profiles").update({ active_group_id: id }).eq("id", user.id).then(() => {});
+      void quiet(supabase.from("profiles").update({ active_group_id: id }).eq("id", user.id), "remembered club");
     },
     openGame: id => { setScoreCorrectionVisit(v => v + 1); setStage(null); setViewing(null); setMoreOpen(false); setReturnTab(null); setGameSeed(null); setOpenGameReturnTab(null); setOpenGameId(id); setTab("games"); },
     openRound: round => { setScoreCorrectionVisit(v => v + 1); setViewing(null); setMoreOpen(false); setReturnTab(null); setStage({ round }); setTab("rounds"); },
@@ -812,7 +834,7 @@ export function Home({ session }: { session: any }) {
       ]);
       const ids = exp.map((e) => e.id);
       [sh, py] = await Promise.all([fetchAllIn<any>(supabase, "expense_shares", "expense_id", ids), fetchAllIn<any>(supabase, "expense_payers", "expense_id", ids)]);
-    } catch { return; }
+    } catch { return; }   // quiet: the last good figure stays; it never becomes "you owe nothing"
     const exps = exp;
     const g2 = (o: Record<string, any[]>, k: string) => (o[k] || (o[k] = []));
     const expBy: Record<string, any[]> = {}; exps.forEach((e) => g2(expBy, e.group_id).push(e));
@@ -838,7 +860,11 @@ export function Home({ session }: { session: any }) {
   if (accountGate?.state === "pending") return <WaitingForApproval gate={accountGate} />;
   if (accountGate?.state === "blocked") return <AccountUnavailable reason={accountGate.reason} />;
 
-  if (groupsLoading) {
+  // nothing on this phone to show instead: say so, rather than "Waiting for approval" or an app with no clubs
+  const appPage = (child: React.ReactNode) => <div style={{ maxWidth: 480, margin: "44px auto 0", padding: "16px" }}><div style={{ display: "flex", justifyContent: "center", marginBottom: 20 }}><Wordmark width={220} /></div>{child}</div>;
+  if (acctLs.failed && !profile) return appPage(<LoadNotice state={{ failed: true, at: null }} what="your account" onRetry={loadProfile} />);
+  if (clubsLs.failed && !groupsLoading && !groups.length) return appPage(<LoadNotice state={{ failed: true, at: null }} what="your clubs" onRetry={() => loadGroups()} />);
+  if (groupsLoading || (!!profile && !groups.length && !clubsLs.at && !clubsLs.failed && !(typeof navigator !== "undefined" && navigator.onLine === false))) {
     return <div style={{ maxWidth: 1040, margin: "0 auto", padding: "20px 16px 60px", color: C.sage }}>Loading clubs…</div>;
   }
 
@@ -974,7 +1000,7 @@ export function Home({ session }: { session: any }) {
           if (switched) {
             setActiveGroupId(club.id);
             saveAppBootCache({ groups, activeGroupId: club.id });
-            supabase.from("profiles").update({ active_group_id: club.id }).eq("id", user.id).then(() => {});
+            void quiet(supabase.from("profiles").update({ active_group_id: club.id }).eq("id", user.id), "remembered club");
             setProfile((p: any) => (p ? { ...p, active_group_id: club.id } : p));
           }
           setMoneyInitialTab("balances"); setTab("money"); setStage(null); setViewing(null);
@@ -990,6 +1016,8 @@ export function Home({ session }: { session: any }) {
         );
       })}
 
+      {(acctLs.failed || clubsLs.failed) && !stage ? <LoadNotice state={{ failed: true, at: acctLs.at || clubsLs.at || new Date(loadAppBootCache()?.at || Date.now()) }} what="your account" extra="Your clubs and handicap may have changed since."
+        onRetry={async () => { await loadProfile(); await loadGroups(); }} /> : null}
       <div style={{ marginTop: 20 }}>
         {returnTab && !stage && !viewing && (tab === "players" || tab === "groups") && (
           <div style={{ display: "flex", alignItems: "center", position: "relative", padding: "2px 0 12px", marginBottom: 4, borderBottom: "1px solid rgba(255,255,255,0.08)" }}>
@@ -1048,12 +1076,15 @@ export function Home({ session }: { session: any }) {
         ) : tab === "money" && activeGroup ? (
           <MoneyTab user={user} activeGroup={activeGroup} onChanged={loadOwed} initialTab={moneyInitialTab} />
         ) : tab === "games" && activeGroup ? (
-          <Tournaments key={scoreCorrectionVisit} session={session} activeGroupId={activeGroup.id} isAdmin={!!profile?.is_admin} isGroupAdmin={activeGroup.role === "admin"} seed={gameSeed} openGameId={openGameId} openCupId={openCupId}
+          <Tournaments key={scoreCorrectionVisit} session={session} activeGroupId={activeGroup.id} isAdmin={!!profile?.is_admin} isGroupAdmin={activeGroup.role === "admin"} seed={gameSeed} openGameId={openGameId} openGameVisit={openGameVisit} openCupId={openCupId} onOpenTeeTime={(id) => setDeepTeeId(id)}
             onExitOpenGame={openGameReturnTab ? () => { const back = openGameReturnTab; setOpenGameId(null); setOpenGameReturnTab(null); setTab(back); } : undefined} />
-        ) : loading ? (
+        ) : !roundsLs.at && !roundsLs.failed ? (
           <div style={{ color: C.sage, textAlign: "center", padding: 40 }}>Loading your rounds…</div>
+        ) : roundsLs.failed && !roundsLs.at ? (
+          <LoadNotice state={roundsLs} what="your rounds" onRetry={loadRounds} />
         ) : tab === "dashboard" ? (
           <>
+          <LoadNotice state={roundsLs} what="your rounds" onRetry={loadRounds} />
           <SeasonWrappedEntry rounds={rounds} userId={user.id} name={displayName} variant="dashboard" openYear={wrappedYear} onOpened={clearWrappedYear} seenYears={(profile?.season_wrapped_seen as number[] | undefined) || []} onOpenRound={openSeasonRound} onOpenGame={openSeasonGame} />
           <Dashboard rounds={rounds} name={displayName} onOpen={setViewing} currentIndex={index} saveIndex={saveIndex}
             userEmail={user?.email || null} userId={user.id} savedCoach={profile?.dashboard_ai || null} onCoachSaved={loadProfile}
@@ -1061,6 +1092,7 @@ export function Home({ session }: { session: any }) {
           </>
         ) : (
           <>
+          <LoadNotice state={roundsLs} what="your rounds" onRetry={loadRounds} />
           <SeasonWrappedEntry rounds={rounds} userId={user.id} name={displayName} variant="rounds" onOpenRound={openSeasonRound} onOpenGame={openSeasonGame} resume={seasonResume} onResumed={clearSeasonResume} />
           <RoundsList rounds={rounds} onOpen={setViewing} />
           <TeamRoundsList items={teamRounds} onOpenGame={(gid) => { setGameSeed(null); setOpenGameId(gid); setTab("games"); }} />

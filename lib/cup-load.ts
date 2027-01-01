@@ -8,14 +8,16 @@ import type { CupSession } from "@/lib/cup-standing";
 import { fetchAllIn } from "@/lib/fetch-all";
 
 export async function loadCupForGame(db: SupabaseClient, gameId: string): Promise<{ competition: Competition; sessions: CupSession[] } | null> {
-  const { data: link } = await db.from("competition_sessions").select("competition_id").eq("game_id", gameId).maybeSingle();
+  const { data: link, error: lErr } = await db.from("competition_sessions").select("competition_id").eq("game_id", gameId).maybeSingle();
+  if (lErr) throw new Error(lErr.message);   // 212.207: not "no Ryder Cup"
   if (!link?.competition_id) return null;
   const [cRes, sRes] = await Promise.all([
     db.from("competitions").select("*").eq("id", link.competition_id).maybeSingle(),
     // bounded: one Cup's sessions
     db.from("competition_sessions").select("*").eq("competition_id", link.competition_id).order("session_order"),
   ]);
-  if (cRes.error || sRes.error || !cRes.data) return null;
+  if (cRes.error || sRes.error) throw new Error((cRes.error || sRes.error)!.message);
+  if (!cRes.data) return null;
   const raw = (sRes.data || []) as CompetitionSession[];
   const ids = raw.map((s) => s.game_id).filter((x): x is string => !!x);
   // Every row, paged (210.2 — review point 8).

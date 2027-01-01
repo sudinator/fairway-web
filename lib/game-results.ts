@@ -3,13 +3,13 @@
 // completion notification all read the same numbers. Each rule is kept exactly as the view had it:
 // singles call a match decided when the engine returns a result; four-ball / alternate shot when the
 // lead exceeds the holes left or every hole is played.
-import { matchStatus, fourballStatus, altShotStatus, computeTrifecta, computeSkins, computeHeadToHeadSkins, computeTeamBestBallSkins, type FourballMember, type SkinPlayer, resultHoles, withPlayStart, sharedStartHole } from "@/lib/golf";
-import { shapeOf, skinsTieOf } from "@/lib/game-shape";
-import { pkey, chBasis, altShotSides } from "@/lib/game-shape";
-import { readAltShotSideScores } from "@/lib/alt-shot-scores";
-import { canonicalAltShotGross, type AltShotScoreRow } from "@/lib/alt-shot-side-scores";
-import { pointsOutlook } from "@/lib/points-outlook";
-import type { Game, Player } from "@/lib/game-types";
+import { matchStatus, fourballStatus, altShotStatus, computeTrifecta, computeSkins, computeHeadToHeadSkins, computeTeamBestBallSkins, type FourballMember, type SkinPlayer, resultHoles, skinHoles } from "./golf";
+import { shapeOf, skinsTieOf } from "./game-shape";
+import { pkey, chBasis, altShotSides } from "./game-shape";
+import { readAltShotSideScores } from "./alt-shot-scores";
+import { canonicalAltShotGross, type AltShotScoreRow } from "./alt-shot-side-scores";
+import { pointsOutlook } from "./points-outlook";
+import { inTheGame, type Game, type Player } from "./game-types";
 
 /** Match points as golfers write them: 2, 2½, ½ (never "0½"). ONE formatter for screens and recap (207.2). */
 export const fmtPoints = (n: number): string => Number.isInteger(n) ? String(n) : `${Math.floor(n) === 0 ? "" : Math.floor(n)}½`;
@@ -149,7 +149,8 @@ export function skinsTotals(game: Game, players: Player[]): { byPlayer: Record<s
     players.forEach((p) => { if (p.team === "A" || p.team === "B") byTeam[p.team] += byPlayer[pkey(p)] || 0; });
     return { byPlayer, byTeam, carry };
   }
-  const r = computeSkins(withPlayStart(game.holes_meta || [], sharedStartHole(players)), players.map((p) => ({ id: p.id, name: p.display_name, gross: p.scores || [], ch: chBasis(p, game.course_par, game.holes_meta?.length) })), game.allowance_pct ?? 100, game.skins_mode === "split" ? "split" : "carryover");
+  const field = inTheGame(players);   // 212.206
+  const r = computeSkins(skinHoles(game, field, players), field.map((p) => ({ id: p.id, name: p.display_name, gross: p.scores || [], ch: chBasis(p, game.course_par, game.holes_meta?.length), noShow: !!p.no_show })), game.allowance_pct ?? 100, game.skins_mode === "split" ? "split" : "carryover");
   const byPlayer: Record<string, number> = {};
   players.forEach((p) => { byPlayer[pkey(p)] = r.skinsByPlayer[p.id] || 0; });
   return { byPlayer, byTeam: null, carry: r.carryAtEnd };

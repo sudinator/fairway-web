@@ -4,10 +4,12 @@
 // a scorecard-shaped review where every cell can be changed → Save hands a Course to the caller once the checks pass
 // (lib/scorecard-scan: 18 pars + stroke index, a rated tee, printed totals matching). Photos are shrunk on the phone
 // before upload and never stored.
+import { quiet } from "@/lib/db-read";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase";
 import { C } from "@/lib/golf";
 import { btn, inputStyle } from "@/components/ui";
+import { askConfirm } from "@/components/confirm";
 import type { Course } from "@/lib/courses";
 import { checkScan, parseScan, scanToCourse, type ScanResult, type ScanTee } from "@/lib/scorecard-scan";
 
@@ -44,8 +46,8 @@ export function ScorecardScan({ by: byIn, onCourse, onCancel }: { by?: string | 
   useEffect(() => {   // "checked by Amit" on the saved course
     if (byIn) return;
     let live = true;
-    (async () => { try { const { data: { user } } = await supabase.auth.getUser(); if (!user) return; const { data } = await supabase.from("profiles").select("display_name").eq("id", user.id).maybeSingle();   // bounded: one row
-      if (live && data?.display_name) setBy(String(data.display_name)); } catch { /* name is cosmetic */ } })();
+    (async () => { try { const { data: { user } } = await supabase.auth.getUser(); if (!user) return; const r = await quiet(supabase.from("profiles").select("display_name").eq("id", user.id).maybeSingle(), "the name beside \"checked by\"");   // bounded: one row
+      if (live && r?.data?.display_name) setBy(String(r.data.display_name)); } catch { /* quiet: the name beside "checked by" */ } })();
     return () => { live = false; };
   }, [supabase, byIn]);
   const [files, setFiles] = useState<Picked[]>([]);
@@ -171,7 +173,7 @@ export function ScanReview({ scan: scanIn, by, onChange, onBack, onSave }: { sca
           <span style={{ color: C.sage, fontSize: 11 }}>slope</span>{ratingIn(t.slope, (x) => setTee(ti, { slope: x }), `${t.name} slope`, 52)}
           <span style={{ color: C.sage, fontSize: 11 }}>· W rating</span>{ratingIn(t.rating_w, (x) => setTee(ti, { rating_w: x }), `${t.name} women's rating`)}
           <span style={{ color: C.sage, fontSize: 11 }}>slope</span>{ratingIn(t.slope_w, (x) => setTee(ti, { slope_w: x }), `${t.name} women's slope`, 52)}
-          <button type="button" aria-label={`Remove ${t.name}`} onClick={() => onChange({ ...scan, tees: scan.tees.filter((_, j) => j !== ti) })} style={{ ...btn(false), minWidth: 44, minHeight: 44, padding: "6px 12px", fontSize: 13 }}>✕</button>
+          <button type="button" aria-label={`Remove ${t.name}`} onClick={() => void (async () => { if (await askConfirm({ title: `Remove the ${t.name || "unnamed"} tees from this scan?`, message: "What was read for them is lost. This can\u2019t be undone, but you can scan the card again.", confirmLabel: "Remove tee", cancelLabel: "Keep it", danger: true })) onChange({ ...scan, tees: scan.tees.filter((_, j) => j !== ti) }); })()} style={{ ...btn(false), minHeight: 44, padding: "6px 12px", fontSize: 13, background: "none", color: C.overRedDark, border: `1px solid ${C.overRedDark}` }}>Remove tee</button>
         </div>
       ))}
       <button type="button" data-scan-add-tee onClick={() => onChange({ ...scan, tees: [...scan.tees, { name: "Tee", rating: null, slope: null, rating_w: null, slope_w: null, yardages: Array.from({ length: 18 }, () => null), printed_out: null, printed_in: null, printed_total: null }] })} style={{ ...btn(false), marginTop: 6, fontSize: 12, minHeight: 44 }}>＋ Add a tee</button>

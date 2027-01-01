@@ -7,6 +7,7 @@
 //
 // The response says what actually happened — provider reached, comparison saved, review pending —
 // rather than a blanket "ok" (finding 6).
+import { quiet } from "@/lib/db-must";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { createRouteClient } from "@/lib/supabase-route";
@@ -52,7 +53,9 @@ export async function POST(request: Request) {
   if (!providerRaw) return NextResponse.json({ error: "This course isn't linked to GolfCourseAPI." }, { status: 422 });
 
   // Daily cache: a recent complete check is returned as recorded (unless an admin forces a re-check).
-  const { data: row } = await supabase.from("course_freshness").select("checked_at, api_data, diff, has_changes, status, revision, check_state").eq("course_id", courseId).maybeSingle();
+  // quiet: only today's saved answer; without it the course is checked again
+  const { data: row, error: rowErr } = await supabase.from("course_freshness").select("checked_at, api_data, diff, has_changes, status, revision, check_state").eq("course_id", courseId).maybeSingle();
+  if (rowErr) console.warn("course freshness: saved answer not read", rowErr.message);
   if (!body.force && row?.checked_at && Date.now() - new Date(row.checked_at).getTime() < DAY_MS) {
     const out: FreshnessOutcome = { providerReached: true, saved: true, checkState: row.check_state === "incomplete" ? "incomplete" : "ok", status: row.status || "none",
       revision: row.revision ?? null, hasChanges: !!row.has_changes, diff: row.diff ?? null, apiCourse: (row.api_data as Course) ?? null, cached: true };
@@ -60,8 +63,8 @@ export async function POST(request: Request) {
   }
 
   // Metered upstream: the same per-user cap as course lookups.
-  const { data: isAdmin } = await supabase.rpc("is_admin");
-  const { data: rl } = await supabase.rpc("bump_rate_limit", { p_bucket: "courses", p_limit: isAdmin ? 1000 : 120, p_window_seconds: 3600 });
+  const isAdmin = (await quiet(supabase.rpc("is_admin"), "only raises the hourly limit"))?.data;
+  const rl = (await quiet(supabase.rpc("bump_rate_limit", { p_bucket: "courses", p_limit: isAdmin ? 1000 : 120, p_window_seconds: 3600 }), "the limiter never blocks a lookup by failing"))?.data;
   if (rl && (rl as any).allowed === false) return NextResponse.json({ error: "Too many course lookups in a short time — please try again shortly." }, { status: 429 });
 
   const provider = await fetchProviderCourse(providerRaw);
@@ -88,7 +91,8 @@ export async function POST(request: Request) {
   if (!url || !serviceKey) return NextResponse.json({ error: "Server isn't configured to record course checks." }, { status: 503 });
   const admin = createClient(url, serviceKey, { auth: { persistSession: false } });
   // 209.1: changes the admin declined before are not "new" — unless the provider's value has changed since.
-  const { data: dec } = await admin.from("course_freshness").select("declined").eq("course_id", courseId).maybeSingle();
+  const { data: dec, error: decErr } = await admin.from("course_freshness").select("declined").eq("course_id", courseId).maybeSingle();
+  if (decErr) return NextResponse.json({ error: "Couldn't read the changes already declined for this course. Please try again." }, { status: 502 });   // 212.207: it asked about them again
   const newChanges = complete ? withoutDeclined(changeItems(stored, provider.course), (dec?.declined as Record<string, unknown>) ?? {}).length > 0 : false;
   const { data: rec, error: rErr } = await admin.rpc("record_course_freshness_checked", {
     p_course_id: courseId, p_actor: user.id, p_api_data: complete ? provider.course : null, p_diff: diff,

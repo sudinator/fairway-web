@@ -6,7 +6,7 @@ import pathlib, sys
 R = pathlib.Path(__file__).resolve().parent.parent
 need = [
     ("components/game/compact-team-editor.tsx", "const sorted = sortByName(live);", "the team card"),
-    ("components/game/scramble-teams-builder.tsx", "{sortByName(live).map((p, i) => {", "the scramble Teams list"),
+    ("components/game/scramble-teams-builder.tsx", "return [...sortByName(ps)].sort((x, y) => at(x) - at(y));", "the scramble Teams list"),
     ("components/game/scorecard-views.tsx", "units = sortByName(players).map(", "the groups list (individual formats)"),
     ("components/game/scorecard-views.tsx", "{choices.sort(byName).map(", "the team-group slot picker"),
     ("components/game/scorecard-views.tsx", ".sort((x, y) => byName({ display_name: byKey(x)?.display_name }", "alternate shot's first-driver picker"),

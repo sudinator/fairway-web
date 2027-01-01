@@ -1,9 +1,11 @@
 "use client";
+import { notifyError } from "@/components/toast";
 import { ScrambleLineupCard, scrambleLineupText } from "@/components/game/scramble-lineup";
 import { teamColour } from "@/lib/game-colors";
 import { shortNamer } from "@/lib/short-names";
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { buildLineup, buildLineupText, strokesPhrase } from "@/lib/lineup";
+import { buildLineup, buildLineupText, strokesPhrase, allowanceLine, arithmeticLine, rowFigure } from "@/lib/lineup";
+import { gameTypeLabel } from "@/lib/game-create";
 import { fmtMatchDate } from "@/lib/lineup-meta";
 import { tint } from "@/lib/team-tint";
 import { toPng } from "html-to-image";
@@ -108,7 +110,7 @@ export function ShareScorecardModal({ game, player, onClose }: { game: any; play
       const found = rows.find((r) => r.name === game.course) || rows.find((r) => (r.data?.name) === game.course);
       const tees = (found?.tees || found?.data?.tees || []) as CourseTee[];
       setCourseTees(Array.isArray(tees) ? tees : []);
-    }).catch(() => {});
+    }).catch(() => notifyError("Couldn't load this course's yardages, so the card is without them."));
   }, [game?.group_id, game?.course]);
 
   const { round, gross, net, pts, dateStr, statsTxt, hasDetail } = useMemo(() => {
@@ -145,7 +147,7 @@ export function ShareScorecardModal({ game, player, onClose }: { game: any; play
   }, [game, player, courseTees]);
 
   const ended = game.status === "ended";
-  const fmt = FMT_LABEL[game.game_type] || "Game";
+  const fmt = FMT_LABEL[game.game_type] || gameTypeLabel(game.game_type);
   const buildText = () => {
     const lines: string[] = [];
     lines.push(game.name || "Scorecard");
@@ -259,7 +261,7 @@ export function ShareGameModal({ game, players, courseTees, onClose }: { game: a
 
   let dateStr = ""; try { dateStr = game.played_at ? fmtDate(game.played_at) : ""; } catch { dateStr = ""; }
   const subtitle = `${game.course || ""}${dateStr ? ` · ${dateStr}` : ""}${game.course_par ? ` · Par ${game.course_par}` : ""}`;
-  const fmt = (FMT_LABEL[game.game_type] || "Game").toUpperCase();
+  const fmt = (FMT_LABEL[game.game_type] || gameTypeLabel(game.game_type)).toUpperCase();
   const ended = game.status === "ended";
 
   const buildText = () => {
@@ -435,7 +437,6 @@ export function ShareLineupModal({
   const teams: { key: string; name: string }[] = Array.isArray(game.teams) ? game.teams : [];
   // 209.1: the same team colour as everywhere else (the organizer's choice, else the team's name / position).
   const teamColor = (key: string | null | undefined) => { if (key == null) return null; const i = teams.findIndex((t: any) => t.key === key); return teamColour(teams[i], i < 0 ? 0 : i); };
-  const pct = lineup.allowancePct;
 
   // Groups: foursomes when the format has them, else tee groups, else everyone as one card.
   const groupNames = lineup.groups;
@@ -486,6 +487,7 @@ export function ShareLineupModal({
               <div style={{ color: C.gold, fontSize: 11, letterSpacing: 2.4, fontWeight: 700 }}>LINE-UP · {groupTitle.toUpperCase()}</div>
               <div style={{ color: C.cream, fontSize: 19, fontWeight: 800, fontFamily: "Georgia, serif", marginTop: 3 }}>{game.name || "Game"}</div>
               <div style={{ color: C.sage, fontSize: 12, marginTop: 2 }}>{[game.course, fmtMatchDate(String(game.played_at || "").slice(0, 10)) || game.played_at].filter(Boolean).join(" · ")}</div>
+              <div data-lineup-format style={{ color: C.cream, fontSize: 12, fontWeight: 700, marginTop: 4 }}>{gameTypeLabel(game.game_type)}</div>
               {lineup.tees.length ? (
                 <div style={{ marginTop: 6, display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap" }}>
                   {lineup.tees.map((t) => (
@@ -495,7 +497,7 @@ export function ShareLineupModal({
                   ))}
                 </div>
               ) : null}
-              {pct !== 100 ? <div style={{ color: C.gold, fontSize: 11, marginTop: 6 }}>{pct}% allowance — Playing Handicap = Course Handicap × {pct / 100}, rounded (.5 up)</div> : null}
+              {allowanceLine(lineup) ? <div style={{ color: C.gold, fontSize: 11, marginTop: 6 }}>{allowanceLine(lineup)}</div> : null}
             </div>
 
             {groupRows.map((r) => {
@@ -509,14 +511,12 @@ export function ShareLineupModal({
                       <div style={{ color: "#676253", fontSize: 11, marginTop: 1 }}>{[r.tee ? `${r.tee} tees` : null, r.teamName, r.noShow ? "no-show" : r.playsAlong ? "plays along" : null].filter(Boolean).join(" · ")}</div>
                     </div>
                     <div style={{ textAlign: "right", flex: "none" }}>
-                      <div style={{ color: C.green, fontSize: 17, fontWeight: 800, fontFamily: "Georgia, serif", lineHeight: 1 }}>{r.playingHandicap ?? "—"}</div>
-                      <div style={{ color: "#676253", fontSize: 11, letterSpacing: 0.6, marginTop: 2 }}>{pct === 100 ? "COURSE HCP" : "PLAYING HCP"}</div>
+                      <div style={{ color: C.green, fontSize: 17, fontWeight: 800, fontFamily: "Georgia, serif", lineHeight: 1 }}>{rowFigure(lineup, r).value ?? "—"}</div>
+                      <div style={{ color: "#676253", fontSize: 11, letterSpacing: 0.6, marginTop: 2 }}>{rowFigure(lineup, r).label}</div>
                     </div>
                   </div>
                   <div style={{ color: "#676253", fontSize: 11, marginTop: 6, marginLeft: 12, marginRight: 12 }}>
-                    {r.courseHandicap == null ? `Index ${r.index ?? "—"} · course handicap not set`
-                      : pct === 100 ? `Index ${r.index ?? "—"} → Course Handicap ${r.courseHandicap}`
-                      : `Index ${r.index ?? "—"} → Course Handicap ${r.courseHandicapExact} × ${pct}% = ${r.playingExact} → plays off ${r.playingHandicap}`}
+                    {arithmeticLine(lineup, r)}
                   </div>
                   {r.contests.map((c, i) => (
                     <div key={i} style={{ marginTop: 6, marginLeft: 12, marginRight: 12, padding: "4px 10px", background: "rgba(0,0,0,0.05)", borderRadius: 6, color: C.green, fontSize: 12 }}>

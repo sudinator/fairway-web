@@ -42,9 +42,9 @@ ok(plannedMatchesLine(16, 20, [], { each: 0.25, cupTotal: 10 }).value.includes("
 
 (async () => {
   const roster = NAMES.map((n, i) => ({ competition_id: "cup-1", user_id: uid(i + 1), team_key: i < 5 ? "A" : "B", display_name: n, is_captain: false }));
-  const competition = { id: "cup-1", group_id: CLUB, name: "Trip Cup", team_a_name: "Red", team_b_name: "Blue", status: "active", created_by: uid(1), start_date: "2027-01-15", schedule_status: "draft", schedule_revision: 0, tie_rule: "shared" };
-  const session = { id: "sess-1", competition_id: "cup-1", name: "Day 1", format: "colosseum", session_order: 1, play_date: "2027-01-15", points_per_match: 0.25, planned_match_count: 20, game_id: null, tee_time_id: "tt-1", scramble_team_size: null };
-  const teeTime = { id: "tt-1", group_id: CLUB, created_by: uid(1), seq: 7, title: "Day 1", kind: "cup", course: "Oak Hollow", play_date: "2027-01-15", tee_off_times: ["8:00"], signup_opens_at: null, signup_deadline: null, max_spots: 12, notes: null, status: "open", captain_user_id: null, game_id: null, competition_id: "cup-1", invite_only: false };
+  const competition = { id: "cup-1", group_id: CLUB, name: "Trip Cup", team_a_name: "Red", team_b_name: "Blue", status: "active", created_by: uid(1), start_date: "2099-01-15", schedule_status: "draft", schedule_revision: 0, tie_rule: "shared" };
+  const session = { id: "sess-1", competition_id: "cup-1", name: "Day 1", format: "colosseum", session_order: 1, play_date: "2099-01-15", points_per_match: 0.25, planned_match_count: 20, game_id: null, tee_time_id: "tt-1", scramble_team_size: null };
+  const teeTime = { id: "tt-1", group_id: CLUB, created_by: uid(1), seq: 7, title: "Day 1", kind: "cup", course: "Oak Hollow", play_date: "2099-01-15", tee_off_times: ["8:00"], signup_opens_at: null, signup_deadline: null, max_spots: 12, notes: null, status: "open", captain_user_id: null, game_id: null, competition_id: "cup-1", invite_only: false };
   const tables: Record<string, unknown[]> = { competitions: [competition], competition_players: roster, competition_sessions: [session], tee_times: [teeTime], tee_time_rsvps: roster.map((p, i) => ({ id: `r${i}`, tee_time_id: "tt-1", user_id: p.user_id, choice: "in", guest_names: [], signup_order: i + 1 })), groups: [{ id: CLUB, tee_kinds: null }],
     group_roster: NAMES.map((n, i) => ({ id: uid(i + 1), display_name: n, handicap_index: 10, avatar_url: null })) };
   const writes: { method: string; table: string; body: Record<string, unknown> }[] = [];

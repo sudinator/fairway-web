@@ -28,7 +28,7 @@ name: backup-production
 
 on:
   schedule:
-    - cron: '13 8 * * *'  # 08:13 UTC = 3:13 a.m. Eastern in winter, 4:13 in summer (off the hour: GitHub delays :00 runs). Nothing plays at 3.
+    - cron: '13 4 * * *'  # 04:13 UTC = 11:13 p.m. Eastern in winter, 12:13 a.m. in summer (off the hour: GitHub delays :00 runs, and can start hours late).
   workflow_dispatch:
     inputs:
       reason:
@@ -111,7 +111,9 @@ jobs:
           DB_URL: ${{ secrets.BNN_PRODUCTION_DB_URL }}
         run: |
           set -euo pipefail
-          d="$(TZ=America/New_York date +%Y-%m-%d)"
+          # 212.205: the nightly run is set for 11:13 p.m. / 12:13 a.m. Eastern and GitHub can start it hours late, so it is named
+          # for the EVENING it covers (the Eastern date 16 hours earlier) — otherwise two nights could carry one date and a third none.
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then d="$(TZ=America/New_York date -d '16 hours ago' +%Y-%m-%d)"; else d="$(TZ=America/New_York date +%Y-%m-%d)"; fi
           echo "BACKUP_DATE=$d" >> "$GITHUB_ENV"
           mkdir -p backup
           # --format=custom: compressed, restorable table by table with pg_restore.

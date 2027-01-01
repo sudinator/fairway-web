@@ -4,14 +4,14 @@ import { scoreDescription } from "./recorded-stats";
 // results library. Ordering rules agreed with the owner: team formats group results by winning team
 // (the day's winner first), then largest margin; formats without teams by largest margin; halves and
 // splits last; equal margins keep tee order.
-import { unplayedLabel, matchStatus, fourballStatus, altShotStatus, computeTrifecta, computeSkins, computeHeadToHeadSkins, computeTeamBestBallSkins, type SkinPlayer, resultHoles, playOrder, withPlayStart, sharedStartHole } from "@/lib/golf";
+import { unplayedLabel, matchStatus, fourballStatus, altShotStatus, computeTrifecta, computeSkins, computeHeadToHeadSkins, computeTeamBestBallSkins, type SkinPlayer, resultHoles, playOrder, skinHoles } from "@/lib/golf";
 import { fmtSkins } from "@/lib/skins-format";
 import { pkey, chBasis, shapeOf, skinsTieOf } from "@/lib/game-shape";
 import * as PS from "@/lib/player-scoring";
 import { membersOf, altShotInputsFor, playerLookup } from "@/lib/game-results";
 import { rankTies, type Ranked, type Highlights } from "@/lib/game-highlights";
 import type { AltShotScoreRow } from "@/lib/alt-shot-side-scores";
-import type { Game, Player } from "@/lib/game-types";
+import { inTheGame, type Game, type Player } from "@/lib/game-types";
 import { isFullCard } from "@/lib/round-rules";
 import { scrambleResults } from "@/lib/scramble-game";
 import { colosseumStandings } from "@/lib/colosseum";
@@ -85,7 +85,7 @@ const truncate = (players: Player[], k: number, rank: number[] = []) => players.
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : w.endsWith("h") ? "es" : "s"}`;
 /** "6 of 10 singles went to the last hole" — or "none of the 4 singles…" when none did. 212.151: "the last hole", not "the
  *  18th" — a group that teed off on 10 finishes on 9 (212.149 play order). */
-const toLast = (k: number, of: number, what: string, _holes: number) => k === 0 ? `none of the ${of} ${what} went to the last hole` : `${k} of ${of} ${what} went to the last hole`;
+const toLast = (k: number, of: number, what: string, _holes: number) => of === 1 ? `the ${what} match ${k ? "went to" : "was over before"} the last hole` : k === 0 ? `none of the ${of} ${what} went to the last hole` : `${k} of ${of} ${what} went to the last hole`;
 /** "A", "A and B", "A, B and C". */
 export const andList = (xs: string[]) => xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
 
@@ -222,7 +222,7 @@ export function buildRecapSections(game: Game, players: Player[], altShotScores:
     const label = isAlt ? "alternate-shot" : "four-ball";
     out.matches = { title: shape.usesTeams ? "THE MATCHES" : "THE RESULTS", rows: shape.usesTeams ? orderTeamRows(rows, dayWinner) : orderByMargin(rows) };
     const to18 = rows.filter((r) => r.thru === holes).length;
-    if (shape.usesTeams && teamResult?.winner) { const w = rows.filter((r) => r.team === teamResult.winner).length; out.sub = w === rows.length ? `${teamName(teamResult.winner)} swept all ${rows.length} ${label} matches` : `${teamName(teamResult.winner)} won ${w} of the ${rows.length} ${label} matches`; }
+    if (shape.usesTeams && teamResult?.winner) { const w = rows.filter((r) => r.team === teamResult.winner).length; out.sub = w === rows.length ? rows.length === 1 ? `${teamName(teamResult.winner)} won the ${label} match` : `${teamName(teamResult.winner)} swept all ${rows.length} ${label} matches` : `${teamName(teamResult.winner)} won ${w} of the ${rows.length} ${label} matches`; }
     else if (shape.usesTeams) { const a = rows.filter((r) => r.team === "A").length, b = rows.filter((r) => r.team === "B").length, hv = rows.filter((r) => r.halved).length;
       out.sub = `${teamName("A")} won ${a}, ${teamName("B")} won ${b}${hv ? `, ${hv} halved` : ""} — the ${label} matches were shared`; }
     else out.sub = `Pair against pair · ${to18 === 0 ? "none" : to18 === 1 ? "one" : to18} went to the ${holes}th`;
@@ -281,8 +281,8 @@ export function buildRecapSections(game: Game, players: Player[], altShotScores:
         : `${teamName(dayWinner)} won ${won(dayWinner)} of ${rows.length} head-to-heads · ${teamName(other(dayWinner))} ${won(other(dayWinner))}${split ? ` · ${split} split` : ""}`;
       const top = ord[0]; if (top && top.winnerTeam) { const w = top.aSkins > top.bSkins; tiles.push({ label: shape.skinsStyle === "team_2v2" ? "Biggest group win" : "Most skins in a match", who: (w ? top.a : top.b).join(" & "), what: `${fmtSkins(Math.max(top.aSkins, top.bSkins))}–${fmtSkins(Math.min(top.aSkins, top.bSkins))}` }); }
     } else {
-      const sh = withPlayStart(game.holes_meta || [], sharedStartHole(players));   // 212.149: the field's shared start hole, if any
-      const r = computeSkins(sh, players.map((p) => ({ id: pkey(p), name: p.display_name, gross: p.scores || [], ch: ch(p) })), game.allowance_pct ?? 100, game.skins_mode === "split" ? "split" : "carryover");
+      const field = inTheGame(players), sh = skinHoles(game, field, players);   // 212.149: the field's shared start hole, if any
+      const r = computeSkins(sh, field.map((p) => ({ id: pkey(p), name: p.display_name, gross: p.scores || [], ch: ch(p), noShow: !!p.no_show })), game.allowance_pct ?? 100, game.skins_mode === "split" ? "split" : "carryover");
       const byWinner = new Map<string, SkinRow>();
       // 212.37: with ties halved a tied hole has no single winner — it is SHARED (splitIds), each taking an equal part.
       // Only outright winners were credited, so the body said "Raj 1 skin" under a headline of "Raj won 6⅔ skins".
@@ -296,7 +296,7 @@ export function buildRecapSections(game: Game, players: Player[], altShotScores:
       // longest run of carried holes
       // (212.37: a shared hole is settled, not carried — and halved skins never carry)
       // 212.149: walked in play order; the run is named by its first and last hole (a run can wrap 17–2)
-      let run = 0, bestRun = 0, endAt = 0, runFrom = 0, startAt = 0; playOrder(sh).map((i) => (r.holes as any[])[i]).forEach((x) => { if (x.winnerId || (x.splitIds && x.splitIds.length)) run = 0; else { if (run === 0) runFrom = x.hole; run += 1; } if (run > bestRun) { bestRun = run; endAt = x.hole; startAt = runFrom; } });
+      let run = 0, bestRun = 0, endAt = 0, runFrom = 0, startAt = 0; playOrder(sh).map((i) => (r.holes as any[])[i]).forEach((x) => { if (game.skins_mode === "split" || !x.decided || x.winnerId || (x.splitIds && x.splitIds.length)) run = 0; else { if (run === 0) runFrom = x.hole; run += 1; } if (run > bestRun) { bestRun = run; endAt = x.hole; startAt = runFrom; } });
       if (pot && pot.value >= 3) out.sub = `A ${pot.value}-skin pot on ${pot.hole}${pot.carriedIn >= 2 ? ` after ${plural(pot.carriedIn, "straight hole")} carried` : ""}`;
       if (pot && pot.value >= 2) tiles.push({ label: "Biggest pot", who: nm(pot.winnerId), what: `${pot.value} skins on #${pot.hole}` });
       if (bestRun >= 3) tiles.push({ label: "Longest carry", who: `Holes ${startAt}–${endAt}`, what: `${bestRun} holes in a row` });

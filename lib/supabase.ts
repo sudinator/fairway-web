@@ -1,6 +1,7 @@
 "use client";
 
 import { deviceIdentity } from "./device-identity";
+import { isScoreSave, isCorrecting, nextSaveNumber, SAVE_WAIT_MS } from "./save-numbers";
 import { scoringDeviceToken, markScoringDeviceRevoked } from "./scoring-device";
 
 import { createBrowserClient } from "@supabase/ssr";
@@ -38,7 +39,17 @@ export function createClient() {
         const device = deviceIdentity();
         if (device.id) headers.set("x-bnn-device-id", device.id);
         if (device.name) headers.set("x-bnn-device-name", device.name);
-        const response = await fetch(input, { ...init, headers });
+        // 212.209: a score's save carries its number, so an older one arriving late changes nothing (0268); and one that isn't
+        // answered stops holding up the scores behind it. The entry is still on the phone and is sent again.
+        const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        let signal = init?.signal, timer: ReturnType<typeof setTimeout> | undefined;
+        if (token && isScoreSave(url)) {
+          headers.set("x-bnn-save-seq", String(nextSaveNumber()));
+          if (isCorrecting()) headers.set("x-bnn-correcting", "1");
+          if (!signal) { const stop = new AbortController(); signal = stop.signal; timer = setTimeout(() => stop.abort(), SAVE_WAIT_MS); }
+        }
+        let response: Response;
+        try { response = await fetch(input, { ...init, headers, signal }); } finally { if (timer) clearTimeout(timer); }
         if (!response.ok) {
           try {
             const failure = await response.clone().json();

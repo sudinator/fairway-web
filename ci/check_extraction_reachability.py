@@ -19,10 +19,10 @@ checks = [
     ("components/manage/courses.tsx", 'onClick={() => openEditor({ id: c.id, data: c.data, user_id: c.user_id })}', "existing-course rows must enter editor state"),
     ("components/manage/courses.tsx", 'if (editing) {', "editing state must have a render consumer"),
     ("components/manage/courses.tsx", '<CourseEditor', "CoursesLibrary must render CourseEditor"),
-    ("components/manage/courses.tsx", 'initial={editing === "new" ? null : editing.data}', "editor must receive selected course data"),
+    ("components/manage/courses.tsx", 'initial={editing === "new" ? scanned : editing.data}', "editor must receive selected course data"),
     ("components/manage/courses.tsx", 'existingId={editing === "new" ? null : editing.id}', "editor must receive canonical existing id"),
-    ("components/manage/courses.tsx", 'onCancel={() => { clearActiveCourseEdit(); setEditing(null); }}', "cancel must clear persisted and React editor state"),
-    ("components/manage/courses.tsx", 'onSaved={() => { clearActiveCourseEdit(); setEditing(null); void load(); }}', "save must exit editor and refresh library"),
+    ("components/manage/courses.tsx", 'onCancel={() => { clearActiveCourseEdit(); setScanned(null); setEditing(null); }}', "cancel must clear persisted and React editor state"),
+    ("components/manage/courses.tsx", 'onSaved={() => { clearActiveCourseEdit(); setScanned(null); setEditing(null); void load(); }}', "save must exit editor and refresh library"),
     ("components/tournaments.tsx", '} satisfies OrganizerPanelProps;', "OrganizerPanel spread props must be contract-checked"),
     ("components/tournaments.tsx", 'return <GameSetupWorkspace {...workspaceProps} />;', "GameRoom setup must reach the extracted workspace"),
     ("components/game/setup/game-setup-workspace.tsx", '<OrganizerPanel section="players" {...organizerPanelProps} />', "Players setup step must reach OrganizerPanel"),
@@ -31,7 +31,7 @@ checks = [
     ("components/game/setup/game-setup-workspace.tsx", '<GroupsBuilder game={game} players={players} onSetTeeGroup={onSetTeeGroup}', "tee-group writes must remain wired to GroupsBuilder"),
     ("components/game/organizer-panel.tsx", 'onSetTee(p, e.target.value)', "per-player tee selector must consume its callback"),
     ("components/game/organizer-panel.tsx", 'onClick={() => { if (!blocked({ type: "add_player" })) onAddMember(m); }}', "member add UI must consume its callback"),
-    ("components/game/organizer-panel.tsx", 'await onAddGuest(addGuestName, parseFloat(addGuestHcp), addGuestSponsor || user.id)', "guest add UI must consume its callback"),
+    ("components/game/organizer-panel.tsx", 'await onAddGuest(addGuestName, parseFloat(addGuestHcp), guestHost)', "guest add UI must consume its callback"),
 ]
 
 ok = True

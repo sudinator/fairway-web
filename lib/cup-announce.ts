@@ -14,7 +14,8 @@ export function cupNotices(c: Competition, sessions: Parameters<typeof cupState>
     link: `/?cup=${c.id}&club=${c.group_id}`, detail: top ? `Top scorer: ${top}` : null }));
 }
 export async function announceCupFinal(admin: SupabaseClient, cupId: string): Promise<string> {
-  const { data: c } = await admin.from("competitions").select("*").eq("id", cupId).maybeSingle();
+  const { data: c, error: e0 } = await admin.from("competitions").select("*").eq("id", cupId).maybeSingle();
+  if (e0) throw new Error("Couldn't read the Cup.");
   if (!c || c.status !== "complete") return "not_final";
   const sessions = (await loadCups(admin, [cupId])).get(cupId) ?? [], st = cupState(c as Competition, sessions);
   if (st.state !== "final") return "not_final";

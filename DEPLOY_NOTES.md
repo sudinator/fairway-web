@@ -1,3 +1,273 @@
+## 212.221.270101 — what clicking through the rest of the app found (owner, Jan 1: "lets focus on all the others and fix them")
+**Two migrations: 0275_friction_rounds_open.sql, then 0276_side_contest_entries_in_the_game.sql**, before the app. Stacks on 212.220. Money and betting errors are not in it: they are on the Money list (owner: "we will address those later").
+- **Ryder Cup, Add session lists only this Cup's own tee times that are still to be played** (owner, Jan 1). It offered every club tee time from two days ago on, invite-only and finished ones too. A tee time whose game exists is never offered, even with a date in the future. To use a club tee time, make it the Cup's first: Tee Times, Edit, "A Cup".
+- **Every list BNN asks somebody to choose from was read for what it leaves out** (owner, Jan 1). Three more offered too much:
+  - Side contests: a result could be logged for somebody who plays along or didn't turn up, or by an organizer not playing for himself. Not offered, refused by the server (0276), and one logged earlier doesn't count: in the game, the recap, the e-mail or the season.
+  - Create a game and Manage Game, a guest's host: the whole club was offered, and an organizer who wasn't playing was the host unless changed. Now the players in the game.
+  - Admin, Clubs oversight, Merge into: archived clubs were offered. The question also said only that members, rounds and games move; it now says that tee times, Ryder Cups and Money do not, and are deleted.
+- **Save draft waits for the club's members to load.** On a slow signal it saved a game with nobody in it.
+- **Joining a game with a code** brings the member's own handicap and the game's tee. He had to type a handicap BNN knew, and if he skipped it he scored off zero. Somebody with no handicap in BNN is still asked.
+- **Ryder Cup game, straight to Review**: the Cup's teams and the captains' matchups are there without opening Teams first, and also when the members load slowly or at the second try. It said "8 players aren't on a team yet".
+- **Create a game, Review** says "or save it as a draft and finish later"; it said "create now" with that button greyed out.
+- **Admin, Player admin, Edit scores**: a round that came from a game shows its scores and opens the game, where Correct scores keeps the result and the round the same. Before, the round changed and the game didn't. A round the member logged himself is edited here as before.
+- **Admin, Friction review**: a duplicate or doubled-draft flag opens and can be cleared (0275). It had failed every time since 0092.
+- **Admin, Course data**: Update stored course shows the changes first, then asks.
+- **Admin, Clubs oversight**: Revoke invites says it is done; a wiped test club is no longer reported in red. "Set as default" and its tag are gone: since 208.0 nobody lands in a default club.
+- **A rejected sign-up** isn't told that his rounds and clubs are waiting under another account.
+- **When a screen breaks completely** there is a BNN page with Reload, Go to Home, the version and the reason, instead of a white browser page. The public pages have it too, without Go to Home.
+- **Go to Home on that page opens Home**, not the game or round that broke; nothing is lost.
+- An account that can't come in (rejected, merged, suspended, waiting) doesn't ask to be the scoring phone every 20 seconds.
+- "The existing matchup editor is unchanged", a note to a developer, is off the Teams & groups screen.
+- **Not changed: a new name stays off games already made.** It was logged as an error; it is the rule since 212.77 (0233), and its test says so.
+- Click paths for what had never been pressed (ci/clicks: organizer, money, bets, admin, admin-more, members). flow-money and flow-bets fail on the errors left on the Money list, on purpose.
+
+## 212.220.270101 — "Couldn't load tee times" (owner, Dec 31, 11 p.m.)
+**No migration.** Use instead of 212.217 to 212.219.
+- **An invite-only tee time took down the whole Tee Times screen.** The list of invited members was sorted by a column it hasn't got, so the database refused it every time and Try again couldn't help. In the app since 212.179 (until 212.207 it failed without a word: nobody shown as invited).
+- **A list that can't be read says why**: the signal, the server, or a fault in BNN with its code. It always said "Check your signal".
+- **New check in CI** (ci/check_db_columns.cjs): every table and column the app reads, writes, filters or sorts by, and every function it calls with its arguments, must exist in the real database. 1,600 uses and 219 calls; this was the only one wrong.
+- **New tool** (ci/clicks/crawl.cjs): opens every screen and presses every control it finds, on a real database, and reports refusals, error messages and crashes. Two click paths for invite-only tee times.
+
+## 212.219.270101 — CI, second try (owner's logs, Dec 31, 10 p.m.)
+**No migration. The app is the same as 212.217 and 212.218; only tests changed.**
+- assert-cup-tee-times-takeover-resets used a setting only a superuser may change; GitHub's database user isn't one. It switches the one trigger off and on instead.
+- club-activity-expansion: "this year" is the Eastern year, as in the app, not the year of the machine's clock.
+- Why the run here missed both: it ran as a superuser and on New York time. ci/test_fresh_db_local.sh can now run as Supabase's "postgres" (ci/local_supabase_owner.sql), and everything was run on UTC.
+
+## 212.218.261231 — the New Year's Eve CI failure (owner's log, Dec 31, 9 p.m.)
+**No migration. The app is the same as 212.217; only five tests changed.** CI ran at 00:42 on Jan 1, 2027, server time. The app was right (in January it opens the season just finished); the tests had their rounds in the wrong year.
+- season-entry-render: rounds in last year too. assert-team-rounds: the year the games were played in. club-activity-expansion: "Season" counts this year's rounds, not always 25. assert-test-club-island: the year and the games by one clock.
+- All app tests and database tests were run with the clock on eight dates, from Dec 31, 2026 to Feb 29, 2028, to find the others: CI stops at the first failure. One would have failed from Jan 16 on (team-tags-colosseum: a tee time fixed on Jan 15, 2027).
+
+## 212.217.261231 — Ryder Cup tee times for players only, takeovers without leftovers, and one round reading the same everywhere (owner's list, Dec 31)
+**One migration: 0274_cup_tee_times_takeover_resets.sql**, before the app. Contains 212.205 to 212.216 (migrations 0267 to 0273). Staging first; production when the owner says.
+- **Ryder Cup tee times take players only.** No guest boxes in the RSVP, one line instead; the database refuses a guest too. A guest from before stays until the organizer removes him.
+- **One kind of Ryder Cup tee time.** A club tee time picked for a Cup session becomes the Cup's own, as when it is edited. It asks first and names who comes off; they are told, and so is a member whose guest comes off (0258 took them off without a word). A session that was given a club tee time before this release asks the next time it is saved, until it has a game.
+- **Games list**: "Didn't play" where the result goes, for a finished game the viewer wasn't in; "You're not playing" while it is on.
+- **Takeover**: when the scorer loses his signal and somebody in the group takes over, the new card stands. The first phone switches to it when it is back, says so once, and what it hadn't sent no longer counts as "not synced" or stops the finish. It is kept in the phone's recovery copy. The first scorer is told, also when a player takes over (it was only the organizer). A correction to an ended game is never treated as a takeover. "Everyone scores their own" is one request now.
+- **Resets are in the score history**: one "Scores reset" line with who and when. A scramble's or alternate shot's reset left nothing.
+- **Rounds stopped at 10 to 17 holes**: strokes go on their own holes only, out of 18. 15 on twelve holes is 10 strokes; it was 15. Points are what was scored, with the hole count ("22 pts", "12/18 holes"). The round email after nine or twelve holes had put all eighteen holes' strokes on them. Games were not affected. **A handicap differential of a 10 to 17 hole round can go down a little**: the cap on a bad hole is double bogey plus the strokes on that hole, and too many strokes made the cap too high.
+- **Season standings** (found by the second scorekeeper): best gross and average points are over 18-hole games only (a nine-hole 41 was "best gross"); average points are at the full handicap, as the note under the table says; two members with the same name no longer share net birdies, segments and standouts.
+- **The index**: an average of exactly x.x5 rounds up (it could read a tenth low).
+- **The second scorekeeper** now also checks the sixes and nines, the hole-by-hole match card, season standings, personal bests, differentials and the index. New test lib/one-round-every-screen: one round, read by every screen and the email.
+
+## 212.216.261231 — The owner's list of Dec 31: teams said once, Ryder Cup set-up in columns, club admins can fix scores
+**Two migrations: 0272_club_admins_fix_scores.sql, then 0273_club_story_at_nine.sql**, before the app. Contains 212.205 to 212.215. Staging first; production when the owner says.
+- **The team's name once** instead of after every player: Create Game's Players step (each team under its name; the tee choice is unchanged), the Groups screen (Red on the left of every match, each team under its name in the group cards), Pick my own for a Cup scramble or Lowdown, trifecta's singles choices, and the pickers that already sit under a team's name. It stays where a list mixes both teams and can't be split.
+- **Ryder Cup report: a table per team** (mockup B2), and best pairs per team. A Cup Colosseum's standings and team skins stay one ranking, with the team's colour in front of the name and a key above (B1).
+- **Ryder Cup session set-up**: "In this round" and "Plays along" are two columns, a checkbox per player with a gold border. Plays along lists only players without a match.
+- **Tee time course list**: the club's own courses, A to Z. It still read an old column (the club that FIRST added a course), so Francis Byrne and others were missing. Two courses with one name have their club after it. An older tee time keeps its course. ci/check_course_lists.py fails the build if a screen reads that column again.
+- **No course handicaps on tee times** or in the WhatsApp summary: nobody has picked a tee yet. The index stays.
+- **Ryder Cup page**: the sign-ups and waitlist show until the session's game is made, then one line with the tee time, then nothing once it's over; the "planned matches" notes go then too.
+- **"Need to fix a score?" is one line** until tapped, and isn't shown to somebody already keeping every group's score.
+- **Club admins** can take over scoring in their own club's live games, and correct an ended game and post its rounds again (system admins too). They see all of their club's games in the Games list. 0272: scores, stats and the clock only, own club only, checked on every save; the organizer is told when the rounds are posted again.
+- **Score history has team scores too** (scramble, alternate shot): they were never logged. Admins who aren't the organizer open it under "Need to fix a score?".
+- **Trifecta starts at 90%**, from a Ryder Cup session too (it was 85%, and 100% there). New games only.
+- **The club's year story goes out at 9 a.m. Eastern** with Season Wrapped, from Dec 31, 2027 (0273; it was noon). 2026's keeps its noon, whenever the migration is run.
+- Found while testing: a tee time with a waitlist read "3 of 2 spots" and "-1 left". Now "2 of 2 spots · 1 on the waitlist" and 0 left.
+
+## 212.215.261231 — Four-ball starts at 90% (owner, Dec 31: "Yes do it")
+**No migration.** Contains 212.205 to 212.214 (last migration 0271). Staging first; production when the owner says.
+- BNN's four-ball is match play, and USGA's figure for that is 90% (Rules of Handicapping, Appendix C). BNN started it at 85%, which is the four-ball STROKE play figure.
+- Only the starting figure for NEW four-ball games: Create Game, a Ryder Cup four-ball session's game, and switching a game to four-ball in Manage Game. The organizer can still change it. Games already made, and saved drafts, keep theirs.
+- Trifecta stays 85% (100% when opened from a Ryder Cup session, as before): not decided by the owner.
+- **A second safeguard on score saves** (from the pre-merge review). Each save carries a number taken from the clock, and the database ignores one lower than the last from the same phone session. Reopening the app starts a new session, so a clock set back is already harmless there; it could only matter after reopening with no signal. The last number is now kept on the phone too, and an answer of "late" is sent again and never called saved.
+- One rule now (`defaultAllowanceFor`, lib/game-create); it was written in three places.
+- ci/golden/create-behaviour.json: four-ball's allowance is 90 instead of 85, nothing else.
+
+## 212.214.261231 — Rounds stopped early: a typical finish for the holes not played, and shown (owner, Dec 30 and 31)
+**No new migration.** Contains 212.205 to 212.213 (last migration 0271). Staging first; production when the owner says.
+- **10 to 17 holes:** each hole not played counts as par plus (course handicap + 3) / 18, then the ordinary 18-hole differential. Owner: "typical round played is 3 strokes worse than your handicap - so 3/18 or 1/6th of a stroke over your handicap for a hole not played". It was net par, which flattered a short round.
+- His own round, Jul 10 at Francis Byrne (75 after 15, handicap 19): holes 16 to 18 are 3.7 over par, 90.7 for 18, differential 14.7 (was 14.1).
+- GHIN has used an expected score since 2024 as well, but the USGA doesn't publish its figures: BNN's is an estimate, and says so where it is explained.
+- Nine holes: unchanged, half of (index + 3) for the nine not played. Fewer than nine: still doesn't count.
+- **Shown in four places** (mockups approved): before finishing one's own round short of its holes ("Finish after 15 holes?", also for 9 and for fewer than 9); in "End the game for everyone?" (the game is never estimated, each player's index is); on the round's page; and in "How it's calculated", now two plain steps for 9 to 17 holes. Always strokes over par.
+- Only differentials and the BNN index move, for old rounds too. A plus player's short round, which often couldn't be worked out before, now counts. Games, points, matches and nets don't. In the data export, `adjusted_gross` of a short round is now the holes played only.
+
+## 212.213.261230 — Nine holes, the way GHIN does it (owner, Dec 30)
+**One migration: 0271_nine_hole_handicaps.sql**, before the app. Contains 212.205 to 212.212. Staging first; production when the owner says, not Dec 29–31.
+- **Nine-hole handicaps follow USGA Rule 6.1b**, as GHIN does: half the index to one decimal, then the slope, rating and par of the nine being played, rounded once. BNN halved the
+  18-hole handicap, which treats both nines alike. The provider has had front and back ratings since Nov 19 (free plan, confirmed by the owner on Francis Byrne).
+- **A tee without them** (any course typed from a scorecard) **is estimated**: the same rule with the 18-hole slope and half of the 18-hole rating and par, rounded once.
+- **Every nine-hole game says which was used, and how** (owner: "explain which method was used and why"): "Nine-hole handicaps: official method · How?" in the game, for everyone in it, and
+  per player in Manage Game. components/nine-handicap.tsx, lib/nine-holes explainNine.
+- **Course editor**: front and back rating and slope on each tee, folded away until wanted. The tee list says which tees have them. The daily provider check fills them in by itself where a tee
+  has none and its 18-hole rating and slope agree; a number somebody typed is never replaced.
+- **Typos are caught** (owner: "ensure that the numbers entered make intuitive sense"): the two nines' ratings must add up to the 18-hole rating (0.2 either way) and their slopes average its slope
+  (1.5); one nine by itself must be within 4 of half the rating and 20 of the slope. What is wrong is said in words, and numbers that fail are never used, by the app or the database.
+- **The server decides** (0271): the player's row carries the nine of the game (game_players.nine), set when the tee, course or holes are, so a later edit of the course doesn't move a game under way.
+- **A saved nine-hole round could carry one stroke more or less than the game** (index 10.4: played 7, saved 8). It halved an already rounded number. It now saves what the game used.
+- **An 18-hole round stopped after nine is a nine-hole round.** Its nine-hole score was compared with the 18-hole rating, which gave differentials of about -20. Read through lib/golf
+  handicapView, for games and own rounds, old ones included; nine holes that aren't one full nine don't count toward the index.
+  Its strokes, points and handicap are a nine's too. A nine without its own rating is taken at its par plus half of (18-hole rating - par), closer to published nines than half the rating.
+- A round on a nine-hole course entered by yourself gets a nine-hole handicap (it got an 18-hole one), and correcting its rating no longer doubles it. Nine-hole games name the nine-hole
+  handicap in Replace a player, Refresh from the club and the bell.
+- **Individual skins no longer wait for a no-show.** Holes he did play still count.
+- Finished nine-hole games read with the new handicaps too, by a stroke at most in nearly all cases; none of production's 29 ended games (Dec 30) was a nine-hole game.
+- Left for later: a whole tee group with nothing on hole 1 reads as having started on hole 2.
+
+## 212.212.261230 — The scoring engine against a second scorekeeper (owner, Dec 30)
+**One migration: 0270_format_names_in_notices.sql** (wording only), before the app. Contains 212.205 to 212.211. Staging first; production when the owner says, not
+Dec 29–31. Owner: "ensure the calculation engine for scoring matches is solid and sound … it cannot fail".
+- **The referee** (lib/scoring-referee.ts): a second scorekeeper written from the rules, in exact fractions, importing nothing from the app. Every release scores 66,000
+  random games both ways (lib/scoring-referee.test.ts) in every format, with the Ryder Cup's points; any difference fails. The older large suites compare the code with an
+  earlier copy of itself: they show that nothing changed, not that it is right.
+- **Six faults it found, fixed** (hole by hole in the project doc bugs/scoring-engine-referee.md):
+  1. A handicap of exactly a half could round down (9, 10 and 18 in a scramble of three: 6.5, given 6, now 7). .5 goes up, as decided Oct 8.
+  2. A scramble's two teams in different tee groups, both starting on the same hole other than 1: holes in the wrong order (new in 212.210).
+  3. A scramble being played: the game screen stopped at the first hole left blank, the Ryder Cup's score didn't.
+  4. A Colosseum that has ended: a net of 0 or less read as no score, so a match could lose its last hole or its result.
+  5. A Lowdown that started on another hole: the last hole counted before every score was in.
+  6. Neither player with a score on hole 1, the game ended: the hole was left out, not halved.
+- **Individual skins, the game ended, a player blank on a hole** (owner): the others play for that skin. Nobody won it before. Nobody has a score: it carries.
+  "Longest carry" no longer counts holes never played.
+- Results are worked out from the scores each time, so a past game caught by one of these reads differently now. docs/sql/scoring_check_212212.sql exports past games
+  (read only); scripts/compare-scoring.cjs lists what changes.
+- **Format names** (owner: "capitalize the c in colosseum"): names from lib/game-create gameTypeLabel where the stored word showed, in Admin analytics, Manage Game, the share card, the public
+  Ryder Cup page and the bell. **The public Ryder Cup page showed quarter points as decimals** (4¼ as 4.3); it now writes them as the app does.
+- "Team 1 swept all 1 four-ball matches" and "None of the 1 singles…" read as one match; Trifecta says three points in all, not a hole.
+- **Known, left as they are** (review): a whole tee group with nothing on hole 1 reads as having started on hole 2; individual skins wait for a player marked no-show while
+  the game is on; a nine-hole round posted from a game stores a course handicap rounded twice (0251).
+- **The click-through scripts are in the code**: ci/clicks (README there). Not part of the GitHub checks: they need Chrome, a database and a build.
+
+## 212.211.261230 — What clicking through the app found (owner, Dec 30)
+**No new migration.** Contains 212.205 to 212.210 (their migrations: 0267, 0268, 0269). Staging first; production when the owner says, not Dec 29–31.
+Owner: "scenario testing via various simulated clicks on the app's front end to follow a process end to end". The built app was run in Chrome over a
+real local database, one browser per member, along each branch: cancel, change, no signal, a save refused, an answer lost, the app closed and reopened.
+- **Ryder Cup scramble and Lowdown: the game now uses the captains' matchups.** Create read them for the other formats; for these two it made its own
+  teams, balanced by handicap, though both captains had confirmed. Old (since 212.178). The Teams step now says "The captains' matchups, from the
+  Ryder Cup", and a player added later is placed by hand, never by making the teams again.
+- **A link or a notification opens the game it names.** With another game under way on the phone, it opened that one instead. Old.
+- **A game made from a tee time**: the organizer is in it only if they signed up, and can tick themselves in. They were always added, a fifth in a
+  tee time for four, and couldn't be unticked.
+- **Cancel this tee time asks first.** One tap cancelled it and told the players, with no way back.
+- **Every button that makes matchups or teams for you asks first** (Build balanced matchups, Build balanced matches, Build even groups, Rebalance) when they would replace matchups or teams already set.
+- **Skins with carry-overs**: a line meant for old games ("Open Game setup to configure...") showed on every new one. It now says how the game works.
+Tests: lib/clicked-through.test.tsx; ci/test_cup_e2e.sh now has the captains choose in a different order from the app's own suggestion and checks
+the saved matches are theirs in every format (it had only checked that a game was made, so the wrong teams passed).
+
+## 212.210.261230 — A scramble's teams can go out in their own groups (owner, Dec 30)
+**One migration: 0269_scramble_teams_in_their_own_groups.sql**, before the app (after 0267 and 0268). Contains 212.205 to 212.209. Staging first;
+production when the owner says, not Dec 29–31.
+- **Who plays whom and who goes out together are set apart** (owner: "creating tee groups is separate from creating teams"; mockups 24-26). In a team v
+  team scramble each team has its own tee group choice. 2 v 2 shares a foursome, as before; at 3 v 3 and 4 v 4 each team goes out in its own group.
+  Picking a full group swaps the two teams. Moving a team never changes its match: before, changing a group in Manage Game made the matches again
+  from the groups.
+- **Where:** Manage Game, Groups for a Ryder Cup scramble ("Matches and tee groups": the matches, then who goes out together); the Teams step in
+  Create and in a club game. Matches and groups are saved in one step.
+- **The card:** a group scores its own team. The other team's column is shaded, "view only", and fills in as their scores arrive. The team behind isn't
+  "missing scores". The match counts the holes both teams have played and says so.
+- **Different starting holes:** the match counts only holes both have played, wherever each started, and is over when the lead is bigger than the holes
+  left. The database now works out each team's starting hole on its own when the two are in different groups (0269). A game ended early keeps
+  the 212.198 rule: nine holes in common count as they stand, fewer have no result.
+- **Still one phone per team:** nobody from the other side is there to check a score (the owner knows; the screen says each team keeps its own).
+- A game already set up with six or eight in one group stays that way until its teams are saved again (a nickname or handicap counts).
+- **Whoever plays along** stays with the people they ride with when the groups change, and never makes five.
+- **Agreed team handicaps** can be entered in Manage Game for a Ryder Cup scramble; before, only in Create.
+- **Public scorecard:** "no new scores" looks at each group's own team (0269).
+- **Limits:** a shotgun match won early can read "8&7" and later "8&6" as the slower team fills in earlier holes; the winner and the points don't move.
+  The organizer shouldn't change such a game's groups from a phone still on an older version: that version makes the matches again from the groups.
+- The record of what Manage Game and Create store (ci/assert-structure-behaviour.sql) changed in two of its 39 cases, on purpose: the 4 v 4 scrambles,
+  whose eight players are now in two groups instead of one.
+Tests: lib/scramble-tee-groups.test.tsx, ci/assert-side-start-hole.sql, four more rounds in ci/test_cup_e2e.sh.
+
+## 212.209.261230 — A score correction can't be undone; club handicap and game handicap (owner, Dec 30)
+**One migration: 0268_scores_in_order_and_club_handicaps.sql**, before the app (after 0267). Contains 212.205 to 212.208. Staging first;
+production when the owner says, not Dec 29–31.
+- **Scores in order.** Scramble and alternate shot sent every tap at once and the database kept whichever landed last, so a 4 could replace the
+  5 that corrected it (or the drive tapped right after the score); the answer to the 4 also deleted the phone's copy of the 5. They now wait
+  in line like the players' cards. In every format, and in solo rounds, a save is numbered and an older one that turns up late is ignored.
+  An unanswered save is given up after 25 seconds so the ones behind it can go. An app that hasn't updated yet still saves, as before.
+- **Also closed, found by the independent review:** tapping 5 and then back to a confirmed 4 is sent even if the 5's answer was lost (before, the 5
+  could come back); a full phone sends the new score instead of keeping quiet with the old one; the round's end time is sent until it
+  lands; a game reopened within seconds of being ended resumes sending; a team score the database can never take says why at Finish and can
+  be removed.
+- **Limit:** the numbers compare saves from one phone. Two teammates correcting the same hole from two phones: the last to arrive wins.
+- **Games and Rounds by year** (owner, Dec 30; mockups 21-23). Games: unfinished ones first, outlined in gold, each with what it is waiting for;
+  then finished ones by year, newest first. The newest year is open; earlier years are one line with a count, 20 rows at a time. Rounds the same;
+  an unfinished round stays in its own box above the tabs. Start a game and Join with a code are two buttons. An organizer who isn't
+  playing now sees the game too.
+- **No 1,000-row limit on the Games list.** It asked for every player of every game in one request, which stops at 1,000 rows, so past about 125
+  games of 8 some would have been missing. It now reads the club's games in batches and the details only for the rows on show. The guard
+  that looks for this read one line at a time and missed it; it now reads the whole statement.
+- **"Not synced yet" and Sync now** cover team scores too. Before, a scramble's unsent holes weren't counted, and Finish the group let them go.
+- **Who decides a handicap.** The club handicap: the member, a club admin (Clubs, member list: asks first, shows old and new, tells the member) or
+  a system admin. A game's handicap: the organizer, for that game only; it never touches a profile. Refresh handicaps ticks what is out of date
+  and lists "Set for this game" apart, unticked. Handicaps typed before this release weren't marked, so they still count as out of date.
+- **Ryder Cup share link:** a failed turn-off asks the server what is really there and says so in plain words.
+- **Club story:** one × at the top right; two were drawn over each other.
+Guard: ci/check_score_saves.cjs. Tests: ci/assert-scores-in-order.sql, lib/scores-in-order.test.tsx, lib/club-handicap.test.tsx.
+
+## 212.208.261230 — The red check on 212.207 (Dec 30)
+**No migration.** The app is 212.207 unchanged, except for its number.
+- ci/test-game-score-recovery.cjs runs the game room's real loading code with stand-ins for what it uses. 212.207 added one (the notice that a game
+  couldn't be loaded) and the test didn't have it, so the application check stopped with "setLoadFailed is not defined". The stand-in is added.
+- It was missed because the release run covered `npm test` and the guards, not the other steps of `ci:app`. The release run now covers all of them.
+
+## 212.207.261230 — A failed request is always made known (owner, Dec 29–30)
+**No migration.** Contains 212.205 and 212.206 (whose migration, 0267, goes first). Staging first; production when the owner says, not Dec 29–31.
+- **Lists.** A list that can't be refreshed keeps the last good copy: "Couldn't refresh / This is from 2:14 PM" and Try again. Without a copy:
+  "Couldn't load tee times". "Nothing here yet", "No games", "Waiting for approval" and an empty round history appear only after a read
+  that worked. While tee times or a Ryder Cup are an old copy, sign-ups can't be changed and a session's game can't be made from them.
+- **Saves.** A tap that didn't save says so and the screen goes back. A save the security rules refuse (no error, nothing changed) counts as failed.
+- **Announcements.** Results or a final Ryder Cup that didn't reach the players: a notice on the game or the Cup with Send again. It survives
+  closing the app. Sending again never tells anyone twice.
+- **Share links.** Turning a link off that fails asks the server what is really there, and says if the link still works.
+- **Fixed along the way:** a round-summary email could be sent again on the next run when recording it failed; a notification somebody turned
+  off could buzz when their settings couldn't be read; a course correction was dropped as "no changes"; Season Wrapped could tell a season with
+  no matches; un-posting a bet could miss payments to reverse; an unread bet could be posted twice; saving tee time types after a failed read
+  replaced the club's own; deactivating a member could leave them half done.
+- **Out on the tee time** (owner, Dec 30): in a game made from a tee time, or a Ryder Cup session linked to one, whoever is Out isn't offered in
+  Create game or Add a player; one line names them. That includes the organizer, who was always ticked. Other games list everyone, as before.
+- **Courses tab** (owner, Dec 30): a course in the list is one row, without buttons. Tapping it opens the course; Remove from club is there, under Save.
+- **Told, not changed:** a handicap an organizer types for another member is used in the game but never reached that member's profile (only the
+  member or a system admin may change it). The app now says so.
+- **Quiet on purpose**, each with its reason in the code: the activity log, usage counts, last active, the remembered club, a photo or a name that
+  falls back, a notice to somebody else when the change itself is saved.
+Guard: ci/check_db_errors.cjs (every request in app, components and lib; zero allowed). Tests: lib/failures-shown.test.tsx refuses and drops each
+request of 26 screens, one at a time. lib/tee-out.test.tsx.
+
+## 212.206.261230 — The waitlist, courses and tees, and the public pages on a bad signal (owner, Dec 29–30)
+**One migration: 0267_waitlist_and_public_details.sql**, before the app. Contains 212.205. Staging first; production when the owner says, not
+Dec 29–31.
+- **The waitlist isn't playing.** Everyone who answered In counted as in the Ryder Cup field, whatever the number of spots. One rule now, the
+  same on the server and every screen (guests take spots): the Cup's field and matchups, Create game, the captain, the reminders, the WhatsApp
+  texts and the public Cup page. The Cup lists who waits. A paired player who loses their spot stays in the match, marked, and the game
+  can't be set up until it's fixed. A game already made doesn't change.
+- **Plays along wins nothing** in individual skins too (nor in an old team Stableford total on the public link).
+- **Courses:** tees grouped Men's / Women's, hardest first, wherever one is picked; OUT / IN / TOTAL; one tee edited at a time; labelled buttons;
+  deleting asks first; "Scan a scorecard" on the Courses tab. Fixed: after a delete the next tee showed the deleted one's rating.
+- **Public pages:** a failed refresh keeps the last scores and, from the second failure, says when they're from. It used to wipe the
+  scorecard and line-up, and the Cup said "This link isn't available". The scorecard shows when each group's last score arrived, with a
+  notice after 30 minutes without one. The line-up shows each group's tee time and what the format counts.
+- **End game:** the buttons always stay on screen; players missing the same things share a row. **The screen stays on** while scoring, until 15
+  minutes after the last touch.
+Tests: ci/assert-waitlist.sql; lib/waitlist, public-feed, tees-and-finish, plays-along (.test.tsx); lib/cup-e2e.tsx "waitlist" (real database).
+
+## 212.205.261229 — The public links show the app's results (owner, Dec 29)
+**No migration.** Built during the freeze: staging any time, production when the owner says, not Dec 29–31.
+- **One result per page.** The public scorecard worked the same match out up to three ways. The feed now becomes the app's own game and
+  players in one place (lib/live-game), and every figure comes from the functions the game room uses (lib/live-results). The Ryder Cup
+  link reads the same matches.
+- **Wrong results fixed:** the line under each player in an aggregate four-ball or Trifecta (scored as better ball, sometimes the wrong
+  winner); a Colosseum counting somebody who plays along, in the table, the champion and the team score; a Colosseum starting on
+  another hole; a singles player's line on nine holes with a calculated handicap; scramble team handicaps on nine holes (this link and
+  the Cup's); a team scramble's team score, which always read 0–0; Stableford's order while players are on different holes.
+- **Wording:** aggregate and halved ties are named in How it works, "ALT_SHOT" reads ALTERNATE SHOT, ties read T3, whoever plays along
+  is marked and has no place, no "wins it with 0 more matches".
+- **Also on the scorecard:** a player with two matches sees the strokes of both; whoever plays along on no team, or beside a scramble or
+  alternate shot, has his card there; no "All matches in" or "Match tied" before any match has a result; the handicap wording is right
+  for alternate shot, agreed or custom scramble handicaps and a Colosseum between two sides.
+- **Line-up link, card and copied text:** both matches of a singles player with two; whoever plays along in a scramble; the rating and
+  slope the handicaps really use; the format's name; a no-show marked on his partner's and opponents' lines; "Team USA" once; alternate
+  shot shows course handicaps and how the side's comes about, not a playing handicap nobody plays off.
+- **Deleted rounds** no longer come back into your history (or the admin's round editor) when the first load fails.
+- **Jobs:** the production schema guard uses the production environment's own secret; the backup is set for 11:13 p.m. Eastern (12:13 a.m. in summer) and
+  named for that evening. **Staging is wiped right after it**, so from about 11:30 p.m. on, not in the small hours.
+- APP_RULES rule 8: a failed request is always made known. The rule only; the fixes are 212.207.
+Tests: lib/live-page.test.tsx opens the public page in every format and situation and compares what it reads with the app (727 of its
+4,688 checks fail on 212.204); lib/cup-e2e.tsx reads the real public feeds. Guards: check_live_page_one_result, check_deleted_rounds_hidden.
+
 ## 212.204.261228 — Random scores come with believable stats (owner, Dec 28)
 **No migration.** Contains 212.203. App Testing on production, and staging; not Dec 29–31.
 - "Random scores for everyone" also fills putts, fairways (hit, left, right), greenside bunkers and penalties for each hole. They are

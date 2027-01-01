@@ -8,7 +8,9 @@ import { normalizeCourseProviderId } from "./course-provider-id";
 
 // Par and stroke index belong to the HOLE (same across all tees).
 // Only rating and slope differ by tee — that's what changes the course handicap.
-export type CourseTee = { name: string; rating: number; slope: number; par: number; yardages?: (number | null)[] };
+export type CourseTee = { name: string; rating: number; slope: number; par: number; yardages?: (number | null)[];
+  /** 212.213: the front and back nine's own rating and slope, when the provider or an admin gives them; without them nine-hole handicaps are estimated */
+  nines?: import("./nine-holes").TeeNines | null };
 export type CourseHole = { n: number; par: number; si: number | null };
 export type Course = {
   id: string;
@@ -84,6 +86,12 @@ export function buildCustomCourse(name: string, location: string, par: number, r
 
 // Group ↔ course is many-to-many via the group_courses link table.
 // Returns the favorite_courses rows linked to a given group (one shared record per course).
+/** 212.213: a club's own copy of a course takes a tee's nine-hole ratings from the library when it has none and the 18-hole figures are the same (SQL: tee_nines). */
+function withLibraryNines(own: any, library: any): any {
+  if (!Array.isArray(own?.tees) || !Array.isArray(library?.tees)) return own;
+  return { ...own, tees: own.tees.map((t: any) => { const l = t?.nines ? null : library.tees.find((x: any) => x?.name === t?.name && x.rating === t.rating && x.slope === t.slope && x.nines); return l ? { ...t, nines: l.nines } : t; }) };
+}
+
 export async function loadCoursesForGroup(supabase: any, groupId: string): Promise<any[]> {
   // bounded: one club's course library
   const { data: links, error: linksError } = await supabase.from("group_courses").select("course_id").eq("group_id", groupId);
@@ -99,6 +107,7 @@ export async function loadCoursesForGroup(supabase: any, groupId: string): Promi
   // Group-specific course corrections override the global course record inside
   // that group only. This lets one group fix tees/pars/stroke indexes immediately
   // without changing what every other group sees until an app admin approves it.
+  // bounded: one club's courses
   const { data: overrides, error: overridesError } = await supabase
     .from("group_course_overrides")
     .select("course_id, name, location, data, updated_at")
@@ -115,7 +124,7 @@ export async function loadCoursesForGroup(supabase: any, groupId: string): Promi
         ...f,
         name: o.name || f.name,
         location: o.location ?? f.location,
-        data: o.data || f.data,
+        data: withLibraryNines(o.data, f.data) || f.data,
         group_override: true,
         group_override_updated_at: o.updated_at,
       };
@@ -126,6 +135,26 @@ export async function loadCoursesForGroup(supabase: any, groupId: string): Promi
     .sort((a: any, b: any) =>
       String(a?.name ?? "").localeCompare(String(b?.name ?? ""), undefined, { sensitivity: "base" }),
     );
+}
+
+/** The name every course screen shows: the course's own data first, as Create Game and New Round read it. */
+const shown = (r: { name?: string | null; data?: any }): string => String(r.data?.name || r.name || "").trim();
+/** 212.216: a course list whose choice is kept as TEXT (a tee time's course). The course's own name, and when two of the club's courses share it, the
+ * club or the place after it, so they can be told apart — here and when the game is made from the tee time (courseOfChoice). A to Z. */
+export function courseChoices<T extends { name?: string | null; club?: string | null; location?: string | null; data?: any }>(rows: T[]): { value: string; row: T }[] {
+  const named = rows.filter((r) => shown(r)), low = (x: string) => x.trim().toLowerCase();
+  const count = (xs: string[]) => { const m = new Map<string, number>(); xs.forEach((x) => m.set(low(x), (m.get(low(x)) ?? 0) + 1)); return m; };
+  const names = count(named.map(shown)), full = (r: T) => courseLabel({ club: r.club ?? r.data?.club, name: shown(r) }), fulls = count(named.map(full));
+  const seen = new Set<string>();
+  return named.map((r) => {
+    const name = shown(r); if (names.get(low(name)) === 1) return { value: name, row: r };
+    const label = full(r), where = String(r.location || "").trim();
+    return { value: label !== name && fulls.get(low(label)) === 1 ? label : where ? `${name} (${where})` : name, row: r };
+  }).filter((c) => !seen.has(low(c.value)) && seen.add(low(c.value))).sort((a, b) => a.value.localeCompare(b.value, undefined, { sensitivity: "base" }));
+}
+/** The course a tee time's text means; an older tee time has just the name. */
+export function courseOfChoice<T extends { name?: string | null; club?: string | null; location?: string | null; data?: any }>(rows: T[], value: string | null | undefined): T | undefined {
+  return value ? courseChoices(rows).find((c) => c.value === value)?.row ?? rows.find((r) => r.name === value || shown(r) === value) : undefined;
 }
 
 // Ensure a course (by id) is linked to a group. Safe to call repeatedly.

@@ -1,7 +1,7 @@
 # Backups (212.156) and the staging mirror (212.161)
 
 Supabase's free plan takes no backups of the production database (owner confirmed, Dec 23 2026). Since 212.156
-the repository takes its own: the `backup-production` GitHub workflow, every night at 3:13 a.m. Eastern in winter / 4:13 in summer (08:13 UTC)
+the repository takes its own: the `backup-production` GitHub workflow, every night at 11:13 p.m. Eastern in winter / 12:13 a.m. in summer (04:13 UTC; GitHub can start it hours late)
 and on demand.
 
 ## What one run does
@@ -9,7 +9,7 @@ and on demand.
    IPv6; the direct database address is IPv6-only; the pooler is Supabase's free IPv4 route). Production is only
    ever **read**. Nothing in the workflow writes to it.
 2. Encrypts the dump with AES-256 (`gpg --symmetric`) using the `BNN_BACKUP_PASSPHRASE` secret, then stores only the
-   encrypted file as a workflow artifact, `bnn-production-backup-YYYY-MM-DD` (a `.dump.gpg`, and since 212.161 a
+   encrypted file as a workflow artifact, `bnn-production-backup-YYYY-MM-DD` (212.205: a nightly one carries the date of the evening it covers, even when it runs after midnight; a `.dump.gpg`, and since 212.161 a
    `.auth.tar.gpg` holding `auth.users` and `auth.identities` for the staging mirror), kept **90 days**. Under
    a megabyte. Without the passphrase the artifact is noise — so anyone who can download it (see below) still cannot
    read members' data. (212.159)
@@ -108,7 +108,7 @@ refused before anything runs (`ci/check_mirror_contract.py` keeps those lines in
 What this means day to day:
 - **Staging holds real member data** from the first run on. It always had the same access rules; the staging
   Vercel preview is the only app that talks to it. Staging is not a place to keep anything: whatever is created
-  there is gone at the next mirror (about 3:45 a.m. Eastern).
+  there is gone at the next mirror (it follows the nightly backup: from about 11:30 p.m. Eastern in winter, 12:30 a.m. in summer, or hours later when GitHub starts late).
 - **The App Testing club is on staging** (it is production's), with the owner's account in it.
 - **Migrations on staging:** the mirror applies the staging branch's pending migrations itself. After pushing a
   migration to `staging`, either run it by hand in the SQL editor as before (the next mirror will find it in the

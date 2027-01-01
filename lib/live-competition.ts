@@ -30,7 +30,7 @@ export type LiveCupSession = {
   foursomes: { id: string; name: string; swap: boolean; a: (string | null)[]; b: (string | null)[] }[];
   /** 212.178 (0259): before the game exists — the session's tee time, who is in (user ids) and the captains' plan */
   tee_time?: { seq: number | null; course: string | null; play_date: string | null; tee_off_times: string[] } | null;
-  field?: string[];
+  field?: string[]; /** 0267 */ waitlisted?: number;
   plan?: { matches: { n: number; a: string[]; b: string[] }[]; play_along: string[]; absent?: string[]; a_confirmed_at: string | null; b_confirmed_at: string | null } | null;
   alt_shot_scores?: LiveAltShotScore[];
 };
@@ -71,14 +71,9 @@ export function liveCupSessionScore(s: LiveCupSession): LiveCupSessionScore {
 
   const byId: Record<string, LiveScoringPlayer> = Object.fromEntries(s.players.map((p) => [p.id, p]));
   const legs: LiveLeg[] = liveLegs(
-    // 212.6: a scramble's settings must reach the engine — without them every Cup scramble was scored as USGA
-    // with the standard percentages on the live page (agreed handicaps and custom percentages ignored).
-    { game_type: s.game.game_type, status: (s.game as { status?: string | null }).status ?? null, allowance_pct: s.game.allowance_pct, team_score_mode: s.game.team_score_mode, course_par: s.game.course_par, teams: (s.game as { teams?: unknown }).teams ?? null,
-      scramble_handicap: (s.game as { scramble_handicap?: string | null }).scramble_handicap, scramble_team_size: (s.game as { scramble_team_size?: number | null }).scramble_team_size,
-      scramble_allowance: (s.game as { scramble_allowance?: unknown }).scramble_allowance,
-      // 212.141: a Lowdown session's scores that count and rotation
-      lowdown_count: (s.game as { lowdown_count?: number | null }).lowdown_count, lowdown_mode: (s.game as { lowdown_mode?: string | null }).lowdown_mode,
-      lowdown_rotation: (s.game as { lowdown_rotation?: boolean | null }).lowdown_rotation } as never,
+    // 212.205: the session's game exactly as the feed sends it. It used to be copied field by field, and a setting left out
+    // was silently ignored (212.6: agreed scramble handicaps). A Cup's scramble is always team v team.
+    { ...s.game, scramble_mode: "match" },
     byId, s.pairings, s.foursomes, meta, s.game.allowance_pct ?? 100, s.alt_shot_scores || [],
   );
 

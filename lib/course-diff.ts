@@ -54,6 +54,8 @@ function holesFromCourse(course: any): { n: number; par: any; si: any }[] {
   return normalizeHolesForDiff(teeWithHoles?.holes);
 }
 
+const nineText = (x: { rating?: unknown; slope?: unknown } | null | undefined): string | null => (x?.rating != null && x?.slope != null ? `${x.rating} / ${x.slope}` : null);
+
 function normalizeTeesForDiff(tees: any[] | undefined | null): any[] {
   return (tees || []).map((t, i) => ({
     key: normalizeText(t?.name ?? t?.tee_name ?? t?.teeName ?? `Tee ${i + 1}`).toLowerCase() || `tee-${i + 1}`,
@@ -61,6 +63,7 @@ function normalizeTeesForDiff(tees: any[] | undefined | null): any[] {
     rating: t?.rating ?? t?.course_rating ?? t?.courseRating ?? null,
     slope: t?.slope ?? t?.slope_rating ?? t?.slopeRating ?? null,
     par: t?.par ?? t?.par_total ?? t?.parTotal ?? null,
+    front: nineText(t?.nines?.front), back: nineText(t?.nines?.back),
     yardages: Array.isArray(t?.yardages) ? t.yardages.map((v: any) => (v == null || v === "" ? null : Number(v))) : [],
     holes: normalizeHolesForDiff(t?.holes),
   }));
@@ -138,6 +141,8 @@ export function courseChangeLines(current: Course | null | undefined, proposed: 
     add(changeLine(`${label} rating`, before.rating, after.rating));
     add(changeLine(`${label} slope`, before.slope, after.slope));
     add(changeLine(`${label} tee par`, before.par, after.par));
+    add(changeLine(`${label} front nine rating / slope`, before.front ?? "—", after.front ?? "—"));   // 212.213
+    add(changeLine(`${label} back nine rating / slope`, before.back ?? "—", after.back ?? "—"));
     compareTeeYardages(lines, label, before.yardages, after.yardages);
   }
 

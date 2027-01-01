@@ -17,7 +17,8 @@ export async function POST() {
   if (!url || !serviceKey) return NextResponse.json({ error: "Server isn't configured." }, { status: 503 });
   const admin = createClient(url, serviceKey, { auth: { persistSession: false } });
   // Only active (approved) accounts earn badges — the same rule as every other change (0197).
-  const { data: prof } = await admin.from("profiles").select("account_status").eq("id", user.id).maybeSingle();
+  const { data: prof, error: pErr } = await admin.from("profiles").select("account_status").eq("id", user.id).maybeSingle();
+  if (pErr) return NextResponse.json({ error: "Couldn't refresh your stats." }, { status: 502 });
   if ((prof?.account_status ?? "active") !== "active") return NextResponse.json({ badgesChanged: 0, badgesRemoved: 0, cardChanged: false });
   try {
     return NextResponse.json(await refreshMemberStats(admin, user.id));

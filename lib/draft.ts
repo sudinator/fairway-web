@@ -321,8 +321,9 @@ const BOOT_KEY = "bnn_boot_cache_v1";
 export function saveAppBootCache(data: { profile?: any; groups?: any[]; activeGroupId?: string | null }): void {
   try {
     if (typeof window === "undefined") return;
-    const existing = loadAppBootCache() || {};
-    scoringStorage().setItem(BOOT_KEY, JSON.stringify({ ...existing, ...data, at: Date.now() }));
+    let existing = loadAppBootCache() || {};
+    if (data.profile?.id && existing.profile?.id && data.profile.id !== existing.profile.id) existing = {};   // 212.207: another account on this phone: its clubs aren't theirs
+    scoringStorage().setItem(BOOT_KEY, JSON.stringify({ ...existing, ...data, at: data.profile ? Date.now() : (existing.at ?? Date.now()) }));
   } catch {}
 }
 export function loadAppBootCache(): { profile?: any; groups?: any[]; activeGroupId?: string | null; at?: number } | null {
@@ -355,14 +356,54 @@ export function saveSyncedWatermark(
   gameId: string,
   rowId: string,
   data: { scores: any[]; putts: any[]; fairways: any[]; penalties?: any[]; sand?: any[] },
+  unsure: Unsure | null = null,
 ): void {
   try {
     if (typeof window === "undefined") return;
     scoringStorage().setItem(wmKey(gameId, rowId), JSON.stringify({
       scores: data.scores || [], putts: data.putts || [], fairways: data.fairways || [],
-      penalties: data.penalties || [], sand: data.sand || [],
+      penalties: data.penalties || [], sand: data.sand || [], ...(unsure ? { unsure } : {}),
     }));
   } catch {}
+}
+/** 212.209 (cold review): what was sent for a row and never confirmed, newest last, per column. The server may hold any of it. Without
+ *  this, tapping 5 (its answer lost) and then back to the confirmed 4 was "nothing to send", and the 5 came back at the next refresh. */
+export type Unsure = Partial<Record<"scores" | "putts" | "fairways" | "penalties" | "sand", any[][]>>;
+export function loadUnsure(gameId: string, rowId: string): Unsure | null {
+  try {
+    const u = JSON.parse(scoringStorage().getItem(wmKey(gameId, rowId)) || "null")?.unsure;
+    return u && typeof u === "object" && Object.keys(u).length ? u : null;
+  } catch { return null; }
+}
+export function markUnsure(gameId: string, rowId: string, body: Partial<Record<keyof Unsure, any[]>>): void {
+  try {
+    const wm = JSON.parse(scoringStorage().getItem(wmKey(gameId, rowId)) || "null"); if (!wm) return;   // no confirmed copy: everything is unsent anyway
+    const u: Unsure = { ...(wm.unsure || {}) };
+    for (const c of Object.keys(body) as (keyof Unsure)[]) { const v = JSON.stringify(body[c] ?? []); u[c] = [...(u[c] || []).filter((x) => JSON.stringify(x) !== v), body[c] ?? []].slice(-4); }
+    scoringStorage().setItem(wmKey(gameId, rowId), JSON.stringify({ ...wm, unsure: u }));
+  } catch { /* quiet: a full phone; the storage notice says so */ }
+}
+/** 212.217 (owner, Dec 31): somebody else keeps this card now, so the new scorer's card stands. What this phone hadn't sent for it is no longer
+ *  waiting to go: the copy becomes what the server has. On the member's own card the stats stay theirs to send. Null = nothing was waiting. */
+export function handOverBackup<B extends { scores: any[]; putts: any[]; fairways: any[]; penalties: any[]; sand: any[] }>(backup: B, server: { scores?: any[]; putts?: any[]; fairways?: any[]; penalties?: any[]; sand?: any[] }, watermark: any, ownRow: boolean): { backup: B; holes: number } | null {
+  const cols = ownRow ? (["scores"] as const) : (["scores", "putts", "fairways", "penalties", "sand"] as const);
+  const n = Math.max(0, ...cols.flatMap((c) => [backup[c]?.length ?? 0, watermark?.[c]?.length ?? 0]));
+  let holes = 0;
+  for (let i = 0; i < n; i++) if (cols.some((c) => (backup[c]?.[i] ?? null) !== (watermark?.[c]?.[i] ?? null))) holes++;
+  if (!holes) return null;
+  return { holes, backup: { ...backup, ...Object.fromEntries(cols.map((c) => [c, server[c] ?? []])) } };
+}
+/** The part of it this member still writes: a score kept by somebody else now isn't theirs, nor are another player's stats. */
+export function ownUnsure(u: Unsure | null, scoreElsewhere: boolean, ownRow: boolean): Unsure | null {
+  if (!u || !scoreElsewhere) return u; if (!ownRow) return null;
+  const { scores: _score, ...stats } = u; return Object.keys(stats).length ? stats : null;
+}
+/** The confirmed copy to merge with: where the server shows an entry this phone sent and has since taken back, the phone's value wins. */
+export function mergeBase<T extends Partial<Record<keyof Unsure, any[]>>>(wm: T | null, unsure: Unsure | null, server: Partial<Record<keyof Unsure, any[] | null | undefined>>): T | null {
+  if (!wm || !unsure) return wm;
+  const out: any = { ...wm };
+  for (const c of Object.keys(unsure) as (keyof Unsure)[]) { const now = server[c] ?? []; out[c] = Array.from({ length: Math.max(now.length, (wm[c] ?? []).length) }, (_, i) => ((unsure[c] ?? []).some((v) => (v[i] ?? null) === (now[i] ?? null)) ? now[i] ?? null : (wm[c] ?? [])[i] ?? null)); }
+  return out;
 }
 // Drop a single row's synced watermark — used when a reset invalidates a row so a
 // stale "already synced" marker can't suppress re-pushing fresh post-reset scores.
@@ -372,13 +413,13 @@ export function clearSyncedWatermark(gameId: string, rowId: string): void {
     scoringStorage().removeItem(wmKey(gameId, rowId));
   } catch {}
 }
-export function loadSyncedWatermark(gameId: string, rowId: string): { scores: any[]; putts: any[]; fairways: any[]; penalties: any[]; sand: any[] } | null {
+export function loadSyncedWatermark(gameId: string, rowId: string): { scores: any[]; putts: any[]; fairways: any[]; penalties: any[]; sand: any[]; unsure?: Unsure } | null {
   try {
     if (typeof window === "undefined") return null;
     const raw = scoringStorage().getItem(wmKey(gameId, rowId));
     if (!raw) return null;
     const p = JSON.parse(raw);
-    return { scores: p.scores || [], putts: p.putts || [], fairways: p.fairways || [], penalties: p.penalties || [], sand: p.sand || [] };
+    return { scores: p.scores || [], putts: p.putts || [], fairways: p.fairways || [], penalties: p.penalties || [], sand: p.sand || [], ...(p.unsure ? { unsure: p.unsure } : {}) };
   } catch { return null; }
 }
 
@@ -404,7 +445,9 @@ export function pendingHoleNumbers(
       (backup.putts?.[i] ?? null) !== (w.putts?.[i] ?? null) ||
       (backup.fairways?.[i] ?? null) !== (w.fairways?.[i] ?? null) ||
       (backup.penalties?.[i] ?? null) !== (w.penalties?.[i] ?? null) ||
-      (backup.sand?.[i] ?? null) !== (w.sand?.[i] ?? null);
+      (backup.sand?.[i] ?? null) !== (w.sand?.[i] ?? null) ||
+      // 212.209: sent, never answered, taken back since: the server may still hold it, so this hole isn't settled (finishing and signing out wait)
+      Object.entries((w as { unsure?: Unsure }).unsure ?? {}).some(([c, sent]) => (sent || []).some((v) => (v[i] ?? null) !== ((w as any)[c]?.[i] ?? null)));
     if (diff) out.push(i + 1);
   }
   return out;

@@ -4,6 +4,7 @@
 // as Season Wrapped (components/season-story). The cards come from lib/club-story, which reads the published
 // year-edition club report; this file only lays them out. Entry points: the club page card, the Dec 31 push
 // (/?clubstory=<year>&club=<id>), and the admin preview (any club, any year, from the real games — sends nothing).
+import { readOr } from "@/lib/db-read";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { C } from "@/lib/golf";
 import { btn, BottomSheet } from "@/components/ui";
@@ -284,7 +285,7 @@ export function ClubStoryModal({ report, groupId, year, livePreview, onClose }: 
   return (
     <BottomSheet onClose={onClose} panelStyle={{ height: "92vh", maxHeight: 760, padding: 0, background: C.green }} bodyStyle={{ padding: 0, height: "100%" }}>
       <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
-        <button type="button" aria-label="Close" onClick={onClose} style={{ position: "absolute", top: 6, right: 8, zIndex: 2, background: "transparent", border: "none", color: C.cream, fontSize: 22, padding: 6 }}>×</button>
+        {/* 212.209: the sheet draws the ×; this one was drawn over it */}
         {!story && !err && <div style={{ color: C.sage, textAlign: "center", marginTop: "30vh" }}>Putting the club&apos;s year together…</div>}
         {err && <div style={{ color: C.gold, textAlign: "center", marginTop: "30vh", padding: 16 }}>{err}</div>}
         {liveNote}
@@ -322,10 +323,8 @@ export function ClubStoryEntry({ groupId, openYear, onOpened, today, staging }: 
   useEffect(() => {
     let live = true;
     void (async () => {
-      try {
-        const { data } = await supabase.from("club_reports").select("period_key").eq("group_id", groupId).like("period_key", "%-YEAR").not("snapshot", "is", null).order("period_key", { ascending: false }).limit(50); // bounded: one row per published year for this club
-        if (live) setYears(((data || []) as { period_key: string }[]).map((r) => Number(r.period_key.slice(0, 4))).filter((y) => y > 2000));
-      } catch { /* the card is optional */ }
+        const data = await readOr(supabase.from("club_reports").select("period_key").eq("group_id", groupId).like("period_key", "%-YEAR").not("snapshot", "is", null).order("period_key", { ascending: false }).limit(50), "Couldn't check for the club's year in review", null); // bounded: one row per published year for this club
+        if (live && data) setYears((data as { period_key: string }[]).map((r) => Number(r.period_key.slice(0, 4))).filter((y) => y > 2000));
     })();
     return () => { live = false; };
   }, [supabase, groupId]);

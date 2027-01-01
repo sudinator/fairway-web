@@ -59,7 +59,7 @@ checks = [
     (tournaments, 'onSetTrifectaPairing: setTrifectaPairing,', "Trifecta Singles pairing must remain wired through the boundary"),
     (tournaments, 'onSetLegConfig: setLegConfig, getTeeGroupPolicy:', "leg configuration and group policy must remain wired through the boundary"),
     (tournaments, 'onOverride: overridePlayerHandicap, courseTees, onSetTee: setPlayerTee,', "per-player handicap and tee callbacks must remain wired"),
-    (tournaments, 'eligibleMembers, onAddMember: addMemberToGame, onAddGuest: addGuestToGame,', "member/guest add callbacks must remain wired"),
+    (tournaments, 'onAddMember: addMemberToGame, onAddGuest: addGuestToGame,', "member/guest add callbacks must remain wired"),
 ]
 for args in checks:
     ok = require(*args) and ok

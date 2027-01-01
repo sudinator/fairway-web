@@ -1,6 +1,14 @@
 "use client";
+import { setCorrecting as saysCorrecting, skipSaveNumbersAhead } from "@/lib/save-numbers";
+import { hit, must, quiet, readOr } from "@/lib/db-read";
+import { write } from "@/lib/db-write";
+import { announce } from "@/lib/announce";
+import { UnsentNotice } from "@/components/unsent-notice";
+import { LoadNotice, useLoad } from "@/components/load-notice";
 import { GameIcon } from "@/components/game/game-icon";
 import { puttsKeyedAsPenalties, movePenaltiesToPutts } from "@/lib/putts-as-penalties";   // 212.150
+import { useKeepAwake } from "@/lib/keep-awake";
+import { TeeButtons, TeeOptions } from "@/components/tee-picker";
 import { askConfirm } from "@/components/confirm";
 import { trace } from "@/lib/save-trace";
 import { SaveTraceView, useSaveTraceOn } from "@/components/save-trace-view";
@@ -14,7 +22,7 @@ import { lowdownDefaultAllowance, lowdownSetupProblem, lowdownResults, lowdownSu
 import { ColosseumResults } from "@/components/game/colosseum-view";
 import { IndividualLeaderboard } from "@/components/game/individual-leaderboard";
 import { colosseumMatchCountFor, isCupColosseum } from "@/lib/colosseum";
-import { cupScrambleMatches, scrambleTeamsOf, cupSideNames, type ScrambleGroup, scrambleTeeGroups, cupLowdownTeeGroups } from "@/lib/scramble-teams";
+import { cupScrambleMatches, scrambleTeamsOf, cupSideNames, type ScrambleGroup, scrambleTeeGroups, cupLowdownTeeGroups, matchTeeGroups } from "@/lib/scramble-teams";
 import type { ScramblePatch } from "@/components/game/scramble-settings";
 import { rpcAll } from "@/lib/fetch-all";
 import { TeamColourDot } from "@/components/team-colour-dot";
@@ -22,14 +30,19 @@ import { shortNamer } from "@/lib/short-names";
 import { balanceTeams, balanceSummary } from "@/lib/balance-teams";
 import { autoScoreAllowed, autoScores, autoStats, playerStrokes, sideStrokes } from "@/lib/auto-score";
 import { useScoringDevice } from "@/components/scoring-device";
-import { isPrimaryScoringDevice, isDeviceRejection, markScoringDeviceRevoked, storageWriteFailed, archiveScoringBackups } from "@/lib/scoring-device";
+import { isPrimaryScoringDevice, isDeviceRejection, markScoringDeviceRevoked, storageWriteFailed, noteStorageWriteFailure, archiveScoringBackups } from "@/lib/scoring-device";
+import { createTeamScoreWriter, teamHoleKey, sameTeamScore } from "@/lib/team-score-sync";
+import { scoringMemory, clearScoringMemory } from "@/lib/scoring-memory";
+import { scoreKeptElsewhere, canSendScore } from "@/lib/score-owner";
 import { createGameScoreWriter } from "@/lib/game-score-sync";
 
 import React, { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import { readAltShotSideScores } from "@/lib/alt-shot-scores";
-import { canonicalAltShotGross, upsertAltShotScoreLocal, loadAltShotDrafts, saveAltShotDraft, clearAltShotDraft, clearAllAltShotDrafts, type AltShotScoreRow, type AltShotScoreSide } from "@/lib/alt-shot-side-scores";
+import { canonicalAltShotGross, upsertAltShotScoreLocal, loadAltShotDrafts, saveAltShotDraft, clearAltShotDraft, clearAllAltShotDrafts, type AltShotScoreDraft, type AltShotScoreRow, type AltShotScoreSide } from "@/lib/alt-shot-side-scores";
 import { MatchLengthPicker } from "@/components/game/match-length-picker";
 import { holesForLength, matchLengthFromHoles, type MatchLength } from "@/lib/match-length";
+import { nineFor } from "@/lib/nine-holes";
+import { NineHandicapHelp } from "@/components/nine-handicap";
 import type { GameType } from "@/lib/game-shape";
 import { failureMessage } from "@/lib/errors";
 import { createClient } from "@/lib/supabase";
@@ -72,13 +85,13 @@ import {
   type BetSplit,
   markerOwnsMyRow,
   mergeBackupRow, resultHoles, roundFinished } from "@/lib/golf";
-import { pkey, chBasis, shapeOf, dotStrokes, fullStrokes, strokeSets, hasCourseHandicap } from "@/lib/game-shape";
+import { pkey, chBasis, shapeOf, dotStrokes, fullStrokes, strokeSets, courseHandicapOf, hasCourseHandicap } from "@/lib/game-shape";
 import { decideSetupChange, type SetupAction, type SetupDecision } from "@/lib/game-setup-policy";
 import { applyTeamGroupSlotMove, balancedTeamGroups, balancedTeamMatchups, randomTeeGroups, placeRiders, allowsOneShortGroup, teamSizesFitGroups, fieldFitsTeamGroups, type GPlayer } from "@/lib/grouping";
 import { notifyError, notifyInfo } from "@/components/toast";
 import { buildLegs, legResult, teamTally, fmtPt, legPoints, DEFAULT_LEG_CONFIG } from "@/lib/legs";
 import type { LegConfig, Leg } from "@/lib/legs";
-import { loadCoursesForGroup, courseLabel, type Course, type CourseTee } from "@/lib/courses";
+import { loadCoursesForGroup, courseLabel, courseOfChoice, type Course, type CourseTee } from "@/lib/courses";
 import { loadSetupDraft, saveSetupDraft, clearSetupDraft, draftHasProgress, draftAgeLabel, type SetupDraft } from "@/lib/setup-draft";
 import { buildGameSetupDraft, toLegacySetupData } from "@/lib/game-setup-draft";
 import { autoSplitFlights, flightForIndex, flightRangeLabel, flightTagColor, type FlightBand } from "@/lib/flights";
@@ -87,7 +100,7 @@ import { autoSplitFlights, flightForIndex, flightRangeLabel, flightTagColor, typ
 // leaning on the DB default. A drifted default (0059's `if not exists` skipped it)
 // once caused a NOT-NULL violation on `bets`; these columns carry the same risk.
 import { logActivity, recordFeatureUse } from "@/lib/activity";
-import { saveActiveGame, loadActiveGame, clearActiveGame, saveGameScores, loadGameScores, clearGameScores, clearAllGameScores, saveGameSnapshot, loadGameSnapshot, saveSyncedWatermark, loadSyncedWatermark, clearSyncedWatermark, rowPendingHoles, backupWriteFailed } from "@/lib/draft";
+import { saveActiveGame, loadActiveGame, clearActiveGame, saveGameScores, loadGameScores, clearGameScores, clearAllGameScores, saveGameSnapshot, loadGameSnapshot, saveSyncedWatermark, loadSyncedWatermark, loadUnsure, markUnsure, mergeBase, ownUnsure, handOverBackup, clearSyncedWatermark, rowPendingHoles, backupWriteFailed } from "@/lib/draft";
 import {
   btn,
   inputStyle,
@@ -106,12 +119,13 @@ const supabase = createClient();
 import type { Game, Player, GameSeed } from "@/lib/game-types";
 export type { GameSeed } from "@/lib/game-types";
 import { teamAccent, teamColour, TEAM_COLOR_BY_NAME } from "@/lib/game-colors";
-import { TeamTag } from "@/components/game/team-tag";
+import { FixAScore } from "@/components/game/fix-a-score";
+import { TeamHead } from "@/components/game/team-tag";
 import type { ReplaceCandidate } from "@/components/game/replace-player";
-import { GroupTimesFor, useGroupTimes, groupTime } from "@/components/game/group-times";
+import { GroupTimesFor, useGroupTimes, groupTime, TeeOutLine } from "@/components/game/group-times";
 import { EarlyEndMatches } from "@/components/game/early-end-matches";
 import { opponentCards } from "@/lib/two-opponents";
-import { refreshBlocked, refreshedRow, type ClubIndexes } from "@/lib/handicap-refresh";
+import { refreshBlocked, refreshedRow, type ClubIndexes, typedForGame } from "@/lib/handicap-refresh";
 import { useNowTick } from "@/lib/use-now-tick";
 import { ScoreHistory, SkinsView, MatchView, MatchSetupBuilder, FourballView, StrokesSummary, SweepBroom, CleanSweepBanner, SweepTrophy, SweepAchievedBanner, TeamClinchLine } from "@/components/game/scoring-views";
 import { SegmentBoard, GroupSegmentSummary } from "@/components/game/segment-views";
@@ -141,7 +155,7 @@ import { byName } from "@/lib/names";
 import { isLateScoreRefusal, lateScoreNotice, lateScoreHold, keepsSideScores } from "@/lib/late-scores";
 import { GameSetupWorkspace, type SetupTab } from "@/components/game/setup/game-setup-workspace";
 import { CreateGameWorkspace, type CreateGameSection } from "@/components/game/setup/create-game-workspace";
-import { buildFormatPatch, buildSkinsStylePatch, buildMatchTeamPatch, deriveTeamFoursomesFromGroups } from "@/lib/game-structure";
+import { buildFormatPatch, buildSkinsStylePatch, buildMatchTeamPatch } from "@/lib/game-structure";
 import { gameTeeOptions } from "@/lib/game-tee-options";
 import { resolveCreateGameTee, teeSourceLabel } from "@/lib/game-tee-assignment";
 import { formatReviewLabel, selectGuidedFamily, selectGuidedMatchKind, selectGuidedIndividualFormat, selectGuidedStrokeFormat, selectGuidedTeamFormat, setGuidedTeamMode, setGuidedTeamVersus, type CreateFormatPatch, type GuidedFormatState } from "@/lib/create-game-format";
@@ -173,8 +187,10 @@ export default function Tournaments({
   isGroupAdmin,
   seed,
   openGameId,
+  openGameVisit,
   openCupId,
   onExitOpenGame,
+  onOpenTeeTime,
 }: {
   session: any;
   activeGroupId: string;
@@ -182,9 +198,12 @@ export default function Tournaments({
   isGroupAdmin?: boolean;
   seed?: GameSeed | null;
   openGameId?: string | null;
+  /** 212.211: changes with every link or notification tapped */
+  openGameVisit?: number;
   /** 212.180: a tee time that feeds a Cup session hands off to the Cup (its pairings and "Set up this session's game") */
   openCupId?: string | null;
   onExitOpenGame?: () => void;
+  onOpenTeeTime?: (id: string) => void;
 }) {
   const [view, setView] = useState<"list" | "create" | { gameId: string; tab?: "play" | "setup"; setupTab?: SetupTab }>(
     seed ? "create" : openGameId ? { gameId: openGameId } : "list",
@@ -192,6 +211,18 @@ export default function Tournaments({
   const [listMode, setListMode] = useState<"games" | "cups">(openCupId ? "cups" : "games");
   const [competitionId, setCompetitionId] = useState<string | null>(openCupId ?? null);
   useEffect(() => { if (openCupId) { setListMode("cups"); setCompetitionId(openCupId); setView("list"); } }, [openCupId]);
+  // 212.211 (found by the browser run): a link or a notification for another game, tapped while this tab is already open (it reopens on
+  // the game being played), opened the game you were in, not the one you tapped
+  // One effect with the change of club (cold review): such a link can switch clubs in the same step, and the change of club then closed the game
+  // again. `openGameVisit` counts the taps, so the same link opens its game a second time.
+  const prevGroupRef = React.useRef(activeGroupId), asked = `${openGameId ?? ""}:${openGameVisit ?? 0}`, prevAskedRef = React.useRef(asked);
+  useEffect(() => {
+    const clubChanged = prevGroupRef.current !== activeGroupId, newlyAsked = prevAskedRef.current !== asked;
+    prevGroupRef.current = activeGroupId; prevAskedRef.current = asked;
+    if (clubChanged) clearActiveGame();   // switching club drops any open game or create view back to the club's own list
+    if (newlyAsked && openGameId) setView({ gameId: openGameId });
+    else if (clubChanged) setView("list");
+  }, [asked, activeGroupId]);
   const [competitionSeed, setCompetitionSeed] = useState<GameSeed | null>(null);
   const effectiveSeed = competitionSeed ?? seed ?? null;
   // Resume the game room the user was in (survives lock/refresh) — but ONLY if it
@@ -201,37 +232,32 @@ export default function Tournaments({
     if (seed || openGameId || openCupId) return; // a tee-time handoff wins over resume
     const g = loadActiveGame();
     if (!g) return;
+    const resume = () => setView((v) => (v === "list" ? { gameId: g.gameId } : v));   // 212.211: never over a game opened meanwhile
     let cancelled = false;
     (async () => {
       if (typeof navigator !== "undefined" && navigator.onLine === false) {
         // Offline: resume from the snapshot's group without a network round-trip.
         const snap = loadGameSnapshot(g.gameId);
-        if (snap?.game?.group_id === activeGroupId) setView({ gameId: g.gameId });
+        if (snap?.game?.group_id === activeGroupId) resume();
         return;
       }
-      const { data } = await supabase.from("games").select("group_id").eq("id", g.gameId).single();
+      // quiet: a failure resumes from this phone's own copy, below
+      const { data, error: gErr } = await supabase.from("games").select("group_id").eq("id", g.gameId).maybeSingle();
       if (cancelled) return;
       if (data) {
-        if (data.group_id === activeGroupId) setView({ gameId: g.gameId });
+        if (data.group_id === activeGroupId) resume();
         else clearActiveGame(); // game is in another group (or gone) — show this group's list
+      } else if (!gErr) {
+        clearActiveGame();   // 212.207: the server answered, and there is no such game for this member any more
       } else {
         // Offline / fetch failed: resume from the local snapshot's group instead of
         // clearing the pointer (a transient offline state must not drop the resume).
         const snap = loadGameSnapshot(g.gameId);
-        if (snap?.game?.group_id === activeGroupId) setView({ gameId: g.gameId });
+        if (snap?.game?.group_id === activeGroupId) resume();
       }
     })();
     return () => { cancelled = true; };
   }, []);
-  // Switching the active group while this tab stays mounted: drop any open game or
-  // create view back to the (group-filtered) list.
-  const prevGroupRef = React.useRef(activeGroupId);
-  useEffect(() => {
-    if (prevGroupRef.current === activeGroupId) return;
-    prevGroupRef.current = activeGroupId;
-    clearActiveGame();
-    setView("list");
-  }, [activeGroupId]);
   const user = session.user;
   const displayName =
     user.user_metadata?.full_name || user.email?.split("@")[0] || "Golfer";
@@ -252,13 +278,14 @@ export default function Tournaments({
   if (typeof view === "object")
     return (
       <GroupTimesFor gameId={view.gameId}>
-      <GameRoom
+      <GameRoom key={view.gameId}   /* 212.209: another game is another room; nothing held for one can reach the other */
         gameId={view.gameId}
         initialTab={view.tab}
         initialSetupTab={view.setupTab}
         user={user}
         displayName={displayName}
         isAdmin={!!isAdmin}
+        adminOfClub={isGroupAdmin ? activeGroupId : null}
         onBack={() => { clearActiveGame(); setView("list"); onExitOpenGame?.(); }}
         onOpenCompetition={(id) => { clearActiveGame(); setView("list"); setListMode("cups"); setCompetitionId(id); }}
       />
@@ -274,7 +301,7 @@ export default function Tournaments({
         <b style={{ color: C.cream }}>Game:</b> one round, one format and one scorecard. <b style={{ color: C.cream }}>Ryder Cup:</b> several team sessions combined into one overall match score.
       </div>
       {listMode === "games" ? (
-        <GameList
+        <GameList key={activeGroupId}   /* another club, another list: never this one's years or games under its name */
           displayName={displayName}
           activeGroupId={activeGroupId}
           onOpen={(gameId) => setView({ gameId })}
@@ -290,6 +317,7 @@ export default function Tournaments({
           onSelected={setCompetitionId}
           onOpenGame={(gameId) => setView({ gameId })}
           onCreateGame={(cupSeed) => { setCompetitionSeed(cupSeed); setView("create"); }}
+          onOpenTeeTime={onOpenTeeTime}
         />
       )}
     </div>
@@ -327,9 +355,9 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
   const [profileIdx, setProfileIdx] = useState<number | null>(null);
   const [gameType, setGameType] = useState<GameType>(seed?.gameType || "stableford");
   // Handicap allowance % (playing handicap = allowance% of course handicap).
-  // Default 85 for four-ball, 100 otherwise. Resets to the standard when the
+  // Starts at the format's own figure (GC.defaultAllowanceFor). Resets to the standard when the
   // format changes; editable any time.
-  const seededAllowance = seed?.gameType === "alt_shot" ? 50 : seed?.gameType === "fourball" ? 85 : 100;
+  const seededAllowance = seed?.gameType && seed.gameType !== "lowdown" ? GC.defaultAllowanceFor(seed.gameType as GC.GameTypeOpt) : 100;   // a Lowdown's follows its team size, set below
   const [allowancePct, setAllowancePct] = useState(seededAllowance);
   // Keep the custom allowance editor as text while the user is typing so deleting
   // the value can leave a genuinely blank field. Blank means no custom override
@@ -349,7 +377,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
     setDraftAlong({});   // 212.186: who plays along is a line-up choice, made again for the new format
     // Alternate shot is 50% of the partners' COMBINED course handicaps — one ball in play, so
     // half the strokes. That is the format's definition rather than a preference, unlike
-    // four-ball's 85% which an organiser may reasonably vary.
+    // four-ball's 90% which an organiser may reasonably vary.
     const nextAllowance = GC.defaultAllowanceFor(nextType as GC.GameTypeOpt);   // 212.38: moved verbatim to lib/game-create
     setAllowancePct(nextAllowance);
     setAllowanceInput(String(nextAllowance));
@@ -385,6 +413,9 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
   // 212.188: a Lowdown's tee groups, when the organizer sets them apart from the teams (null = follow the teams, as before)
   const [draftTeeGroups, setDraftTeeGroups] = useState<Record<string, number | null> | null>(null);
   const [draftResuggested, setDraftResuggested] = useState(false);
+  // 212.211: the captains' matchups this setup was made from, and that a saved setup's teams were put aside for newer ones
+  const captainsSet = seed?.lineup?.matches?.length ? JSON.stringify(seed.lineup.matches) : undefined;
+  const [captainsReset, setCaptainsReset] = useState(false);
   const draftIds = React.useRef<Record<string, string>>({});
   // 212.43: the four-ball family's draft line-up — each player's team and group (by draft row id) and the 2 v 2 foursomes
   const [draftLineup, setDraftLineup] = useState<{ team: Record<string, string | null>; group: Record<string, number | null>; foursomes: any[] | null; pairings?: { a: string; b: string }[] } | null>(null);
@@ -447,8 +478,13 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
   // again. A ref, not state: it has to hold for the CURRENT render pass, before any
   // re-render can fire the save effect above.
   const doneRef = React.useRef(false);
+  const seededFor = React.useRef<GameSeed | null>(null);   // 212.207: the tee time's players are ticked once
+  const [tickedFor, setTickedFor] = useState<GameSeed | null>(null);   // 212.221: the same, as state: set together with the ticks
   const resumedRef = React.useRef(false);  // when true, skip the tee-time seed prefill (the draft already captured it)
 
+  // 212.221: a guest's host is somebody playing in this game (it offered the whole club); unless chosen, whoever is adding them, if they play
+  const hosts = groupRoster.filter((m) => (m.id === user.id ? (seed?.competitionSession || seed?.teeTimeId ? selectedPlayers[m.id] && (!seed.competitionSession || seed.memberIds.includes(m.id)) : true) && !(seed?.outIds ?? []).includes(m.id) : selectedPlayers[m.id]));
+  const guestHost = hosts.some((m) => m.id === guestSponsor) ? guestSponsor : hosts.some((m) => m.id === user.id) || !hosts.length ? user.id : hosts[0].id;
   const addGuestPlayer = () => {
     const guestIndex = parseFloat(guestHcp);
     if (!guestName.trim() || Number.isNaN(guestIndex)) {
@@ -461,7 +497,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
         id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
         display_name: guestName.trim(),
         handicap_index: guestIndex,
-        guest_of: guestSponsor || user.id, // default: the person adding sponsors the guest
+        guest_of: guestHost,
       },
     ]);
     setGuestName("");
@@ -470,14 +506,14 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
     setErr(null);
   };
 
+  const coursesLs = useLoad(), runCourses = coursesLs.run, rosterLs = useLoad(), runRoster = rosterLs.run;
+  const [again, setAgain] = useState(0), [againCourses, setAgainCourses] = useState(0);
   useEffect(() => {
-    loadCoursesForGroup(supabase, (effectiveGroupId(activeGroupId) as string)).then((data) => {
-      setFavorites(data.map((f: any) => normalizeFavoriteCourse(f)));
-    }).catch(() => {
-      // Keep the last good library rather than turning a refresh failure into an empty picker.
-    });
+    void runCourses(activeGroupId, async () => { const data = await loadCoursesForGroup(supabase, (effectiveGroupId(activeGroupId) as string)); return () => setFavorites(data.map((f: any) => normalizeFavoriteCourse(f))); });
 
-    (async () => {
+  }, [activeGroupId, againCourses, runCourses]);
+  useEffect(() => {
+    void runRoster(activeGroupId, async () => {
       // Read the roster via a SECURITY DEFINER function so ANY member (not just
       // admins) can see every member's name, avatar and handicap. RLS otherwise
       // hides other members' profiles rows from non-admins, collapsing the picker
@@ -487,21 +523,23 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
       if (!rpc.error && Array.isArray(rpc.data)) {
         rosterRows = rpc.data;
       } else {
-        const { data: members } = await supabase
+        // bounded: one club's active members (fallback path)
+        const members = await must(supabase
           .from("group_members")
           .select("user_id, avatar_url")
           .eq("group_id", activeGroupId)
-          .eq("status", "active");
+          .eq("status", "active"));
         const ids = (members || []).map((m: any) => m.user_id).filter(Boolean);
         const avById: Record<string, string | null> = Object.fromEntries(
           (members || []).map((m: any) => [m.user_id, m.avatar_url ?? null]),
         );
-        const { data: profs } = ids.length
-          ? await supabase
+        const profs = ids.length
+          // bounded: one club's members
+          ? await must(supabase
               .from("profiles")
               .select("id, display_name, handicap_index")
-              .in("id", ids)
-          : ({ data: [] as any[] } as any);
+              .in("id", ids))
+          : [];
         rosterRows = (profs || []).map((p: any) => ({
           id: p.id,
           display_name: p.display_name,
@@ -517,6 +555,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
           handicap_index: p.handicap_index ?? null,
         }))
         .sort(byName);   // 212.48: the shared name rule (lib/names)
+      return () => {
       setGroupRoster(roster);
       const mine = roster.find((p) => p.id === user.id);
       if (mine && mine.handicap_index != null) {
@@ -526,24 +565,26 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
       setSelectedPlayers((prev) => {
         const next: Record<string, boolean> = { ...prev };
         roster.forEach((p) => {
-          if (p.id === user.id) next[p.id] = true;
+          if (p.id === user.id && !(seed?.teeTimeId && !seed.competitionSession)) next[p.id] = true;   // 212.211: from a tee time, only if they signed up
         });
         return next;
       });
-    })();
-  }, [activeGroupId, user.id]);
+      };
+    });
+  }, [activeGroupId, user.id, again, runRoster]);
 
   // P4 handoff: once favorites/roster have loaded, prefill the course (with the
   // default tee) and preselect the tee time's IN-list members. Runs once.
   useEffect(() => {
     if (resumedRef.current) return;
     if (!seed?.course || pickedFav || favorites.length === 0) return;
-    const f = favorites.find((x) => x.name === seed.course);
+    const f = courseOfChoice(favorites, seed.course);   // 212.216: by the same text the tee time's own list uses
     if (f) { setPickedFav(f); setTeeIdx(defaultTeeIdx(f.tees, effectiveGroupId(activeGroupId) === TGC_GROUP_ID)); }
   }, [seed, favorites, pickedFav, activeGroupId]);
   useEffect(() => {
     if (resumedRef.current) return;
-    if (!seed || groupRoster.length === 0) return;
+    if (!seed || groupRoster.length === 0 || seededFor.current === seed) return;   // once: a second read of the members keeps the organizer's own ticks
+    seededFor.current = seed; setTickedFor(seed);
     if (seed.competitionSession?.format === "trifecta") {
       setTeamScoreMode("best_ball");
     }
@@ -557,6 +598,15 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
       return next;
     });
   }, [seed, groupRoster]);
+  // 212.207 (owner, Dec 30: "if a player is marked out from the tee time … they dont appear as a selection in the game"): not in the
+  // list, nor kept from an unfinished setup saved before they went Out. The organizer too: they were always ticked.
+  const outIds = React.useMemo(() => new Set(seed?.outIds ?? []), [seed]);
+  useEffect(() => { if (outIds.size && Object.keys(selectedPlayers).some((id) => selectedPlayers[id] && outIds.has(id))) setSelectedPlayers((m) => Object.fromEntries(Object.entries(m).filter(([id]) => !outIds.has(id)))); }, [outIds, selectedPlayers]);
+  const creatorIn = seed?.competitionSession ? !!selectedPlayers[user.id] && seed.memberIds.includes(user.id)
+    : seed?.teeTimeId ? !!selectedPlayers[user.id] && !outIds.has(user.id)   // 212.211: the tee time says who plays, the organizer included; they can still tick themselves in
+    : !outIds.has(user.id);
+  const mayTickSelf = !!seed?.teeTimeId && !seed.competitionSession;
+  const picked = (p: { id: string }) => (p.id === user.id ? creatorIn : !!selectedPlayers[p.id]);
   // Carry the tee time's guests into the field with a blank handicap for the
   // organizer to fill in during review (flagged in the guest list). Runs once.
   const guestsSeeded = React.useRef(false);
@@ -579,11 +629,17 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
   }, []);
 
   const applyDraft = (d: SetupDraft) => {
-    resumedRef.current = true;
+    resumedRef.current = true; let putAside = false;
     guestsSeeded.current = true; // don't re-seed tee-time guests over the restored ones
     // 212.41: the one-step draft's teams come back as you left them (with the same guest ids they point at)
-    if (d.oneStepTeams) { draftIds.current = { ...d.oneStepTeams.ids }; setDraftGroups(d.oneStepTeams.groups as ScrambleGroup[]); }
-    if (d.oneStepAlong) setDraftAlong(d.oneStepAlong);   // 212.186
+    if (d.oneStepTeams) {
+      draftIds.current = { ...d.oneStepTeams.ids };
+      // 212.211: teams saved before the captains set (or changed) theirs aren't kept; the organizer's own edits to the captains' teams are
+      const old = !!seed?.competitionSession && !!captainsSet && (d.gameType === "scramble" || d.gameType === "lowdown") && d.oneStepTeams.captains !== captainsSet;
+      if (old) { alongSeeded.current = false; setCaptainsReset(true); } else setDraftGroups(d.oneStepTeams.groups as ScrambleGroup[]);
+      putAside = old;
+    }
+    if (putAside) setDraftAlong({}); else if (d.oneStepAlong) setDraftAlong(d.oneStepAlong);   // 212.186
     if (d.oneStepLineup) { draftIds.current = { ...draftIds.current, ...d.oneStepLineup.ids }; setDraftLineup({ team: d.oneStepLineup.team, group: d.oneStepLineup.group, foursomes: d.oneStepLineup.foursomes as any[], pairings: d.oneStepLineup.pairings }); }   // 212.43
     setName(d.name); setMatchDate(d.matchDate); setTeeIdx(d.teeIdx); setIdxStr(d.idxStr);
     setGameType(d.gameType as any); setAllowancePct(d.allowancePct); setAllowanceInput(String(d.allowancePct ?? 100)); setMatchLength((d.matchLength ?? "18") as MatchLength); setTeamScoreMode(d.teamScoreMode as any);
@@ -632,7 +688,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
       flightTeeIdx: teeAssignments.flight, playerTeeOverrides: teeAssignments.player,
     })),
     createSection,
-    oneStepTeams: draftGroups ? { groups: draftGroups, ids: { ...draftIds.current } } : undefined,   // 212.41
+    oneStepTeams: draftGroups ? { groups: draftGroups, ids: { ...draftIds.current }, captains: captainsSet } : undefined,   // 212.41
     oneStepLineup: draftLineup ? { ...draftLineup, ids: { ...draftIds.current } } : undefined,   // 212.43
     oneStepAlong: Object.keys(draftAlong).length ? draftAlong : undefined,   // 212.186
   }), [draftGroups, draftLineup, draftAlong, name, matchDate, pickedFav, teeIdx, idxStr, gameType, allowancePct, matchLength, teamScoreMode, strokeBasis, fmtFamily, matchKind, teamMode, skinsTeamStyle, skinsMode, team1, team2, selectedPlayers, guestPlayers, hcpOverrides, flightMode, flightCount, teeAssignments, createSection, teamColours, scrambleTeamSize, scrambleHandicap, scrambleMinDrives, scrambleAllowance, lowdownTeamSize, lowdownCount, lowdownRotation, teamVersus, scrambleSize]);
@@ -680,11 +736,11 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
   const idxVal = idxStr.trim() === "" ? null : parseFloat(idxStr);
   // The field's handicap indexes (creator + selected members + guests), for flight auto-split.
   const fieldIndexes = useMemo<(number | null)[]>(() => {
-    const arr: (number | null)[] = [idxVal];
+    const arr: (number | null)[] = creatorIn ? [idxVal] : [];
     groupRoster.forEach((p) => { if (selectedPlayers[p.id] && p.id !== user.id) arr.push(hcpOverrides[p.id] ?? p.handicap_index); });
     guestPlayers.forEach((g) => arr.push(g.handicap_index));
     return arr;
-  }, [idxVal, groupRoster, selectedPlayers, guestPlayers, user.id, hcpOverrides]);
+  }, [idxVal, creatorIn, groupRoster, selectedPlayers, guestPlayers, user.id, hcpOverrides]);
   const flightsSupported = gameType === "stroke" || gameType === "stableford";
   const flightBands = useMemo<FlightBand[] | null>(
     () => (flightMode === "oneoff" && flightsSupported ? autoSplitFlights(fieldIndexes, flightCount) : null),
@@ -696,7 +752,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
       ? groupRoster.filter((p) => selectedPlayers[p.id] && p.id !== user.id && (hcpOverrides[p.id] ?? p.handicap_index) == null)
       : []),
     [flightMode, flightsSupported, groupRoster, selectedPlayers, hcpOverrides, user.id]);
-  const flightBlocked = flightMode === "oneoff" && flightsSupported && (idxVal == null || flightNeedsHcp.length > 0);
+  const flightBlocked = flightMode === "oneoff" && flightsSupported && ((creatorIn && idxVal == null) || flightNeedsHcp.length > 0);
   const resolveDraftTee = useCallback((participantKey: string, handicapIndex: number | null) => {
     if (!pickedFav?.tees?.length) return null;
     return resolveCreateGameTee({
@@ -731,12 +787,12 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
         lowdown: GC.lowdownCreateSettings({ gameType, cupSize: cupLowdownSize, count: lowdownCount, mode: versusNow ? "match" : "stroke", rotation: lowdownRotation, teamSize: lowdownTeamSize }),   // 212.141; 212.142: versus
       });
   const buildCreateRows = (gameId: string, holesCount: number) => GC.buildPlayerRows({
-        gameId, userId: user.id, displayName, idxVal, selectedPlayers, groupRoster, guestPlayers,
+        gameId, userId: user.id, displayName, idxVal, selectedPlayers: { ...selectedPlayers, [user.id]: creatorIn }, groupRoster, guestPlayers,
         hcpOverrides, tee, tees: pickedFav!.tees, defaultTeeIdx: teeIdx, playerTeeOverrides: teeAssignments.player,
         flightTeeIdx: teeAssignments.flight, coursePar, holesCount, flightsSupported, flightMode, flightBands,
         tgcBettingEnabled: effectiveGroupId(activeGroupId) === TGC_GROUP_ID,
         sideContestsEnabled: !seed?.competitionSession,
-        includeCreator: seed?.competitionSession ? !!selectedPlayers[user.id] && seed.memberIds.includes(user.id) : true,
+        includeCreator: creatorIn,
       });
 
   // ── 212.41: ONE-STEP CREATION (phase 3, scramble first) ──────────────────────────────────────────────────────────
@@ -748,7 +804,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
   const session = seed?.competitionSession ?? null;
   const oneStep = isOneStep(gameType as GC.GameTypeOpt);
   // 212.195: the Cup side after each name on the Players step too — the hint says "Red: untick 1", so show who is Red
-  const cupSideTag = (id: string) => { const k = seed?.participantTeams?.[id]; if (k !== "A" && k !== "B") return null; const i = k === "A" ? 0 : 1; const name = i ? team2 : team1; return { key: k, name, colour: teamColour({ name, color: teamColours[i] }, i) }; };
+  const cupSide = (id: string) => { const k = seed?.participantTeams?.[id]; if (k !== "A" && k !== "B") return null; const i = k === "A" ? 0 : 1; const name = i ? team2 : team1; return { key: k as string, at: i, name, colour: teamColour({ name, color: teamColours[i] }, i) }; };
   // The steps in order — the step bar, Back and Continue all follow this one list.
   const createSteps = createSectionsFor(oneStep ? (gameType as GC.GameTypeOpt) : "stableford");
   // 212.41: a step is ticked only once you've been to it — Format and Players used to show ✓ before you'd seen them
@@ -759,7 +815,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
   const idFor = (k: string) => (draftIds.current[k] ??= crypto.randomUUID());
   // 212.142: how many teams the field makes at the chosen size — the drafted teams once there are some. "Team v team" is
   // offered for exactly two (never a round robin); a Ryder Cup session is always team v team.
-  const fieldN = groupRoster.filter((p) => selectedPlayers[p.id] || p.id === user.id).length + guestPlayers.length;
+  const fieldN = groupRoster.filter(picked).length + guestPlayers.length;
   const scrambleSizeNow: 1 | 2 | 3 | 4 = scrambleTeamSize === 1 ? 1 : (scrambleSize ?? defaultScrambleSize(fieldN));
   const teamsNow = draftGroups && draftGroups.length
     ? draftGroups.reduce((n, g) => n + (g.a.length ? 1 : 0) + (g.b.length ? 1 : 0), 0)
@@ -783,7 +839,9 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
     const holesCount = holesForLength(pickedFav.holes, matchLength).length;
     let gi = 0;
     // members are keyed by their account; each guest gets a fixed id for as long as the draft lasts
-    const rows = buildCreateRows("draft", holesCount).map((r: any) => ({ ...r, id: r.user_id ? idFor(`u:${r.user_id}`) : idFor(`g:${guestPlayers[gi++]?.id ?? gi}`) }));
+    const nineHoles = holesForLength(pickedFav.holes, matchLength) as { n: number; par: number }[];
+    // 212.213: a nine-hole game's handicaps use the nine's own ratings from the first look; the server writes the same figure (0271)
+    const rows = buildCreateRows("draft", holesCount).map((r: any) => ({ ...r, ...(holesCount === 9 ? { nine: nineFor((pickedFav.tees as CourseTee[]).find((t) => t.name === r.tee_name && t.rating === r.rating && t.slope === r.slope), nineHoles) } : {}), id: r.user_id ? idFor(`u:${r.user_id}`) : idFor(`g:${guestPlayers[gi++]?.id ?? gi}`) }));
     const base = { ...buildCreatePayload("000000"), id: "draft" };
     if (teamGroupOneStep) {
       // 212.43: teams, groups and foursomes from the draft line-up — the foursomes always derived by the shared rule
@@ -815,7 +873,13 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
   // 212.186: the field — everyone but those playing along (who may be on no team)
   const draftFieldKeys = draft ? draft.players.filter((p: any) => !p.plays_along).map((p: any) => pkey(p)) : [];
   const draftAlongRows = draft ? draft.players.filter((p: any) => p.plays_along).map((p: any) => ({ key: pkey(p), name: p.display_name as string, along: true })) : [];
+  // 212.207 (cold review): a resumed setup's teams or matchups may still hold somebody who has since gone Out (or been unticked)
+  const ghosts = !draft ? false : [...((draft.game.foursomes ?? []) as { a?: string[]; b?: string[] }[]).flatMap((f) => [...(f.a ?? []), ...(f.b ?? [])]), ...((draft.game.pairings ?? []) as { a?: string; b?: string }[]).flatMap((m) => [m.a, m.b])].some((k) => !!k && !draftKeys.includes(k));
+  // 212.221 (cold review): the line-up waits for the members and the Cup's ticks. On a slow signal it was built from whoever was there first: the captains'
+  // matchups were then never used, and a resumed setup lost its groups
+  const playersReady = groupRoster.length > 0 && (!seed || resumedRef.current || tickedFor === seed);
   const draftProblem: string | null = !oneStep ? null : !draft ? "Pick a course first."
+    : ghosts ? "Somebody in the teams or matchups isn't playing any more."
     : teamGroupOneStep ? teamGroupLineupProblem(lineupKind, draft.players as never, (draft.game.foursomes ?? []) as never)
     : matchOneStep ? matchLineupProblem(gameType as GC.GameTypeOpt, { teamMode, players: draft.players as never, pairings: (draft.game.pairings ?? []) as never, teams: (draft.game.teams ?? null) as never, keyOf: pkey as never })
     : !(draftGroups ?? []).length ? "Put the players into teams."
@@ -825,21 +889,46 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
   // ticked once the rows exist, in every format; a resumed draft keeps what it saved
   const alongSeeded = React.useRef(false);
   useEffect(() => {
-    if (alongSeeded.current || !draft || !seed?.lineup?.exclude?.length || resumedRef.current) return;
+    if (alongSeeded.current || !draft || !seed?.lineup?.exclude?.length || (resumedRef.current && !captainsReset)) return;
     const ids = draft.players.filter((x: any) => x.user_id && seed.lineup!.exclude.includes(x.user_id)).map((x: any) => x.id as string);
     if (!ids.length) return;
     alongSeeded.current = true;
     setDraftAlong((a) => { const next = { ...a }; for (const id of ids) next[id] = true; return next; });
-  }, [draftKeys.join("|")]);
+  }, [draftKeys.join("|"), captainsReset]);
+  const seenKeys = React.useRef<string[] | null>(null);
+  /** 212.211: a scramble's or a Lowdown's teams as the captains set them in the Cup; null when they haven't */
+  const captainsMatches = ((): ScrambleGroup[] | null => {
+    if (!session || !draft || !seed?.lineup?.matches?.length || (gameType !== "scramble" && gameType !== "lowdown")) return null;
+    const rowOf = new Map(draft.players.filter((x: any) => x.user_id).map((x: any) => [x.user_id as string, pkey(x)]));
+    const keys = (ids: string[]) => ids.map((id) => rowOf.get(id)).filter((k): k is string => !!k);
+    const ms = seed.lineup.matches.map((m, i) => ({ id: `match-${i + 1}`, name: `Match ${i + 1}`, a: keys(m.a), b: keys(m.b) })).filter((m) => m.a.length && m.b.length);
+    return ms.length ? ms : null;
+  })();
   // The Teams step opens on balanced teams. If players are added later the teams are suggested afresh (and it says
   // so); a removed player simply leaves their team.
   useEffect(() => {
     // 212.64 (owner, Oct 27, staging game 411862): SCRAMBLE only — this suggests scramble teams; when match play, skins,
     // Stableford and stroke play joined the one-step flow it ran for them too, and the save stored its "teams" as
     // foursomes, which the game room then drew as 2 v 2 match boxes on top of the real singles matchups.
-    if (createSection !== "teams" || !oneStep || teamGroupOneStep || matchOneStep || !draft) return;
+    if ((createSection !== "teams" && !ghosts && !(captainsMatches && !draftGroups)) || !oneStep || teamGroupOneStep || matchOneStep || !draft || !playersReady) return;
     const keys = draftFieldKeys, placed = new Set((draftGroups ?? []).flatMap((g) => [...g.a, ...g.b]));   // 212.186: the field — plays-along players are placed nowhere
     const unplaced = keys.some((k) => !placed.has(k));
+    // 212.211 (found by clicking a whole Cup through, Dec 30): a Cup session's teams are the captains' matchups. This suggested its own,
+    // balanced by handicap, and never read them. Once set they are never suggested over: somebody added is placed by hand.
+    if (captainsMatches) {
+      const before = seenKeys.current; seenKeys.current = keys;
+      if (!draftGroups) { setDraftGroups(captainsMatches.map((m) => ({ ...m, a: m.a.filter((k) => keys.includes(k)), b: m.b.filter((k) => keys.includes(k)) }))); setDraftTeeGroups(null); return; }
+      // somebody who left the game leaves their team; back in it, they go back to the captains' match for them. Nobody else is moved.
+      const back = before ? keys.filter((k) => !before.includes(k) && !placed.has(k)) : [];
+      if (!back.length && [...placed].every((k) => keys.includes(k))) return;
+      const next = draftGroups.map((g) => ({ ...g, a: g.a.filter((k) => keys.includes(k)), b: g.b.filter((k) => keys.includes(k)) }));
+      for (const k of back) for (const s of ["a", "b"] as const) {
+        const m = captainsMatches.find((x) => x[s].includes(k)), g = m && (next.find((x) => x.id === m.id) ?? (next.push({ ...m, a: [], b: [] }), next[next.length - 1]));
+        if (m && g && g[s].length < m[s].length) g[s] = [...g[s], k];
+      }
+      setDraftGroups(next.filter((g) => g.a.length + g.b.length > 0));
+      return;
+    }
     if (!draftGroups || unplaced) {
       const size = gameType === "lowdown" ? lowdownTeamSize : scrambleSizeNow;   // 212.141 / 212.142: the size chosen on Format
       // the same handicap rule the Teams screen balances with (chBasis — a manual course handicap wins)
@@ -854,7 +943,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
     } else if ([...placed].some((k) => !keys.includes(k))) {
       setDraftGroups(draftGroups.map((g) => ({ ...g, a: g.a.filter((k) => keys.includes(k)), b: g.b.filter((k) => keys.includes(k)) })).filter((g) => g.a.length + g.b.length > 0));
     }
-  }, [createSection, oneStep, draftFieldKeys.join("|"), scrambleTeamSize, scrambleModeNow, gameType === "lowdown" ? lowdownTeamSize : 0]);
+  }, [createSection, ghosts, playersReady, oneStep, draftFieldKeys.join("|"), scrambleTeamSize, scrambleModeNow, gameType === "lowdown" ? lowdownTeamSize : 0]);
   // 212.142: a new size or scoring (one leaderboard ↔ team v team) chosen on Format re-suggests the scramble's teams
   const chooseScrambleSize = (n: 2 | 3 | 4) => { setScrambleSize(n); if (!session) setDraftGroups(null); };
   // 212.142 (cold review): a scramble's drafted teams must match how it's scored — match-shaped teams under one
@@ -921,6 +1010,9 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
     const by = new Map(r.assignments.map((a) => [a.playerId, a.group]));
     return ps.map((x) => ({ ...x, tee_group: by.get(x.id) ?? null }));
   };
+  /** 212.211: in a Cup session, making matchups replaces the captains' — ask */
+  const okToRemakeCaptains = async (): Promise<boolean> => !(session && seed?.lineup?.matches?.length) || !(((draft?.game.foursomes ?? []) as { a?: string[]; b?: string[] }[]).some((x) => x.a?.length && x.b?.length))
+    || askConfirm({ title: "Replace the matchups?", message: "The captains’ matchups are replaced with new ones.", confirmLabel: "Replace", cancelLabel: "Keep them", danger: true });
   const draftHandlers = {
     // 212.58: the matchups builder saves on every change — into the draft
     onSetPairings: async (pairings: { a: string; b: string }[]) => { setDraftLineup((l) => ({ team: l?.team ?? {}, group: l?.group ?? {}, foursomes: l?.foursomes ?? [], pairings })); },
@@ -960,7 +1052,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
       const t = draft.game.teams as { key: string }[] | null;
       // 212.196: only where the groups ARE the matches (four-ball family). A team Colosseum or team singles has teams too, and
       // got 2 v 2 groups built for it: the players left over had no group (Create stayed off), and singles were split up
-      if (teamGroupOneStep && t && t.length === 2) { applyLineup(suggestGroups(draft.players)); return; }
+      if (teamGroupOneStep && t && t.length === 2) { if (!(await okToRemakeCaptains())) return; applyLineup(suggestGroups(draft.players)); return; }
       // 212.61: match play — the matches two to a group; individual formats — balanced threes and fours (guests with their sponsor)
       const pairings = ((draft.game.pairings ?? []) as { a: string; b: string }[]).filter((x) => x.a && x.b);
       if (pairings.length) { const by = groupsFromMatches(pairings); updateLineup((ps) => ps.map((x: any) => ({ ...x, tee_group: by.get(pkey(x)) ?? null }))); return; }
@@ -977,7 +1069,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
     onBalanceMatchups: async () => {
       if (!draft) return;
       const t = draft.game.teams as { key: string }[] | null;
-      if (!t || t.length !== 2) return;
+      if (!t || t.length !== 2 || !(await okToRemakeCaptains())) return;
       const r = balancedTeamMatchups(draft.players.filter((x: any) => !x.no_show && !x.plays_along && x.team).map((x: any) => ({ id: x.id, team: x.team, playingHandicap: playingHcp(x) })), [t[0].key, t[1].key], { oneShortGroup: allowsOneShortGroup(gameType) });
       const by = new Map(r.assignments.map((a) => [a.playerId, a.group]));
       const built = draft.players.map((x: any) => ({ ...x, tee_group: by.get(x.id) ?? null }));
@@ -1007,7 +1099,9 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
   // handicap"), then builds the groups (or taps "Build balanced matchups" / "Build even groups"). Choices already made
   // are kept when players are added or removed; a new player simply has no team yet.
   useEffect(() => {
-    if (createSection !== "teams" || !(teamGroupOneStep || matchOneStep) || !draft) return;
+    // 212.221: a Cup session's teams and matchups come from the Cup, so Review has them too. Going there without opening Teams said "8 players aren't on a team yet"
+    const here = createSection === "teams" || (!!session && createSection === "review");
+    if ((!here && !ghosts) || !(teamGroupOneStep || matchOneStep) || !draft || !playersReady) return;
     const ids = draft.players.map((x: any) => x.id);
     const known = draftLineup ? Object.keys(draftLineup.team) : [];
     const cupSide = (x: any): string | null => (session && x.user_id ? (seed?.participantTeams?.[x.user_id] ?? null) : null);   // 212.68: the Cup set the sides
@@ -1022,7 +1116,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
       const pairings = planned.pairs.map((p) => ({ a: rowOf.get(p.a), b: rowOf.get(p.b) })).filter((p): p is { a: string; b: string } => !!p.a && !!p.b);
       if (pairings.length) setDraftLineup((l) => ({ team: l?.team ?? {}, group: l?.group ?? {}, foursomes: l?.foursomes ?? [], pairings }));
     }
-  }, [createSection, teamGroupOneStep, draftKeys.join("|")]);
+  }, [createSection, ghosts, playersReady, teamGroupOneStep, draftKeys.join("|")]);
   // 212.184/185/186: the matches the line-up makes for a Cup session — one rule for Review and for Create (which sets the
   // session to this when it's short). Singles: filled pairings. Colosseum: every player on one side v every player on
   // the other (A × B). Scramble / Lowdown: team-v-team groups. Four-ball family: every group with players on both
@@ -1089,8 +1183,18 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
       { ok: !flightBlocked, label: "Flights", value: flightMode === "oneoff" ? `${flightCount} flights ready` : "Off" },
     ];
   };
+  /** The index a member typed for themselves becomes their profile's. One typed for somebody else is for this game only (212.209:
+   *  a club handicap belongs to the member and the club's admins), and the game's row says so. */
+  const saveOwnIndex = async () => {
+    if (idxVal == null || idxVal === profileIdx) return;
+    const { error } = await hit(supabase.from("profiles").update({ handicap_index: idxVal }, { count: "exact" }).eq("id", user.id));
+    if (error) notifyError("The game was created, but your new handicap index couldn't be saved to your profile. Set it in Profile.");
+  };
+  /** The tee time and its game know about each other only through this. */
+  const linkTeeTime = (teeTimeId: string, gameId: string) => write(supabase.rpc("link_tee_time_game", { p_tee_time_id: teeTimeId, p_game_id: gameId }), "The game was created, but its tee time doesn't show it");
   const createOneStep = async (announce: boolean) => {
     if (!pickedFav || !tee || !draft) { setErr("Pick a course (from your favorites)."); return; }
+    if (!playersReady) { setErr(rosterLs.failed ? "Your club's members didn't load, so the game would have no players. Tap Retry first." : "Your club's members are still loading. Try again in a moment."); return; }   // 212.221: a draft saved then had nobody in it
     if (announce && draftProblem) { setErr(draftProblem); return; }
     if (flightBlocked) { setErr("Some players need a handicap index before this event can be flighted — set them under Flights, or turn flights off."); return; }
     // 212.66 (the v1.0 parity check): v1.0's Create refused split skins above four players — the one-step save must too
@@ -1109,7 +1213,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
       // 212.64: match play, skins, Stableford, stroke play never have foursomes (v1.0 parity)
       const foursomes = teamGroupOneStep ? ((draft.game.foursomes ?? []) as any[]) : matchOneStep ? [] : (draftGroups ?? []);
       const { error } = await supabase.rpc("create_game_complete", {
-        p_game: payload, p_players: rows,
+        p_game: payload, p_players: rows.map(({ nine: _nine, ...r }: any) => r),   // 212.213: the server works out the nine itself
         // 212.68: a Cup session carries every player's side (Cup scoring reads it — a scramble's too); otherwise as before
         p_teams: session ? draft.players.filter((x: any) => x.user_id && seed?.participantTeams?.[x.user_id]).map((x: any) => ({ player: x.id, team: seed!.participantTeams![x.user_id] }))
           : (teamGroupOneStep || (matchOneStep && teamMode)) ? draft.players.filter((x: any) => !!x.team).map((x: any) => ({ player: x.id, team: x.team })) : [],
@@ -1118,8 +1222,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
       });
       if (error) throw error;
       // the same follow-ups as today's Create (create() below)
-      if (idxVal != null && idxVal !== profileIdx) { try { await supabase.from("profiles").update({ handicap_index: idxVal }).eq("id", user.id); } catch {} }
-      for (const [uid, hi] of Object.entries(hcpOverrides)) { if (uid !== user.id && hi != null) { try { await supabase.from("profiles").update({ handicap_index: hi }).eq("id", uid); } catch {} } }
+      await saveOwnIndex();
       // the club's activity feed hears about a draft only when it is sent (Manage Game → Send to players)
       if (announce) await logActivity(supabase, { actor_id: user.id, actor_name: displayName, action: "game_created", group_id: activeGroupId, summary: `Created the game "${payload.name}" at ${pickedFav.name}` });
       // 212.68: a Ryder Cup session — link the game to its session, only if the session is still unlinked (v1.0's rule);
@@ -1128,8 +1231,8 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
         const { data: linkedSession, error: linkErr } = await supabase.from("competition_sessions").update({ game_id: gameId })
           .eq("id", session.sessionId).eq("competition_id", session.competitionId).is("game_id", null).select("id").maybeSingle();
         if (linkErr || !linkedSession) {
-          try { await supabase.rpc("delete_game", { p_game: gameId, p_delete_rounds: true }); } catch {}
-          throw new Error(`The game was not linked to the Ryder Cup session: ${linkErr?.message || "the session was already linked or no longer exists"}`);
+          const { error: undoErr } = await supabase.rpc("delete_game", { p_game: gameId, p_delete_rounds: true });
+          throw new Error(`The game was not linked to the Ryder Cup session: ${linkErr?.message || "the session was already linked or no longer exists"}.${undoErr ? ` A spare copy named "${payload.name}" is still in Games. Delete it there.` : ""}`);
         }
         // 212.200 (owner, Dec 28): the session's count follows what was made, up or down, logged with who and why
         const made = sessionMatchesMade();
@@ -1141,10 +1244,9 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
         }
       }
       if (seed?.teeTimeId) {
-        try {
-          await supabase.rpc("link_tee_time_game", { p_tee_time_id: seed.teeTimeId, p_game_id: gameId });
-          await supabase.from("group_activity").insert({ group_id: activeGroupId, actor_user_id: user.id, action: "tt_game_linked", summary: `created a game from this tee time ("${payload.name}")`, meta: { tee_time_id: seed.teeTimeId, game_id: gameId } });
-        } catch { /* linking never blocks game creation */ }
+        if (await linkTeeTime(seed.teeTimeId, gameId)) {
+          await quiet(supabase.from("group_activity").insert({ group_id: activeGroupId, actor_user_id: user.id, action: "tt_game_linked", summary: `created a game from this tee time ("${payload.name}")`, meta: { tee_time_id: seed.teeTimeId, game_id: gameId } }), "the tee time's activity list");
+        }
       }
       doneRef.current = true;
       clearSetupDraft(activeGroupId, draftSourceId);
@@ -1189,7 +1291,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
     }
     // Validate the full setup before the first database write. A rejected setup must never
     // leave an orphan games row behind.
-    const skinsFieldCount = groupRoster.filter((p) => selectedPlayers[p.id] || p.id === user.id).length + guestPlayers.length;
+    const skinsFieldCount = groupRoster.filter(picked).length + guestPlayers.length;
     if (GC.splitSkinsTooBig(gameType, teamMode, skinsMode, skinsFieldCount)) {
       setErr("Split skins is best for up to 4 players. For a bigger group, use Team skins or 1:1 matchups, or switch Skins to carryover.");
       return;
@@ -1207,16 +1309,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
       if (error || !game) throw error || new Error("Could not create game");
       // Remember the creator's handicap: if they overrode the prefilled value,
       // save it back to their profile so it persists as the new default.
-      if (idxVal != null && idxVal !== profileIdx) {
-        try { await supabase.from("profiles").update({ handicap_index: idxVal }).eq("id", user.id); } catch {}
-      }
-      // Persist any handicaps the organizer entered for flighted members (Amit's call: it
-      // becomes their handicap going forward, not just this event).
-      for (const [uid, hi] of Object.entries(hcpOverrides)) {
-        if (uid !== user.id && hi != null) {
-          try { await supabase.from("profiles").update({ handicap_index: hi }).eq("id", uid); } catch {}
-        }
-      }
+      await saveOwnIndex();
       // Add creator plus any selected group members immediately, so group games do not require join codes.
       const rows = buildCreateRows(game.id, holesMeta.length);   // 212.41: one builder for both Create flows
       const seededRows = seed?.participantTeams
@@ -1228,18 +1321,17 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
       // P4 handoff: link this game back to the originating tee time and record it
       // in the tee-time activity trail (tt_ actions are kept out of the Money log).
       if (seed?.teeTimeId) {
-        try {
-          await supabase.rpc("link_tee_time_game", { p_tee_time_id: seed.teeTimeId, p_game_id: game.id });
-          await supabase.from("group_activity").insert({ group_id: activeGroupId, actor_user_id: user.id, action: "tt_game_linked", summary: `created a game from this tee time ("${game.name}")`, meta: { tee_time_id: seed.teeTimeId, game_id: game.id } });
-        } catch { /* linking never blocks game creation */ }
+        if (await linkTeeTime(seed.teeTimeId, game.id)) {
+          await quiet(supabase.from("group_activity").insert({ group_id: activeGroupId, actor_user_id: user.id, action: "tt_game_linked", summary: `created a game from this tee time ("${game.name}")`, meta: { tee_time_id: seed.teeTimeId, game_id: game.id } }), "the tee time's activity list");
+        }
       }
       if (seed?.competitionSession) {
         const cs = seed.competitionSession;
         const { data: linkedSession, error: linkErr } = await supabase.from("competition_sessions").update({ game_id: game.id })
           .eq("id", cs.sessionId).eq("competition_id", cs.competitionId).is("game_id", null).select("id").maybeSingle();
         if (linkErr || !linkedSession) {
-          try { await supabase.from("games").delete().eq("id", game.id).eq("created_by", user.id); } catch {}
-          throw new Error(`The game was not linked to the Ryder Cup session: ${linkErr?.message || "the session was already linked or no longer exists"}`);
+          const { error: undoErr } = await hit(supabase.from("games").delete({ count: "exact" }).eq("id", game.id).eq("created_by", user.id));
+          throw new Error(`The game was not linked to the Ryder Cup session: ${linkErr?.message || "the session was already linked or no longer exists"}.${undoErr ? ` A spare copy named "${game.name}" is still in Games. Delete it there.` : ""}`);
         }
       }
       // Each seeded player is told by the database trigger notify_game_added (0165), which names
@@ -1289,12 +1381,15 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
           </div>
         </div>
       )}
+      {/* 212.207: on every step, so it is seen before anybody looks for a course or a player that isn't there */}
+      <LoadNotice state={favorites.length ? coursesLs : { failed: coursesLs.failed, at: null }} what="your club’s courses" onRetry={() => setAgainCourses((n) => n + 1)} />
+      <LoadNotice state={groupRoster.length ? rosterLs : { failed: rosterLs.failed, at: null }} what="your club’s members" onRetry={() => setAgain((n) => n + 1)} />
       <CreateGameWorkspace
         activeSection={createSection}
         onSectionChange={setCreateSection}
         sections={createSteps.map((k) => ({ key: k, label: k === "teams" ? teamsStepLabel(gameType as GC.GameTypeOpt, teamMode) : SECTION_LABEL[k], done: visitedSteps.has(k) && k !== createSection && (
           k === "game" ? !!pickedFav && !!tee
-          : k === "players" ? (groupRoster.filter((p) => selectedPlayers[p.id] || p.id === user.id).length + guestPlayers.length) > 0
+          : k === "players" ? (groupRoster.filter(picked).length + guestPlayers.length) > 0
           : k === "format" ? !!gameType
           : k === "teams" ? !draftProblem
           : !!pickedFav && !!tee && !flightBlocked && (!oneStep || !draftProblem)) }))}   // 212.41: Format before Players; one-step formats add Teams
@@ -1306,7 +1401,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
         <label style={{ color: C.sage, fontSize: 12 }}>
           Course (from your favorites — so par &amp; stroke index are correct)
         </label>
-        {favorites.length === 0 && (
+        {favorites.length === 0 && coursesLs.at && !coursesLs.failed && (
           <div
             style={{
               color: C.sage,
@@ -1369,23 +1464,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
           }}
         >
           <label style={{ color: C.sage, fontSize: 12 }}>Default tee for the field</label>
-          <div
-            style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 6 }}
-          >
-            {pickedFav.tees.map((t: any, i: number) => {
-              const yd = (t.yardages || []).reduce((s: number, v: any) => s + (v || 0), 0);
-              return (
-              <button
-                key={i}
-                onClick={() => setTeeIdx(i)}
-                style={{ ...btn(i === teeIdx), padding: "8px 12px", fontSize: 13, textAlign: "left", lineHeight: 1.25 }}
-              >
-                <div style={{ fontSize: 15, fontWeight: 700 }}>{t.name}</div>
-                <div style={{ fontSize: 11, opacity: 0.85, marginTop: 2 }}>{yd > 0 ? `${yd.toLocaleString()} yds · ` : ""}CR {t.rating} / SL {t.slope}</div>
-              </button>
-              );
-            })}
-          </div>
+          <TeeButtons tees={pickedFav.tees} value={teeIdx} onPick={setTeeIdx} />
           <div style={{ color: C.sage, fontSize: 11, marginTop: 8 }}>Applied to everyone unless a flight or individual player has a different tee.</div>
           {/* 212.41 (owner, Oct 25): no "your handicap index" here — a game always has several players, and every
               player's handicap (yours included, from your profile) can be updated together in Manage Game. */}
@@ -1402,14 +1481,14 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
         {createSection === "players" && (
           <div>
       {/* 212.41: what this many players can make in the chosen format (scramble first) */}
-      <PlayerCountHint hint={oneStep ? (session ? cupSessionHint(session.format, session.scrambleTeamSize, groupRoster.filter((p) => (selectedPlayers[p.id] || p.id === user.id) && !(draft?.players ?? []).some((x: any) => x.user_id === p.id && x.plays_along)).map((p) => seed?.participantTeams?.[p.id] ?? null), team1, team2) : playerCountHint(lineupKind, { players: groupRoster.filter((p) => selectedPlayers[p.id] || p.id === user.id).length + guestPlayers.length, captains: scrambleTeamSize === 1, scrambleMode: versusNow ? "match" : "field", teamMode })) : null} />
+      <PlayerCountHint hint={oneStep ? (session ? cupSessionHint(session.format, session.scrambleTeamSize, groupRoster.filter((p) => (picked(p)) && !(draft?.players ?? []).some((x: any) => x.user_id === p.id && x.plays_along)).map((p) => seed?.participantTeams?.[p.id] ?? null), team1, team2) : playerCountHint(lineupKind, { players: groupRoster.filter(picked).length + guestPlayers.length, captains: scrambleTeamSize === 1, scrambleMode: versusNow ? "match" : "field", teamMode })) : null} />
       <div style={{ marginTop: 14 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <label style={{ color: C.sage, fontSize: 12, flex: 1 }}>
             Players from this group
           </label>
           {(() => {
-            const n = groupRoster.filter((p) => selectedPlayers[p.id] || p.id === user.id).length + guestPlayers.length;
+            const n = groupRoster.filter(picked).length + guestPlayers.length;
             return <span style={{ color: C.gold, fontSize: 12, fontWeight: 800 }}>{n} player{n === 1 ? "" : "s"} selected</span>;
           })()}
         </div>
@@ -1431,15 +1510,19 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
             </div>
           )}
           {/* 212.181: a Cup session lists the Cup's roster only (owner: players who didn't RSVP can still be added — from the roster, never the whole club) */}
-          {groupRoster.filter((p) => !seed?.competitionSession || (seed.rosterIds ?? seed.memberIds).includes(p.id) || p.id === user.id).map((p) => {
+          {groupRoster.filter((p) => !outIds.has(p.id) && (!seed?.competitionSession || (seed.rosterIds ?? seed.memberIds).includes(p.id) || p.id === user.id)).map((p) => ({ p, side: session ? cupSide(p.id) : null }))
+            // 212.216 (owner, mockup C): the two teams one under the other, each under its name — the tee stays on every player's row
+            .sort((x, y) => (session ? (x.side?.at ?? 2) - (y.side?.at ?? 2) : 0)).map(({ p, side }, i, all) => {
+            const head = session && (i === 0 || all[i - 1].side?.key !== side?.key) ? (side ?? { name: "Not on a team", colour: C.sage }) : null;
             const isMe = p.id === user.id;
-            const checked = !!selectedPlayers[p.id] || isMe;
+            const checked = picked(p);
             const playerIndex = isMe ? idxVal : (hcpOverrides[p.id] ?? p.handicap_index);
             const resolved = checked ? resolveDraftTee(p.id, playerIndex) : null;
             const overrideIdx = teeAssignments.player[p.id];
             return (
+              <React.Fragment key={p.id}>
+              {head ? <TeamHead team={head} n={all.filter((x) => x.side?.key === side?.key && picked(x.p)).length} style={{ fontSize: 14, padding: "8px 12px", marginTop: i ? 12 : 0 }} /> : null}
               <div
-                key={p.id}
                 style={{
                   padding: "12px",
                   borderBottom: `1px solid ${C.borderGreen}`,
@@ -1447,19 +1530,19 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
                   background: checked ? "rgba(216,178,74,0.10)" : "transparent",
                 }}
               >
-                <label style={{ display: "flex", alignItems: "center", gap: 12, cursor: isMe ? "default" : "pointer" }}>
+                <label style={{ display: "flex", alignItems: "center", gap: 12, cursor: isMe && !mayTickSelf ? "default" : "pointer" }}>
                   <input
                     type="checkbox"
                     checked={checked}
-                    disabled={isMe}
+                    disabled={isMe && !mayTickSelf}
                     onChange={(e) =>
                       setSelectedPlayers((m) => ({ ...m, [p.id]: e.target.checked }))
                     }
-                    style={{ width: 22, height: 22, flex: "0 0 auto", accentColor: "#D8B24A", cursor: isMe ? "default" : "pointer" }}
+                    style={{ width: 22, height: 22, flex: "0 0 auto", accentColor: "#D8B24A", cursor: isMe && !mayTickSelf ? "default" : "pointer" }}
                   />
                   <Avatar src={p.avatar_url} name={p.display_name} size={32} />
                   <span style={{ flex: 1, minWidth: 0, color: C.cream, fontWeight: 700, fontSize: 15 }}>
-                    {p.display_name}{isMe ? " (you)" : ""}{session ? <TeamTag team={cupSideTag(p.id)} /> : null}
+                    {p.display_name}{isMe ? " (you)" : ""}
                     {checked && resolved ? (
                       <span style={{ display: "block", color: C.sage, fontSize: 11, fontWeight: 500, marginTop: 2 }}>
                         {resolved.tee.name} · {teeSourceLabel(resolved.source, resolved.flight)}
@@ -1487,14 +1570,16 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
                       style={{ ...inputStyle, flex: 1, minWidth: 0, padding: "6px 8px", fontSize: 12 }}
                     >
                       <option value="inherit">Use {resolved?.source === "flight" && resolved.flight ? `Flight ${resolved.flight}` : "default"} tee</option>
-                      {pickedFav.tees.map((t: any, i: number) => <option key={`${t.name}-${i}`} value={String(i)}>{t.name} · {t.rating}/{t.slope}</option>)}
+                      <TeeOptions tees={pickedFav.tees} />
                     </select>
                   </div>
                 ) : null}
               </div>
+              </React.Fragment>
             );
           })}
         </div>
+        <TeeOutLine names={groupRoster.filter((p) => outIds.has(p.id)).map((p) => p.display_name)} />
       </div>
 
       <div style={{ marginTop: 14 }}>
@@ -1508,7 +1593,8 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
               {guestPlayers.map((g) => {
                 const hasIdx = g.handicap_index != null && !Number.isNaN(g.handicap_index as number);
                 const resolved = resolveDraftTee(g.id, hasIdx ? g.handicap_index as number : null);
-                const ch = hasIdx && resolved?.tee && coursePar != null ? courseHandicap(g.handicap_index as number, resolved.tee.slope, resolved.tee.rating, coursePar) : null;
+                const nh = pickedFav ? holesForLength(pickedFav.holes, matchLength) as { n: number; par: number }[] : [];
+                const ch = hasIdx && resolved?.tee && coursePar != null ? courseHandicapOf({ handicap_index: g.handicap_index as number, slope: resolved.tee.slope, rating: resolved.tee.rating, course_handicap: null, nine: nineFor(resolved.tee as CourseTee, nh) }, coursePar, nh.length) : null;   // 212.213: for the holes being played
                 const overrideIdx = teeAssignments.player[g.id];
                 return (
                 <div key={g.id} style={{ display: "flex", alignItems: "center", gap: 8, background: C.greenMid, borderRadius: 10, padding: "6px 10px" }}>
@@ -1555,7 +1641,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
                       style={{ ...inputStyle, width: 110, minWidth: 0, padding: "5px 6px", fontSize: 11 }}
                     >
                       <option value="inherit">Inherited tee</option>
-                      {pickedFav.tees.map((t: any, i: number) => <option key={`${t.name}-${i}`} value={String(i)}>{t.name}</option>)}
+                      <TeeOptions tees={pickedFav.tees} ratings={false} />
                     </select>
                   ) : null}
                   <button
@@ -1590,12 +1676,12 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
               style={{ ...inputStyle, width: 130 }}
             />
             <select
-              value={guestSponsor || user.id}
+              value={guestHost}
               onChange={(e) => setGuestSponsor(e.target.value)}
               title="Which member is this guest playing with? They'll share a group."
               style={{ ...inputStyle, padding: "8px 10px", minWidth: 150 }}
             >
-              {groupRoster.map((m) => (
+              {hosts.map((m) => (
                 <option key={m.id} value={m.id}>Guest of {m.id === user.id ? "me" : m.display_name}</option>
               ))}
             </select>
@@ -1785,7 +1871,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
           </div>
         )}
         {fmtFamily === "stroke" && gameType === "skins" && !teamMode && (() => {
-          const fieldCount = groupRoster.filter((p) => selectedPlayers[p.id] || p.id === user.id).length + guestPlayers.length;
+          const fieldCount = groupRoster.filter(picked).length + guestPlayers.length;
           const tooMany = skinsMode === "split" && fieldCount > 4;
           return (
             <div style={{ background: C.greenLight, borderRadius: 12, padding: 12, marginTop: 10 }}>
@@ -1892,7 +1978,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
             </div>
           </div>
           <div style={{ color: C.sage, fontSize: 11, marginTop: 6 }}>
-            Players play off this percentage of their course handicap. 100% for singles/Stableford/Skins, 85% standard for four-ball. The lower handicap still plays off the difference in match formats.
+            Players play off this percentage of their course handicap. 100% for singles/Stableford/Skins, 90% for four-ball and trifecta. The lower handicap still plays off the difference in match formats.
           </div>
         </div>
         {/* 18 / front nine / back nine. Renders nothing on a nine-hole course, where there is one
@@ -1974,7 +2060,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
                             style={{ ...inputStyle, flex: 1, minWidth: 0, padding: "6px 8px", fontSize: 12 }}
                           >
                             <option value="inherit">Use game default ({tee?.name || "tee"})</option>
-                            {pickedFav.tees.map((t: any, ti: number) => <option key={`${t.name}-${ti}`} value={String(ti)}>{t.name} · {t.rating}/{t.slope}</option>)}
+                            <TeeOptions tees={pickedFav.tees} />
                           </select>
                         </div>
                       ) : null}
@@ -2035,7 +2121,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
             )}
             {matchHasMatchups && (
               <div style={{ marginTop: 12 }}>
-                <MatchSetupBuilder game={draft.game as any} players={draft.players as any} teams={teamMode ? ((draft.game.teams ?? null) as any) : null} blocked={false} onSave={draftHandlers.onSetPairings}
+                <MatchSetupBuilder game={draft.game as any} players={draft.players as any} teams={teamMode ? ((draft.game.teams ?? null) as any) : null} blocked={false} askFirst={!!(session && seed?.lineup?.pairs.length)} onSave={draftHandlers.onSetPairings}
                   onStartOver={draftHandlers.onClearPairings} />
               </div>
             )}
@@ -2048,10 +2134,11 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
         {createSection === "teams" && oneStep && !teamGroupOneStep && !matchOneStep && draft && (
           <div data-one-step-teams>
             <div style={{ color: C.sage, fontSize: 12, lineHeight: 1.45, marginBottom: 10 }}>
-              Suggested teams, balanced by handicap — change anything. Nothing is saved until you create the game.
+              {captainsMatches ? "The captains’ matchups, from the Ryder Cup" : "Suggested teams, balanced by handicap"} — change anything. Nothing is saved until you create the game.
             </div>
+            {captainsReset ? <div data-captains-reset style={{ color: C.gold, fontSize: 12, marginBottom: 10 }}>The captains’ matchups replaced the teams in your saved setup.</div> : null}
             {draftResuggested ? <div data-teams-resuggested style={{ color: C.gold, fontSize: 12, marginBottom: 10 }}>The players changed, so the teams were suggested again.</div> : null}
-            <DraftTeamsBuilder game={draft.game as any} players={draft.players as any} readOnly={false} onSave={(g) => setDraftGroups(g)} onSetPlaysAlong={draftHandlers.onSetPlaysAlong} teamSize={gameType === "lowdown" ? (cupLowdownSize ?? lowdownTeamSize) : (cupScrambleSize ?? scrambleSizeNow)} />
+            <DraftTeamsBuilder game={draft.game as any} players={draft.players as any} readOnly={false} onSave={(g) => setDraftGroups(g)} onSetPlaysAlong={draftHandlers.onSetPlaysAlong} startOwn={!!captainsMatches} askFirst={!!captainsMatches} teamSize={gameType === "lowdown" ? (cupLowdownSize ?? lowdownTeamSize) : (cupScrambleSize ?? scrambleSizeNow)} />
             {/* 212.188 (owner, Dec 27): a Lowdown's groups are who RIDES together — free, any 2–4 mix; the teams above are who scores together */}
             {gameType === "lowdown" && (draftGroups ?? []).length ? (
               <div data-lowdown-groups style={{ marginTop: 12 }}>
@@ -2064,7 +2151,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
           </div>
         )}
         {createSection === "review" && oneStep && (
-          <OneStepReview busy={busy} problem={draftProblem ? `${draftProblem} Fix it on the ${teamsStepLabel(gameType as GC.GameTypeOpt, teamMode)} step — or create now and finish later.` : null}
+          <OneStepReview busy={busy} problem={draftProblem ? `${draftProblem} Fix it on the ${teamsStepLabel(gameType as GC.GameTypeOpt, teamMode)} step — or save it as a draft and finish later.` : null}
             lines={oneStepReviewLines()} onCancel={onCancel}
             onCreate={() => void createOneStep(true)} onCreateLater={() => void createOneStep(false)} />
         )}
@@ -2074,7 +2161,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
               {[
                 [!!pickedFav, "Course", pickedFav?.name || "Select a course"],
                 [!!tee, "Default tee", tee?.name || "Select a tee"],
-                [(groupRoster.filter((p) => selectedPlayers[p.id] || p.id === user.id).length + guestPlayers.length) > 0, "Players", `${groupRoster.filter((p) => selectedPlayers[p.id] || p.id === user.id).length + guestPlayers.length} selected`],
+                [(groupRoster.filter(picked).length + guestPlayers.length) > 0, "Players", `${groupRoster.filter(picked).length + guestPlayers.length} selected`],
                 [!!gameType, "Format", formatReviewLabel({ gameType, teamMode, skinsTeamStyle, teamScoreMode, strokeBasis, skinsMode })],
                 [!flightBlocked, "Flights", flightMode === "oneoff" ? `${flightCount} flights ready` : "Off"],
               ].map(([ok, label, value], i) => (
@@ -2129,6 +2216,7 @@ function GameRoom({
   user,
   displayName,
   isAdmin,
+  adminOfClub,
   onBack,
   onOpenCompetition,
 }: {
@@ -2138,6 +2226,8 @@ function GameRoom({
   user: any;
   displayName: string;
   isAdmin?: boolean;
+  /** 212.216: the open club, when the member is one of its admins */
+  adminOfClub?: string | null;
   onBack: () => void;
   onOpenCompetition: (id: string) => void;
 }) {
@@ -2153,13 +2243,14 @@ function GameRoom({
   const [me, setMe] = useState<Player | null>(null);
   const [loading, setLoading] = useState(true);
   const [postedRoundCount, setPostedRoundCount] = useState(0);
-  const [competitionLink, setCompetitionLink] = useState<{ competition_id: string; name: string; session_id?: string; planned_match_count?: number } | null>(null);
+  const [competitionLink, setCompetitionLink] = useState<{ competition_id: string; name: string; session_id?: string; planned_match_count?: number; final?: boolean } | null>(null);
   const [savingHole, setSavingHole] = useState<number | null>(null);
   const [syncState, setSyncState] = useState<"idle" | "saving" | "retry" | "synced" | "error">("idle");
   const scoreRevisionRef = React.useRef(0);
   const loadRequestRef = React.useRef(0);
   const recoveryReadyRef = React.useRef(false);
   const scoreWriterRef = React.useRef<ReturnType<typeof createGameScoreWriter> | null>(null);
+  const teamWriterRef = React.useRef<ReturnType<typeof createTeamScoreWriter> | null>(null);   // 212.209
   // 212.26: the latest entry per row, in MEMORY — used when the phone's backup couldn't be written (a full storage
   // area made every backup fail silently: the writer found "nothing to send" and the next refresh wiped the entry)
   const saveTraceOn = useSaveTraceOn();   // 212.27: Admin → Diagnostics switch
@@ -2167,8 +2258,11 @@ function GameRoom({
   // discard it. 212.26 stamped it with the game's CURRENT version at refresh, so after Reset scores the old entries
   // passed the reset check, came back on screen and were sent again (owner, Oct 23, production).
   type MemEntry = { scores: any[]; putts: any[]; fairways: any[]; penalties: any[]; sand: any[]; at: number; scoringVersion: number };
-  const memBackupRef = React.useRef(new Map<string, MemEntry>());
-  const clearMemBackups = () => memBackupRef.current.clear();
+  const claimingRef = React.useRef(false);   // 212.217: taking a card over right now
+  const memBackupRef = React.useRef(scoringMemory(user.id, gameId).cards as Map<string, MemEntry>);   // 212.209: one for every opening of a game, so a room that was left holds nothing older
+  const clearMemBackups = () => { for (const p of playersRef.current) memBackupRef.current.delete(p.id); teamWriterRef.current?.reset(); };
+  /** the newest this phone has for a card: a full phone keeps the OLD stored copy, and only memory has the new entry (cold review) */
+  const newestBackup = (rowId: string) => { const b = loadGameScores(gameIdRef.current, rowId), m = memBackupRef.current.get(rowId); return m && m.scoringVersion === (gameRef.current?.scoring_version ?? 0) && (!b || m.at > b.at) ? m : b; };
   const resettingRef = React.useRef(false);
   // 212.49 (owner, Oct 26): the game ENDED while this phone still had unsent scores — the server refuses them (BN164).
   // Stop sending for this game (no endless retries), keep them on the phone, and say so once. Cleared on reopen.
@@ -2180,16 +2274,21 @@ function GameRoom({
   // across devices without the server, and allowing them would break the single-
   // writer-per-row invariant the group model depends on.
   const [offline, setOffline] = useState(false);
+  const [cupUnknown, setCupUnknown] = useState(false), [cupAsk, setCupAsk] = useState(0), [loadFailed, setLoadFailed] = useState(false);
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const { data } = await supabase.from("competition_sessions").select("id, competition_id, planned_match_count, competitions(name)").eq("game_id", gameId).maybeSingle();
-      if (cancelled || !data) return;
+      const { data, error } = await supabase.from("competition_sessions").select("id, competition_id, planned_match_count, competitions(name, status)").eq("game_id", gameId).maybeSingle();
+      if (cancelled) return;
+      // 212.207: deleting or ending a Cup's game works differently, so not knowing is said, and asked again on the next open
+      const unknown = !!error && !(typeof navigator !== "undefined" && navigator.onLine === false);
+      setCupUnknown(unknown); if (unknown) notifyError("Couldn't check whether this game is part of a Ryder Cup. Pull down to refresh.");
+      if (!data) return;
       const joined = Array.isArray((data as any).competitions) ? (data as any).competitions[0] : (data as any).competitions;
-      setCompetitionLink({ competition_id: String((data as any).competition_id), name: joined?.name || "Ryder Cup", session_id: String((data as any).id), planned_match_count: Number((data as any).planned_match_count || 0) });
+      setCompetitionLink({ competition_id: String((data as any).competition_id), name: joined?.name || "Ryder Cup", session_id: String((data as any).id), planned_match_count: Number((data as any).planned_match_count || 0), final: joined?.status === "complete" });
     })();
     return () => { cancelled = true; };
-  }, [gameId]);
+  }, [gameId, cupAsk]);
   useEffect(() => {
     const upd = () => {
       const off = typeof navigator !== "undefined" && navigator.onLine === false;
@@ -2201,6 +2300,7 @@ function GameRoom({
     window.addEventListener("offline", upd);
     return () => { window.removeEventListener("online", upd); window.removeEventListener("offline", upd); };
   }, []);
+  useEffect(() => { if (deviceState === "viewer") { teamWriterRef.current?.reset(); clearScoringMemory(); } }, [deviceState]);   // another device scores now: what only memory held must not be sent later
   const requireOnline = (msg?: string): boolean => {
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
       notifyError(msg || "You're offline. This needs a connection — reconnect at the clubhouse first. Keep playing; scores are saved on this phone.");
@@ -2217,6 +2317,7 @@ function GameRoom({
   const [roomTab, setRoomTab] = useState<"play" | "setup">(
     () => initialTab || loadActiveGame()?.tab || "play",
   );
+  useKeepAwake(roomTab === "play" && !!game && game.status !== "ended");   // 212.206: the screen stays on while scoring
   useEffect(() => { saveActiveGame(gameId, roomTab); }, [gameId, roomTab]);
   // Desktop-only affordance: surface the organizer-console link on wide viewports.
   const [orgWide, setOrgWide] = useState(false);
@@ -2250,11 +2351,9 @@ function GameRoom({
     const organizerId = game.created_by;
     const editorName = players.find((p) => p.user_id === user.id)?.display_name || "Someone";
     (async () => {
-      try {
-        await supabase.from("group_activity").insert({ group_id: game.group_id, actor_user_id: user.id, action: "bet_stale", summary: `a score change means the posted bet winnings for "${game.name || game.course || "the game"}" need re-posting`, meta: { game_id: game.id } });
-      } catch { /* log is best-effort */ }
+        await quiet(supabase.from("group_activity").insert({ group_id: game.group_id, actor_user_id: user.id, action: "bet_stale", summary: `a score change means the posted bet winnings for "${game.name || game.course || "the game"}" need re-posting`, meta: { game_id: game.id } }), "the club's activity list; the game itself shows the warning");
       if (organizerId && organizerId !== user.id) {
-        try { await supabase.rpc("create_notification", { p_recipient: organizerId, p_message: `${editorName} changed a score in "${game.name || game.course || "a game"}" after the bets were posted — re-post the winnings.`, p_detail: betStaleDetail || null, p_group_id: game.group_id }); } catch { /* best-effort */ }
+        await quiet(supabase.rpc("create_notification", { p_recipient: organizerId, p_message: `${editorName} changed a score in "${game.name || game.course || "a game"}" after the bets were posted — re-post the winnings.`, p_detail: betStaleDetail || null, p_group_id: game.group_id }), "telling the organizer; the game itself shows the warning");
       }
     })();
   }, [betStale, betStaleDetail, game, players, user.id]);
@@ -2279,7 +2378,8 @@ function GameRoom({
   // 212.150 (0248): a taken-over group is held by the organizer OR a system admin — whoever took it last
   const holderOf = (grp: number | null | undefined) => (grp == null ? null : game?.organizer_scoring_holders?.[String(grp)] ?? game?.created_by ?? null);
   const iHold = (grp: number | null | undefined) => organizerHolds(grp) && holderOf(grp) === user.id;
-  const canManageScoring = iAmOrganizer || !!isAdmin;
+  // 212.216 (owner, Dec 31: "it is after all their club"): and an admin of the game's own club (0272), live or ended
+  const canManageScoring = iAmOrganizer || !!isAdmin || (!!adminOfClub && game?.group_id === adminOfClub);
   const holderName = (grp: number | null | undefined) => { const h = holderOf(grp); const p = players.find((x) => x.user_id === h); return p?.display_name ?? (h === game?.created_by ? "The organizer" : "An admin"); };
   const myGroupHasMarker = teeGroupsInUse && myRow?.tee_group != null && (players.some((p) => p.tee_group === myRow!.tee_group && p.is_marker) || organizerHolds(myRow.tee_group));
   // Roll everyone up to the group card when group scoring turns ON, and drop
@@ -2314,11 +2414,13 @@ function GameRoom({
   })();
   const gameEnded = game?.status === "ended";
   // 212.54 (owner, Oct 27): after the game has ENDED, its organizer can switch on "Correct scores" and edit ANY score in any
-  // group — logged by the score audit — then re-post the players' rounds once they confirm. Nobody else can (0225).
+  // group — logged by the score audit — then re-post the players' rounds once they confirm (0225). 212.216: so can the club's admins and system admins (0272).
   const [correcting, setCorrecting] = useState(false);
-  const correctingScores = gameEnded && game?.created_by === user.id && correcting;
+  const correctingScores = gameEnded && canManageScoring && correcting;
   const correctingRef = React.useRef(false);
   correctingRef.current = correctingScores;
+  // 212.216: said with every save (a club admin's counts on a finished game only then); and what was held because the game had ended may go now
+  useEffect(() => { saysCorrecting(correctingScores); if (correctingScores) endedRejectedRef.current = false; return () => saysCorrecting(false); }, [correctingScores]);
   const viewedGroupLocked = teeGroupsInUse && cardPlayers.length > 0 && cardPlayers.some((p) => p.group_locked);
   const myGroupLocked = !!myRow?.group_locked;
   const iAmViewedMarker = !!myRow?.is_marker && myRow?.tee_group != null && myRow?.tee_group === viewGroup;
@@ -2334,15 +2436,16 @@ function GameRoom({
     setCardView(true);
     setPlayers((ps) => ps.map((p) => (p.tee_group === myRow.tee_group ? { ...p, is_marker: p.id === myRow.id } : p))); // optimistic
     lastEditRef.current = Date.now();
-    await supabase.rpc("claim_group_marker", { p_game: game.id });
-    load();
+    claimingRef.current = true;
+    try { await write(supabase.rpc("claim_group_marker", { p_game: game.id }), "You're not keeping score for the group yet"); } finally { claimingRef.current = false; }
+    load();   // the real scorer, either way
   };
   const releaseGroupMarker = async () => {
     if (!isPrimaryScoringDevice()) { notifyError("Make this device primary to manage scoring."); return; }
     if (!game || !myRow) return;
     if (!requireOnline("You're offline. Changing who keeps score needs a connection — reconnect at the clubhouse first. Keep playing; scores are saved on this phone.")) return;
     setPlayers((ps) => ps.map((p) => (p.id === myRow.id ? { ...p, is_marker: false } : p))); // optimistic
-    await supabase.rpc("release_group_marker", { p_game: game.id });
+    await write(supabase.rpc("release_group_marker", { p_game: game.id }), "You're still keeping score for the group");
     load();
   };
   const altShotConflictHoles = (teeGroup?: number): number[] => {
@@ -2371,10 +2474,9 @@ function GameRoom({
     // Push everything entered offline BEFORE recording the round, so the round is
     // never written from pre-sync server state (which would drop the last holes).
     await drainOutbox();
+    if (!(await dropRefused())) return;
     const left = countPending();
     if (left > 0) { recomputePending(); notifyError(left + (left === 1 ? " hole hasn't" : " holes haven't") + " uploaded yet. Tap \"Sync now\", wait until it reaches 0, then finish so the recorded round is complete."); return; }
-    const altDrafts = game.game_type === "alt_shot" ? loadAltShotDrafts(game.id).length : 0;
-    if (altDrafts > 0) { notifyError(`${altDrafts} Alternate Shot score${altDrafts === 1 ? " has" : "s have"} not uploaded yet. Reconnect and wait for sync before finishing.`); return; }
     const conflicts = altShotConflictHoles(myRow.tee_group);
     if (conflicts.length) { notifyError(`Alternate-shot partner scores disagree on hole${conflicts.length === 1 ? "" : "s"} ${conflicts.join(", ")}. Fix those scores before finishing the group.`); return; }
     const { error } = await supabase.rpc("finish_tee_group_and_post", { p_game: game.id });
@@ -2397,7 +2499,7 @@ function GameRoom({
   const onBackRef = useRef(onBack); onBackRef.current = onBack;   // 212.135: `load` closes a deleted game's room; the latest prop, not the first render's
   const load = useCallback(async () => {
     if (deviceState === "checking") recoveryReadyRef.current = false;
-    if (resettingRef.current || scoreWriterRef.current?.busy) return;
+    if (resettingRef.current || scoreWriterRef.current?.busy || teamWriterRef.current?.busy) return;
     const request = ++loadRequestRef.current;
     const revision = scoreRevisionRef.current;
     // Boot the room from the local snapshot (merged with this device's per-hole
@@ -2407,16 +2509,17 @@ function GameRoom({
       if (!snap?.game) return false;
       const n0 = snap.game?.holes_meta?.length || 18;
       const mergedPlayers = (snap.players || []).map((p: any) => {
-        const backup = loadGameScores(gameId, p.id);
+        const kept = loadGameScores(gameId, p.id), mem = memBackupRef.current.get(p.id);
+        const backup = mem && mem.scoringVersion === (snap.game.scoring_version ?? 0) && (!kept || mem.at > kept.at) ? mem : kept;   // 212.209: the newest, as online
         if (!backup || !isPrimaryScoringDevice() || (backup.scoringVersion ?? 0) !== (snap.game.scoring_version ?? 0)) return p;
-        const { merged } = mergeBackupRow(p, backup, n0, loadSyncedWatermark(gameId, p.id));
+        const { merged } = mergeBackupRow(p, backup, n0, mergeBase(loadSyncedWatermark(gameId, p.id), loadUnsure(gameId, p.id), p));
         saveGameScores(gameId, p.id, merged, true, backup.at, backup.scoringVersion);
         return { ...p, ...merged };
       });
       setGame(snap.game as any);
       setPlayers(mergedPlayers);
       let offlineAlt = (snap.altShotScores || []) as AltShotScoreRow[];
-      for (const d of isPrimaryScoringDevice() ? loadAltShotDrafts(gameId) : []) {
+      for (const d of isPrimaryScoringDevice() ? teamWriterRef.current?.pending() ?? loadAltShotDrafts(gameId) : []) {
         if ((d.scoringVersion ?? 0) === (snap.game.scoring_version ?? 0)) offlineAlt = upsertAltShotScoreLocal(offlineAlt, gameId, d.foursomeId, d.side, d.holeIndex, d.strokes, d.driveKey);
       }
       setAltShotScores(offlineAlt);
@@ -2432,7 +2535,7 @@ function GameRoom({
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
       recoveryReadyRef.current = false;
       if (bootFromSnapshot()) return;
-      setLoading(false);
+      setLoadFailed(true); setLoading(false);
       return;
     }
     try {
@@ -2441,20 +2544,23 @@ function GameRoom({
       .select("*")
       .eq("id", gameId)
       .single();
+    // bounded: one game's players
     const { data: ps, error: playersError } = await supabase
       .from("game_players")
       .select("*")
       .eq("game_id", gameId);
-    if (request !== loadRequestRef.current || revision !== scoreRevisionRef.current || scoreWriterRef.current?.busy) return;
+    if (request !== loadRequestRef.current || revision !== scoreRevisionRef.current || scoreWriterRef.current?.busy || teamWriterRef.current?.busy) return;
     if (gameError || playersError || !g || !ps) {
       // 212.135: "no row" while online is either a game the server no longer has, or a game this member can no longer
       // see. Only the server can tell them apart (game_exists is SECURITY DEFINER, membership-blind). A deleted game's
       // local copy is archived and cleared here — otherwise the phone shows it forever as FINAL + "not synced"
       // (owner, Nov 27: game 610175 deleted by system admin, still bootable from Profile three hours later).
+      let unsure = false;
       if (gameError?.code === "PGRST116" && !playersError) {
         const { data: exists, error: existsError } = await supabase.rpc("game_exists", { p_game: gameId });
         if (request !== loadRequestRef.current) return;
-        if (!existsError && exists === false) {
+        unsure = !!existsError;
+        if (!existsError && exists === false) {   // quiet: not known to be deleted, so it is a failed load like any other (below)
           try { archiveScoringBackups(); } catch { /* archive is best-effort; the server has no game to lose scores for */ }
           clearAllGameScores(gameId); clearMemBackups();
           clearActiveGame();
@@ -2465,7 +2571,7 @@ function GameRoom({
       }
       recoveryReadyRef.current = false;
       if (!gameRef.current) bootFromSnapshot();
-      setSyncState("error");
+      setSyncState("error"); setLoadFailed(unsure || !(gameError?.code === "PGRST116" && !playersError));
       setLoading(false);
       return;
     }
@@ -2474,19 +2580,25 @@ function GameRoom({
       .select("id", { count: "exact", head: true })
       .eq("game_id", gameId)
       .is("deleted_at", null);
-    if (!postedError) setPostedRoundCount(postedRounds || 0);
+    if (!postedError) setPostedRoundCount(postedRounds || 0);   // quiet: the last count stays, and deleting asks the server again
+    // bounded: one game's team holes (its teams x 18)
     const { data: altRows, error: altError } = await supabase
       .from("game_alt_shot_scores")
       .select("game_id,foursome_id,side,hole_index,strokes,drive_key,updated_at,updated_by")
       .eq("game_id", gameId);
-    if (request !== loadRequestRef.current || revision !== scoreRevisionRef.current || scoreWriterRef.current?.busy) return;
+    if (request !== loadRequestRef.current || revision !== scoreRevisionRef.current || scoreWriterRef.current?.busy || teamWriterRef.current?.busy) return;
+    const sideOver: AltShotScoreDraft[] = [];
     let loadedAlt = (altRows || loadGameSnapshot(gameId)?.altShotScores || []) as AltShotScoreRow[];
     const altResetAt = (g as any)?.scores_reset_at ? new Date((g as any).scores_reset_at).getTime() : 0;
-    for (const d of isPrimaryScoringDevice() ? loadAltShotDrafts(gameId) : []) {
-      if (((d.scoringVersion ?? 0) !== (g.scoring_version ?? 0)) || (altResetAt && d.at < altResetAt)) { clearAltShotDraft(gameId, d.foursomeId, d.side, d.holeIndex); continue; }
+    for (const d of isPrimaryScoringDevice() ? teamWriterRef.current?.pending() ?? loadAltShotDrafts(gameId) : []) {
+      if (((d.scoringVersion ?? 0) !== (g.scoring_version ?? 0)) || (d.scoringVersion == null && altResetAt && d.at < altResetAt)) { teamWriterRef.current?.forget(d); clearAltShotDraft(gameId, d.foursomeId, d.side, d.holeIndex); continue; }
+      const keys: string[] = (((g as any).foursomes || []) as any[]).find((f) => f.id === d.foursomeId)?.[d.side] || [], rows = (ps as Player[]).filter((p) => keys.includes(pkey(p)));
+      if (rows.length && !correctingRef.current && !claimingRef.current && (g as any).status !== "ended" && rows.every((p) => scoreKeptElsewhere(p, ps as Player[], g as Game, user.id))) { sideOver.push(d); continue; }   // 212.217: another scorer's now
       loadedAlt = upsertAltShotScoreLocal(loadedAlt, gameId, d.foursomeId, d.side, d.holeIndex, d.strokes, d.driveKey);
     }
-    if (!altError) setAltShotScores(loadedAlt);
+    // 212.207: a scramble's or alternate-shot game's team scores ARE its scores: without them this is a failed load, not a blank card
+    if (altError && keepsSideScores((g as any).game_type)) throw altError;
+    if (!altError) setAltShotScores(loadedAlt);   // quiet: no other format uses them
     // Defensively normalize: a freshly created or legacy game may have null
     // pairings/teams/holes_meta, which would crash the match views downstream.
     const safeGame = g
@@ -2505,6 +2617,14 @@ function GameRoom({
     const n = (safeGame as any)?.holes_meta?.length || 18;
     const resetAt = (safeGame as any)?.scores_reset_at ? new Date((safeGame as any).scores_reset_at).getTime() : 0;
     const reconciled: any[] = [];
+    // 212.217: a card somebody else keeps now (they took over while this phone had no signal, say): their entries stand, and what this phone
+    // hadn't sent is no longer waiting and no longer holds up Finish. The recovery copy on the phone is written first.
+    let handedOver = 0; const overGroups = new Set<number | null>();
+    // never on an ended game: what waits there is a correction or a late score, with its own way out. Not while this phone is taking a card over either
+    const handOver = !correctingRef.current && !claimingRef.current && (safeGame as any)?.status !== "ended", taken = (p: any) => handOver && scoreKeptElsewhere(p, ps as Player[], safeGame as Game | null, user.id);
+    // no copy (a full phone), no hand-over: it stays as it was, and the next refresh tries again
+    let copied: boolean | null = null; const recoveryCopy = (): boolean => { if (copied == null) try { archiveScoringBackups(); copied = true; } catch { noteStorageWriteFailure(); copied = false; } return copied; };
+    const copyOf = (id: string, b: { scores: any[]; putts: any[]; fairways: any[]; penalties: any[]; sand: any[]; at: number; scoringVersion?: number }) => { saveGameScores(gameId, id, b, true, b.at, b.scoringVersion); return recoveryCopy(); };   // an entry held only in memory goes into the copy too
     const scoredOf = (arr: any) => (Array.isArray(arr) ? arr.filter((v: any) => v != null && v > 0).length : 0);
     trace(`refresh: scorer ${isPrimaryScoringDevice() ? "yes" : "NO — phone entries ignored"} · ready ${recoveryReadyRef.current ? "yes" : "no"}`);
     for (const p of ps) {
@@ -2513,23 +2633,31 @@ function GameRoom({
       const mem = memBackupRef.current.get(p.id);
       const memOk = !!mem && mem.scoringVersion === (safeGame.scoring_version ?? 0) && !(resetAt && mem.at < resetAt);
       if (mem && !memOk) memBackupRef.current.delete(p.id);   // made before a reset: discarded, never resurrected
-      let backup = loadGameScores(gameId, p.id) ?? (memOk ? mem! : null);
+      const stored = loadGameScores(gameId, p.id);
+      let backup = memOk && (!stored || mem!.at > stored.at) ? mem! : stored;
       if (!backup) trace(`refresh: ${String(p.display_name || "")} — no phone backup`);
-      if (backup && (((backup.scoringVersion ?? 0) !== (safeGame.scoring_version ?? 0)) || (resetAt && backup.at < resetAt))) {
+      if (backup && (((backup.scoringVersion ?? 0) !== (safeGame.scoring_version ?? 0)) || (backup.scoringVersion == null && resetAt && backup.at < resetAt))) {
         trace(`refresh: ${String(p.display_name || "")} — phone backup DISCARDED (version ${backup.scoringVersion ?? 0} v ${safeGame.scoring_version ?? 0}${resetAt && backup.at < resetAt ? ", older than reset" : ""})`);
         clearGameScores(gameId, p.id);
         clearSyncedWatermark(gameId, p.id);
         backup = null;
       }
-      const { merged } = mergeBackupRow(p, backup || p, n, backup ? loadSyncedWatermark(gameId, p.id) : null);
+      const over = backup && taken(p) ? handOverBackup(backup, p, loadSyncedWatermark(gameId, p.id), p.user_id === user.id) : null;
+      if (over && copyOf(p.id, backup!)) { overGroups.add(p.tee_group ?? null); handedOver += over.holes; backup = over.backup; memBackupRef.current.delete(p.id); trace(`refresh: ${String(p.display_name || "")} — ${over.holes} unsent, card kept by somebody else now`); }
+      // what was sent and never answered counts only where this phone still writes: after a hand-over the new scorer's entry stands
+      const unsure = ownUnsure(loadUnsure(gameId, p.id), !correctingRef.current && !canSendScore(p, (ps || []) as Player[], safeGame as Game | null, user.id), p.user_id === user.id);
+      const { merged } = mergeBackupRow(p, backup || p, n, backup ? mergeBase(loadSyncedWatermark(gameId, p.id), unsure, p) : null);
       if (backup && scoredOf(backup.scores) !== scoredOf(merged.scores)) trace(`refresh: ${String(p.display_name || "")} — phone ${scoredOf(backup.scores)} holes, kept ${scoredOf(merged.scores)}, database ${scoredOf(p.scores)}`);
       saveGameScores(gameId, p.id, merged, true, backup?.at ?? Date.now(), backup?.scoringVersion ?? (safeGame.scoring_version ?? 0));
       // Never acknowledge the local merge here: the fetch confirmed only p.
       const confirmed = mergeBackupRow(p, p, n).merged;
-      saveSyncedWatermark(gameId, p.id, confirmed);
+      saveSyncedWatermark(gameId, p.id, confirmed, unsure);
       reconciled.push({ ...p, ...merged });
     }
-    gameRef.current = safeGame as any;
+    if (sideOver.length && handOver && sideOver.every((d) => { saveAltShotDraft(gameId, d); return true; }) && recoveryCopy()) { handedOver += sideOver.length; for (const d of sideOver) { teamWriterRef.current?.forget(d); clearAltShotDraft(gameId, d.foursomeId, d.side, d.holeIndex); } }
+    if (handedOver) notifyInfo(`${(ps as Player[]).find((p) => p.is_marker && p.user_id !== user.id && (overGroups.size === 0 || overGroups.has(p.tee_group ?? null)))?.display_name || "Somebody else"} keeps this card now. ${handedOver} ${handedOver === 1 ? "score" : "scores"} your phone hadn't sent ${handedOver === 1 ? "wasn't" : "weren't"} added.`);
+    gameRef.current = safeGame as any; setLoadFailed(false);
+    if (endedRejectedRef.current && safeGame && safeGame.status !== "ended") endedRejectedRef.current = false;   // reopened, perhaps before this phone ever saw it end
     playersRef.current = reconciled;
     let mine = reconciled.find((p: any) => p.user_id === user.id) || null;
     setPlayers(reconciled);
@@ -2544,7 +2672,7 @@ function GameRoom({
     } catch {
       recoveryReadyRef.current = false;
       if (!gameRef.current) bootFromSnapshot();
-      setSyncState("error");
+      setSyncState("error"); setLoadFailed(true);
       setLoading(false);
     }
   }, [gameId, user.id, deviceState]);
@@ -2555,7 +2683,7 @@ function GameRoom({
     let alive = true;
     const reloadAfterReset = async () => {
       recoveryReadyRef.current = false;
-      await scoreWriterRef.current?.idle();
+      await Promise.all([scoreWriterRef.current?.idle(), teamWriterRef.current?.idle()]);
       if (alive) {
         await load();
         notifyError("The organizer reset this game's scores. Earlier edits were not saved. The scorecard has been refreshed; reconnect if it could not load.");
@@ -2567,7 +2695,8 @@ function GameRoom({
     const endedNotice = async () => {
       if (!alive || endedSaid) return;
       endedSaid = true;
-      const holes = countPending() + (gameRef.current && keepsSideScores(gameRef.current.game_type) ? loadAltShotDrafts(gameRef.current.id).length : 0);
+      const holes = countPending();
+      await Promise.all([scoreWriterRef.current?.idle(), teamWriterRef.current?.idle()]);   // load() does nothing while a save is in line
       await load();
       notifyError(lateScoreNotice(holes));
     };
@@ -2615,6 +2744,7 @@ function GameRoom({
             .eq("deleted", false)
             .eq("name", courseName)
             .limit(10);
+          if (globalError && alive) notifyError(failureMessage("Couldn't load this course's tees", globalError));
           if (!globalError) {
             const globalCourses = (globalRows || []).map((r: any) => normalizeFavoriteCourse(r));
             found = globalCourses.find((c: any) => c.name === courseName || courseLabel(c) === courseName);
@@ -2637,9 +2767,10 @@ function GameRoom({
         const snap = loadGameSnapshot(gameId);
         setCourseTees(snap?.courseTees && snap.courseTees.length ? (snap.courseTees as any) : []);
         setCourseHoles(snap?.courseHoles && snap.courseHoles.length ? (snap.courseHoles as any) : []);
-      } catch {
+      } catch (e) {
         if (!alive) return;
         const snap = loadGameSnapshot(gameId);
+        if (!snap?.courseTees?.length) notifyError(failureMessage("Couldn't load this course's tees", e as Error));
         if (snap?.courseTees?.length) setCourseTees(snap.courseTees as any);
         if (snap?.courseHoles?.length) setCourseHoles(snap.courseHoles as any);
       }
@@ -2692,11 +2823,12 @@ function GameRoom({
   const countPending = React.useCallback(() => {
     let total = 0;
     for (const pl of playersRef.current) {
-      const b = loadGameScores(gameIdRef.current, pl.id);
+      const b = newestBackup(pl.id);
       if (!b) continue;
       total += rowPendingHoles(b as any, loadSyncedWatermark(gameIdRef.current, pl.id));
     }
-    return total;
+    // 212.209: and a scramble's or alternate shot's team scores. They were left out: no "not synced yet", no Sync now for them
+    return total + (gameRef.current && keepsSideScores(gameRef.current.game_type) ? teamWriterRef.current?.pending().length ?? 0 : 0);
   }, []);
   const recomputePending = React.useCallback(() => { setPendingHoles(countPending()); }, [countPending]);
   // Durable outbox drain: push every row whose local backup differs from its synced
@@ -2713,7 +2845,7 @@ function GameRoom({
     let pushed = 0;
     try {
       for (const pl of playersRef.current) {
-        const b = loadGameScores(gameIdRef.current, pl.id);
+        const b = newestBackup(pl.id);
         if (!b) continue;
         if (rowPendingHoles(b as any, loadSyncedWatermark(gameIdRef.current, pl.id)) === 0) continue;
         const bundle = { scores: b.scores, putts: b.putts, fairways: b.fairways, penalties: b.penalties, sand: b.sand };
@@ -2722,6 +2854,7 @@ function GameRoom({
         const okd = await pushRowColsRef.current(pl.id, bundle);
         if (okd) pushed++;
       }
+      if (gameRef.current && keepsSideScores(gameRef.current.game_type)) await teamWriterRef.current?.flush();
     } finally {
       drainingRef.current = false;
       recomputePending();
@@ -2764,22 +2897,13 @@ function GameRoom({
     const row = playersRef.current.find((p) => p.id === rowId);
     if (!row) return true;
     if (correctingRef.current) return false;   // 212.54: the organizer correcting an ended game
-    if (row.tee_group != null && (gameRef.current?.organizer_scoring_groups ?? []).includes(row.tee_group)) return (gameRef.current?.organizer_scoring_holders?.[String(row.tee_group)] ?? gameRef.current?.created_by) !== user.id;   // 212.55; 212.150: the HOLDER (organizer or admin), as the server (0248 guard_score_owner)
-    if (playersRef.current.some(p => p.tee_group != null) && row.tee_group != null) {
-      const mk = playersRef.current.find((p) => p.tee_group === row.tee_group && p.is_marker);
-      if (mk) return mk.user_id !== user.id;
-    }
-    if (gameRef.current?.marker_user_id) return gameRef.current.marker_user_id !== user.id;
-    return false;
+    return scoreKeptElsewhere(row, playersRef.current, gameRef.current, user.id);
   }, [user.id]);
   // Shared writer serializes each row and acknowledges only confirmed writes.
   if (!scoreWriterRef.current) scoreWriterRef.current = createGameScoreWriter({
-    backup: rowId => {
-      const b = loadGameScores(gameIdRef.current, rowId);
-      if (b) return b;
-      const m = memBackupRef.current.get(rowId);   // only an entry made under the CURRENT scoring version
-      return m && m.scoringVersion === (gameRef.current?.scoring_version ?? 0) ? (m as never) : null;
-    },
+    backup: rowId => newestBackup(rowId) as never,
+    unsure: rowId => loadUnsure(gameIdRef.current, rowId) as never,
+    markUnsure: (rowId, body) => markUnsure(gameIdRef.current, rowId, body),
     watermark: rowId => loadSyncedWatermark(gameIdRef.current, rowId),
     confirm: (rowId, bundle) => saveSyncedWatermark(gameIdRef.current, rowId, bundle),
     locked: rowId => scoreLockedForRow(rowId),
@@ -2803,7 +2927,30 @@ function GameRoom({
         window.dispatchEvent(new Event("bnn-game-reset-rejected"));
       }
       if (isLateScoreRefusal(error)) { endedRejectedRef.current = true; window.dispatchEvent(new Event("bnn-game-ended-rejected")); }
-      return !error && !!data && Object.entries(body).every(([col, value]) => JSON.stringify(data[col]) === JSON.stringify(value));
+      const saved = !error && !!data && Object.entries(body).every(([col, value]) => JSON.stringify(data[col]) === JSON.stringify(value));
+      if (!saved && data?.late) skipSaveNumbersAhead();   // 212.215: the card stays unsent, and the next try is counted as the newest
+      return saved;
+    },
+  });
+  // The holes this phone keeps for a team, in the same kind of line (212.209). A hole entered before a reset is dropped, never sent.
+  if (!teamWriterRef.current) teamWriterRef.current = createTeamScoreWriter({
+    drafts: () => loadAltShotDrafts(gameIdRef.current),
+    memory: scoringMemory(user.id, gameId).team,
+    clear: (d) => { const kept = loadAltShotDrafts(gameIdRef.current).find((x) => teamHoleKey(x) === teamHoleKey(d)); if (kept && (sameTeamScore(kept, d) || kept.at <= d.at)) clearAltShotDraft(gameIdRef.current, d.foursomeId, d.side, d.holeIndex); },
+    paused: () => !isPrimaryScoringDevice() || !recoveryReadyRef.current || resettingRef.current || endedRejectedRef.current || (typeof navigator !== "undefined" && !navigator.onLine),
+    revision: () => { scoreRevisionRef.current++; },
+    send: async (d) => {
+      const g = gameRef.current; if (!g) return "held";
+      if ((d.scoringVersion ?? 0) !== (g.scoring_version ?? 0)) return "void";
+      const hole = { p_game: g.id, p_version: d.scoringVersion ?? 0, p_foursome_id: d.foursomeId, p_side: d.side, p_hole_index: d.holeIndex, p_strokes: d.strokes };
+      const { error } = g.game_type === "scramble" ? await supabase.rpc("save_scramble_score_fenced", { ...hole, p_drive_key: d.driveKey ?? null }) : await supabase.rpc("save_alt_shot_score_fenced", hole);
+      if (!error) return "saved";
+      if (isDeviceRejection(error)) { markScoringDeviceRevoked(); return "held"; }
+      if (error.code === "BN163") { recoveryReadyRef.current = false; window.dispatchEvent(new Event("bnn-game-reset-rejected")); return "held"; }
+      if (isLateScoreRefusal(error)) { endedRejectedRef.current = true; window.dispatchEvent(new Event("bnn-game-ended-rejected")); return "held"; }
+      // the database's own answer: it will say the same every time. Anything else is the connection or the server having a bad moment
+      if (/Authentication required|permission denied/i.test(error.message || "")) return "held";   // signed out: the entry is fine, the session isn't
+      return /^(P0001|22|23|42501)/.test(error.code || "") ? { refused: error.message } : "unreachable";
     },
   });
   const pushRowCols = async (rowId: string, _bundle: any, clock?: Record<string, unknown>): Promise<boolean> => {
@@ -2890,15 +3037,17 @@ function GameRoom({
       penalties: (src as any).penalties, sand: (src as any).sand,
     });
     const freshest = () => {
-      const b = loadGameScores(gid, rowId);
+      const b = newestBackup(rowId);
       return b ? bundleOf(b as any) : bundleOf(firstBody);
     };
     memBackupRef.current.set(rowId, { ...(bundleOf(firstBody) as any), at: Date.now(), scoringVersion: gameRef.current?.scoring_version ?? 0 });   // 212.26 / 212.29
     if (!loadGameScores(gid, rowId)) trace("phone backup missing — sending from memory");
+    const version = gameRef.current?.scoring_version ?? 0;
     for (let n = 0; n < 4; n++) {
       if (!isPrimaryScoringDevice()) return;
+      if ((gameRef.current?.scoring_version ?? 0) !== version) { setSyncState("idle"); return; }   // reset meanwhile: this entry and its clock are void
       setSyncState(n === 0 ? "saving" : "retry");
-      const okd = await pushRowCols(rowId, n === 0 ? bundleOf(firstBody) : freshest(), n === 0 ? clock : undefined);
+      const okd = await pushRowCols(rowId, n === 0 ? bundleOf(firstBody) : freshest(), clock);   // 212.209: the clock too, until a try succeeds
       trace(`save try ${n + 1}: ${okd ? "saved" : "not saved"}`);
       if (okd) {
         memBackupRef.current.delete(rowId);   // 212.29: confirmed — the memory copy is only for unsent entries
@@ -3035,69 +3184,43 @@ function GameRoom({
   };
 
 
-  const setAltShotSideHole = async (foursomeId: string, side: AltShotScoreSide, holeIdx: number, strokes: number | null) => {
-    if (!game || game.game_type !== "alt_shot" || !isPrimaryScoringDevice()) return;
-    setAltShotScores((rows) => upsertAltShotScoreLocal(rows, game.id, foursomeId, side, holeIdx, strokes));
-    const draft = { foursomeId, side, holeIndex: holeIdx, strokes, at: Date.now(), scoringVersion: game.scoring_version ?? 0 };
-    saveAltShotDraft(game.id, draft);
-    if (typeof navigator !== "undefined" && navigator.onLine === false) { setSyncState("retry"); return; }
-    setSyncState("saving");
-    const { error } = await supabase.rpc("save_alt_shot_score_fenced", { p_game: game.id, p_version: draft.scoringVersion, p_foursome_id: foursomeId, p_side: side, p_hole_index: holeIdx, p_strokes: strokes });
-    if (isDeviceRejection(error)) markScoringDeviceRevoked();
-    if (error) {
-      if (error.code === "BN163") { recoveryReadyRef.current = false; window.dispatchEvent(new Event("bnn-game-reset-rejected")); }
-      if (isLateScoreRefusal(error)) { endedRejectedRef.current = true; window.dispatchEvent(new Event("bnn-game-ended-rejected")); }
-      setSyncState("error"); return;
-    }
-    clearAltShotDraft(game.id, foursomeId, side, holeIdx);
-    setSyncState("synced");
-    window.setTimeout(() => setSyncState((cur) => cur === "synced" ? "idle" : cur), 1200);
-  };
-
-  // 211.1: a scramble team's hole score and whose drive — the same path as alternate shot (saved on the phone
-  // first, retried when signal returns, primary-device and reset rules), through save_scramble_score_fenced.
-  const setScrambleSideHole = async (foursomeId: string, side: AltShotScoreSide, holeIdx: number, strokes: number | null, driveKey: string | null) => {
-    if (!game || game.game_type !== "scramble" || !isPrimaryScoringDevice()) return;
+  // One ball per team: alternate shot, and (211.1) a scramble with whose drive it was. Saved on the phone first, then sent in line
+  // (212.209, lib/team-score-sync): a correction can't be overtaken by the entry it corrects.
+  const setTeamHole = async (format: "alt_shot" | "scramble", foursomeId: string, side: AltShotScoreSide, holeIdx: number, strokes: number | null, driveKey?: string | null) => {
+    if (!game || game.game_type !== format || !isPrimaryScoringDevice()) return;
     setAltShotScores((rows) => upsertAltShotScoreLocal(rows, game.id, foursomeId, side, holeIdx, strokes, driveKey));
-    const draft = { foursomeId, side, holeIndex: holeIdx, strokes, driveKey, at: Date.now(), scoringVersion: game.scoring_version ?? 0 };
+    const draft = { foursomeId, side, holeIndex: holeIdx, strokes, ...(driveKey !== undefined ? { driveKey } : {}), at: Date.now(), scoringVersion: game.scoring_version ?? 0 };
+    teamWriterRef.current!.hold(draft);
     saveAltShotDraft(game.id, draft);
+    scoreRevisionRef.current++;
+    recomputePending();
     if (typeof navigator !== "undefined" && navigator.onLine === false) { setSyncState("retry"); return; }
-    setSyncState("saving");
-    const { error } = await supabase.rpc("save_scramble_score_fenced", { p_game: game.id, p_version: draft.scoringVersion, p_foursome_id: foursomeId, p_side: side, p_hole_index: holeIdx, p_strokes: strokes, p_drive_key: driveKey });
-    if (isDeviceRejection(error)) markScoringDeviceRevoked();
-    if (error) {
-      if (error.code === "BN163") { recoveryReadyRef.current = false; window.dispatchEvent(new Event("bnn-game-reset-rejected")); }
-      if (isLateScoreRefusal(error)) { endedRejectedRef.current = true; window.dispatchEvent(new Event("bnn-game-ended-rejected")); }
-      setSyncState("error"); return;
-    }
-    clearAltShotDraft(game.id, foursomeId, side, holeIdx);
-    setSyncState("synced");
-    window.setTimeout(() => setSyncState((cur) => cur === "synced" ? "idle" : cur), 1200);
-  };
-
-  useEffect(() => {
-    if (!game || (game.game_type !== "alt_shot" && game.game_type !== "scramble")) return;
-    const flush = async () => {
-      if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+    for (let n = 0; n < 4; n++) {
       if (!isPrimaryScoringDevice()) return;
-      const resetAt = game.scores_reset_at ? new Date(game.scores_reset_at).getTime() : 0;
-      const drafts = loadAltShotDrafts(game.id);
-      for (const d of drafts) {
-        if (!isPrimaryScoringDevice()) return;
-        if (((d.scoringVersion ?? 0) !== (game.scoring_version ?? 0)) || (resetAt && d.at < resetAt)) { clearAltShotDraft(game.id, d.foursomeId, d.side, d.holeIndex); continue; }
-        const { error } = game.game_type === "scramble"
-          ? await supabase.rpc("save_scramble_score_fenced", { p_game: game.id, p_version: d.scoringVersion ?? (game.scoring_version ?? 0), p_foursome_id: d.foursomeId, p_side: d.side, p_hole_index: d.holeIndex, p_strokes: d.strokes, p_drive_key: d.driveKey ?? null })
-          : await supabase.rpc("save_alt_shot_score_fenced", { p_game: game.id, p_version: d.scoringVersion ?? (game.scoring_version ?? 0), p_foursome_id: d.foursomeId, p_side: d.side, p_hole_index: d.holeIndex, p_strokes: d.strokes });
-        if (isDeviceRejection(error)) markScoringDeviceRevoked();
-        if (error?.code === "BN163") { recoveryReadyRef.current = false; window.dispatchEvent(new Event("bnn-game-reset-rejected")); return; }
-        if (!error) clearAltShotDraft(game.id, d.foursomeId, d.side, d.holeIndex);
+      setSyncState(n === 0 ? "saving" : "retry");
+      const ok = await teamWriterRef.current!.write(draft);
+      recomputePending();
+      if (ok) {
+        setSyncState("synced");
+        window.setTimeout(() => setSyncState((cur) => cur === "synced" ? "idle" : cur), 1200);
+        return;
       }
-      if (drafts.length) load();
-    };
-    void flush();
-    window.addEventListener("online", flush);
-    return () => window.removeEventListener("online", flush);
-  }, [game?.id, game?.game_type, game?.scoring_version, load]);
+      if (teamWriterRef.current!.pending().some((d) => teamHoleKey(d) === teamHoleKey(draft) && !sameTeamScore(d, draft))) return;   // corrected since: the newer entry is in line and reports for itself
+      if (n < 3) await new Promise((r) => setTimeout(r, 1500 * (n + 1)));
+    }
+    setSyncState("error");   // on this phone; drainOutbox tries again
+  };
+  /** A team score the database will never take (its team was changed, say) would hold up finishing for ever: show why, and let the scorer
+   *  remove it. True to carry on. */
+  const dropRefused = async (): Promise<boolean> => {
+    const bad = teamWriterRef.current?.refused() ?? []; if (!bad.length) return true;
+    const ok = await askConfirm({ title: `${bad.length} team ${bad.length === 1 ? "score" : "scores"} can't be saved`, danger: true, confirmLabel: bad.length === 1 ? "Remove it" : "Remove them", cancelLabel: "Keep",
+      message: `${bad.map((r) => `Hole ${r.d.holeIndex + 1}${r.d.strokes == null ? "" : `, ${r.d.strokes}`}: ${r.why}`).join("\n")}\n\nOnly this phone has ${bad.length === 1 ? "it" : "them"}. Fix the teams and sync again, or remove ${bad.length === 1 ? "it" : "them"} here.` });
+    if (!ok) return false;
+    bad.forEach((r) => teamWriterRef.current?.forget(r.d)); recomputePending(); await load(); return true;
+  };
+  const setAltShotSideHole = (foursomeId: string, side: AltShotScoreSide, holeIdx: number, strokes: number | null) => setTeamHole("alt_shot", foursomeId, side, holeIdx, strokes);
+  const setScrambleSideHole = (foursomeId: string, side: AltShotScoreSide, holeIdx: number, strokes: number | null, driveKey: string | null) => setTeamHole("scramble", foursomeId, side, holeIdx, strokes, driveKey);
 
     // Claim / release the group scorecard (the "marker"). Uses a SECURITY DEFINER
   // RPC so only a group member can claim, and only the marker can release.
@@ -3107,14 +3230,16 @@ function GameRoom({
     if (!requireOnline("You're offline. Changing who keeps score needs a connection — reconnect at the clubhouse first. Keep playing; scores are saved on this phone.")) return;
     setGame({ ...game, marker_user_id: user.id }); // optimistic
     setCardView(true);
-    await supabase.rpc("claim_marker", { p_game_id: game.id });
+    claimingRef.current = true; let ok = false;
+    try { ok = !!(await write(supabase.rpc("claim_marker", { p_game_id: game.id }), "You're not keeping score yet")); } finally { claimingRef.current = false; }
+    if (!ok) load();
   };
   const releaseScoring = async () => {
     if (!isPrimaryScoringDevice()) { notifyError("Make this device primary to manage scoring."); return; }
     if (!game) return;
     if (!requireOnline("You're offline. Changing who keeps score needs a connection — reconnect at the clubhouse first. Keep playing; scores are saved on this phone.")) return;
     setGame({ ...game, marker_user_id: null });
-    await supabase.rpc("release_marker", { p_game_id: game.id });
+    if (!(await write(supabase.rpc("release_marker", { p_game_id: game.id }), "You're still keeping score"))) load();
   };
 
   // "Everyone scores their own" — disband group scoring so every player gets their
@@ -3135,17 +3260,10 @@ function GameRoom({
     // don't already hold it. A marker exists continuously until the final release,
     // so individual cards stay hidden the whole time and no two devices ever write
     // the same row.
-    if (game.marker_user_id) {
-      if (game.marker_user_id !== user.id) await supabase.rpc("claim_marker", { p_game_id: game.id });
-      await supabase.rpc("release_marker", { p_game_id: game.id });
-      setGame({ ...game, marker_user_id: null }); // optimistic
-    }
-    const grpMarker = players.find((p) => p.tee_group != null && p.tee_group === myRow?.tee_group && p.is_marker);
-    if (grpMarker) {
-      if (grpMarker.id !== myRow?.id) await supabase.rpc("claim_group_marker", { p_game: game.id });
-      await supabase.rpc("release_group_marker", { p_game: game.id });
-      setPlayers((ps) => ps.map((p) => (p.tee_group === myRow?.tee_group ? { ...p, is_marker: false } : p))); // optimistic
-    }
+    const STILL = "Scoring wasn't handed back, so one person still keeps it";   // 212.207: stop at the first refusal and show who really has it
+    if (!(await write(supabase.rpc("everyone_scores_own", { p_game: game.id }), STILL))) { load(); return; }   // 0274: claims and releases in one go, and tells nobody "took over"
+    setGame({ ...game, marker_user_id: null }); // optimistic
+    setPlayers((ps) => ps.map((p) => (myRow?.tee_group != null && p.tee_group === myRow.tee_group ? { ...p, is_marker: false } : p))); // optimistic
     setCardView(false);
     load();
   };
@@ -3166,7 +3284,7 @@ function GameRoom({
       game.course_par != null
         ? courseHandicap(idxVal, slope, rating, game.course_par)
         : null;
-    const { error: setupErr } = await supabase
+    const { error: setupErr } = await hit(supabase
       .from("game_players")
       .update({
         handicap_index: idxVal,
@@ -3174,8 +3292,8 @@ function GameRoom({
         slope,
         tee_name: ref?.tee_name ?? me.tee_name ?? null,
         course_handicap: ch,
-      })
-      .eq("id", me.id);
+      }, { count: "exact" })
+      .eq("id", me.id));
     if (!saved(setupErr, "save your handicap")) return;
     setNeedsSetup(false);
     await load();
@@ -3214,22 +3332,23 @@ function GameRoom({
       game.course_par != null
         ? courseHandicap(idxVal, slope, rating, game.course_par)
         : null;
-    const { error: hcpErr } = await supabase
+    // 212.213: what is said is the handicap for the holes of THIS game (the row keeps the 18-hole figure, as every row does)
+    const holesN = game.holes_meta?.length, says = courseHandicapOf({ ...p, handicap_index: idxVal, course_handicap: ch, course_handicap_source: "derived" }, game.course_par, holesN), wasCh = courseHandicapOf(p, game.course_par, holesN);
+    const { error: hcpErr } = await hit(supabase
       .from("game_players")
       .update({
         handicap_index: idxVal,
         course_handicap: ch,
-      })
-      .eq("id", p.id);
-    if (!saved(hcpErr, `save ${p.display_name}'s handicap`, `${p.display_name}'s handicap saved${idxVal != null ? ` (index ${idxVal}${ch != null ? `, course handicap ${ch}` : ""})` : ""}.`)) { await load(); return; }
+        handicap_set_for_game: !!p.user_id && typedForGame(idxVal, (clubIndexes ?? (await loadClubIndexes()))?.[p.user_id]),   // 0268
+      }, { count: "exact" })
+      .eq("id", p.id));
+    if (!saved(hcpErr, `save ${p.display_name}'s handicap`, `${p.display_name}'s handicap saved${idxVal != null ? ` (index ${idxVal}${says != null ? `, course handicap ${says}` : ""})` : ""}.`)) { await load(); return; }
     // Notify the player their game handicap was set by the organizer (if it's not the organizer themselves).
     if (p.user_id && p.user_id !== user.id) {
-      try {
-        await supabase.rpc("create_notification", {
+        await quiet(supabase.rpc("create_notification", {
           p_recipient: p.user_id,
-          p_message: `${players.find((x) => x.user_id === user.id)?.display_name || "The organizer"} set your handicap for "${game.name}" to ${idxVal ?? "—"} (course handicap ${ch ?? "—"}${p.course_handicap != null && p.course_handicap !== ch ? `, was ${p.course_handicap}` : ""}).`,
-        });
-      } catch {}
+          p_message: `${players.find((x) => x.user_id === user.id)?.display_name || "The organizer"} set your handicap for "${game.name}" to ${idxVal ?? "—"} (course handicap ${says ?? "—"}${wasCh != null && wasCh !== says ? `, was ${wasCh}` : ""}).`,
+        }), "telling somebody else; the change itself is saved");
     }
     await load();
   };
@@ -3242,7 +3361,7 @@ function GameRoom({
     if (!ids.length) { setClubIndexes({}); return {}; }
     // bounded: one game's players
     const { data, error } = await supabase.from("profiles").select("id, handicap_index").in("id", ids);
-    if (error || !data) return null;
+    if (error || !data) return null;   // quiet: the callers say it (the button's message); the reminder line just waits
     const next = Object.fromEntries((data as { id: string; handicap_index: number | string | null }[]).map((r) => [r.id, r.handicap_index == null ? null : Number(r.handicap_index)]));
     setClubIndexes(next); return next;
   };
@@ -3265,11 +3384,10 @@ function GameRoom({
       const { data: hit, error } = await supabase.from("game_players").update(row).eq("id", p.id).select("id");
       if (error || !hit?.length) { failed.push(p.display_name); continue; }
       done.push(p);
+      const nowCh = courseHandicapOf({ ...p, ...row } as Player, game.course_par, game.holes_meta?.length), wasCh = courseHandicapOf(p, game.course_par, game.holes_meta?.length);   // 212.213: for the holes of this game
       if (p.user_id && p.user_id !== user.id && !isDraftGame(game)) {   // a draft is the organizer's own until it's sent
-        try {
-          await supabase.rpc("create_notification", { p_recipient: p.user_id,
-            p_message: `${players.find((x) => x.user_id === user.id)?.display_name || "The organizer"} set your handicap for "${game.name}" to ${c.to} (course handicap ${row.course_handicap ?? "—"}${p.course_handicap != null && p.course_handicap !== row.course_handicap ? `, was ${p.course_handicap}` : ""}).` });
-        } catch { /* the handicap is saved either way */ }
+          await quiet(supabase.rpc("create_notification", { p_recipient: p.user_id,
+            p_message: `${players.find((x) => x.user_id === user.id)?.display_name || "The organizer"} set your handicap for "${game.name}" to ${c.to} (course handicap ${nowCh ?? "—"}${wasCh != null && wasCh !== nowCh ? `, was ${wasCh}` : ""}).` }), "telling somebody else; the change itself is saved");
       }
     }
     if (failed.length) notifyError(`Couldn't update ${failed.join(", ")} — please try again.${done.length ? ` ${done.length} ${done.length === 1 ? "other was" : "others were"} updated.` : ""}`);
@@ -3282,7 +3400,7 @@ function GameRoom({
     if (!game) return;
     const next = SO.teamPlayFoursomesAfter(game, nextPlayers);   // 212.39: moved verbatim to lib/structure-ops
     if (!next) return;
-    const { error } = await supabase.from("games").update({ foursomes: next }).eq("id", game.id);
+    const { error } = await hit(supabase.from("games").update({ foursomes: next }, { count: "exact" }).eq("id", game.id));
     if (error) { notifyError("Couldn't save the groups — please try again."); return; }
     setGame({ ...game, foursomes: next });
   };
@@ -3291,7 +3409,7 @@ function GameRoom({
     if (!game || game.game_type !== "alt_shot" || !Array.isArray(game.foursomes)) return;
     if (!(await allowSetupChange({ type: "set_foursomes" }))) return;
     const next = SO.altShotFirstDriverFoursomes(game.foursomes, foursomeId, side, playerKey);   // 212.39: lib/structure-ops
-    const { error } = await supabase.from("games").update({ foursomes: next }).eq("id", game.id);
+    const { error } = await hit(supabase.from("games").update({ foursomes: next }, { count: "exact" }).eq("id", game.id));
     if (error) { notifyError("Couldn't save the starting player — please try again."); return; }
     setGame({ ...game, foursomes: next });
   };
@@ -3300,7 +3418,7 @@ function GameRoom({
     if (!game || game.game_type !== "trifecta" || !Array.isArray(game.foursomes)) return;
     if (!(await allowSetupChange({ type: "set_foursomes" }))) return;
     const next = SO.trifectaSwapFoursomes(game.foursomes, foursomeId, cross);   // 212.39: lib/structure-ops
-    const { error } = await supabase.from("games").update({ foursomes: next }).eq("id", game.id);
+    const { error } = await hit(supabase.from("games").update({ foursomes: next }, { count: "exact" }).eq("id", game.id));
     if (error) { notifyError("Couldn't save the Singles matchups — please try again."); return; }
     setGame({ ...game, foursomes: next });
   };
@@ -3310,7 +3428,7 @@ function GameRoom({
   const setTeamColours = async (colors: [string | null, string | null]) => {
     if (!game || !Array.isArray(game.teams) || game.teams.length < 2) return;
     const next = game.teams.map((t, i) => (i < 2 ? { ...t, color: colors[i] } : t));
-    const { error } = await supabase.from("games").update({ teams: next }).eq("id", game.id);
+    const { error } = await hit(supabase.from("games").update({ teams: next }, { count: "exact" }).eq("id", game.id));
     if (error) { notifyError("Couldn't save the team colours — please try again."); return; }
     setGame({ ...game, teams: next });
   };
@@ -3318,7 +3436,7 @@ function GameRoom({
   const renameTeams = async (names: [string, string]) => {
     if (!game || !Array.isArray(game.teams) || game.teams.length < 2) return;
     const next = game.teams.map((t, i) => i < 2 ? { ...t, name: names[i] } : t);
-    const { error } = await supabase.from("games").update({ teams: next }).eq("id", game.id);
+    const { error } = await hit(supabase.from("games").update({ teams: next }, { count: "exact" }).eq("id", game.id));
     if (error) { notifyError("Couldn't save team names — please try again."); throw new Error(error.message); }
     setGame({ ...game, teams: next });
   };
@@ -3384,6 +3502,7 @@ function GameRoom({
         const next = autoScores(existing, holes, through, sideStrokes(game, players, f, side));
         for (let i = 0; i < Math.min(through, holes.length); i++) {
           if (existing[i] != null || next[i] == null) continue;
+          // score save: one hole at a time, each awaited; only holes with no score yet
           const { error } = game.game_type === "scramble"
             ? await supabase.rpc("save_scramble_score_fenced", { p_game: game.id, p_version: game.scoring_version ?? 0, p_foursome_id: f.id, p_side: side, p_hole_index: i, p_strokes: next[i], p_drive_key: game.scramble_min_drives ? members[i % members.length] : null })
             : await supabase.rpc("save_alt_shot_score_fenced", { p_game: game.id, p_version: game.scoring_version ?? 0, p_foursome_id: f.id, p_side: side, p_hole_index: i, p_strokes: next[i] });
@@ -3397,6 +3516,7 @@ function GameRoom({
     for (const p of players) {
       if (p.no_show) continue;
       const next = autoScores(p.scores as (number | null)[] | null, holes, through, playerStrokes(game, p));
+      // score save: one card at a time, each awaited
       const { error } = await supabase.rpc("save_game_score_bundle", { p_player: p.id, p_version: game.scoring_version ?? 0, p_patch: { scores: next, ...autoStats(p, next, holes, through) }, p_stats_only: false });
       if (error) throw new Error(error.message);
       n++;
@@ -3437,14 +3557,14 @@ function GameRoom({
   const setLowdownSettings = async (patch: { lowdown_count?: number; lowdown_rotation?: boolean; lowdown_team_size?: number; allowance_pct?: number; lowdown_mode?: "stroke" | "match" }) => {
     if (!game || game.game_type !== "lowdown") return;
     if (players.some((p) => (p.scores || []).some((x) => x != null))) { notifyError("The Lowdown's settings can't change once scoring has started."); return; }
-    const { error } = await supabase.from("games").update(patch).eq("id", game.id);
+    const { error } = await hit(supabase.from("games").update(patch, { count: "exact" }).eq("id", game.id));
     if (error) { notifyError("Couldn't save the Lowdown settings — please try again."); return; }
     await load();
   };
   const setScrambleSettings = async (patch: ScramblePatch, clearTeams: boolean) => {
     if (!game || game.game_type !== "scramble") return;
     if (players.some((p) => (p.scores || []).some((x) => x != null)) || game.alt_shot_scoring_started_at) { notifyError("Scramble settings can't change once scoring has started."); return; }
-    const { error } = await supabase.from("games").update({ ...patch, ...(clearTeams ? { foursomes: [] } : {}) }).eq("id", game.id);
+    const { error } = await hit(supabase.from("games").update({ ...patch, ...(clearTeams ? { foursomes: [] } : {}) }, { count: "exact" }).eq("id", game.id));
     if (error) { notifyError("Couldn't save the scramble settings — please try again."); return; }
     if (clearTeams) { const { error: clrErr } = await supabase.rpc("set_tee_groups", { p_game: game.id, p_assignments: players.map((p) => ({ player: p.id, group: null })) }); saved(clrErr, "clear the scramble groups"); }
     await load();
@@ -3455,7 +3575,14 @@ function GameRoom({
   const setScrambleTeams = async (groups: ScrambleGroup[]) => {
     if (!game || (game.game_type !== "scramble" && game.game_type !== "lowdown")) return;   // 212.141: + the Lowdown's teams
     if (players.some((p) => (p.scores || []).some((x) => x != null)) || game.alt_shot_scoring_started_at) { notifyError("Teams can't change once scoring has started."); return; }
-    const { error } = await supabase.from("games").update({ foursomes: groups }).eq("id", game.id);
+    if (game.game_type === "scramble") {
+      // 212.210: the teams and everyone's tee group in ONE save
+      const { error } = await supabase.rpc("apply_game_structure", { p_game: game.id, p_teams: [], p_groups: SO.groupsWithRiders(players, SO.scrambleTeeAssignments(game, players, groups)), p_foursomes: groups });
+      if (error) notifyError("Couldn't save the teams — nothing was changed. Please try again.");
+      await load();
+      return;
+    }
+    const { error } = await hit(supabase.from("games").update({ foursomes: groups }, { count: "exact" }).eq("id", game.id));
     if (error) { notifyError("Couldn't save the teams — please try again."); return; }
     // 212.34: teams that play together share a tee group (one card, one scorer) — lib/scramble-teams scrambleTeeGroups
     // 212.188: a Lowdown's groups are set apart from its teams (Groups tab) — a team edit only groups players who have
@@ -3497,9 +3624,14 @@ function GameRoom({
   // 212.5: a Ryder Cup scramble — both group buttons build teams of EXACTLY the session's size from each Cup side
   // (snake-drafted by course handicap, lib/scramble-teams cupScrambleMatches), team i of each side in Group i, and
   // save groups + matches in one transaction, as the other Cup team formats do.
+  /** 212.211: a button that makes new matchups asks before it replaces the ones already set (in a Cup, the captains'). One tap did it. */
+  const okToRemakeMatchups = async (): Promise<boolean> => {
+    if (!((game?.foursomes ?? []) as { a?: string[]; b?: string[] }[]).some((x) => x.a?.length && x.b?.length)) return true;
+    return askConfirm({ title: "Replace the matchups?", message: `${competitionLink?.session_id ? "The captains’ matchups" : "The matchups set now"} are replaced with new ones.`, confirmLabel: "Replace", cancelLabel: "Keep them", danger: true });
+  };
   const buildCupScrambleGroups = async () => {
     if (!game || (game.game_type !== "scramble" && game.game_type !== "lowdown") || !Array.isArray(game.teams) || game.teams.length !== 2) return;
-    if (!canRandomize || !(await allowSetupChange({ type: "randomize_groups" }))) return;
+    if (!canRandomize || !(await allowSetupChange({ type: "randomize_groups" })) || !(await okToRemakeMatchups())) return;
     // 212.141: a Ryder Cup Lowdown builds its matches the same way, at the session's team size
     const size = (Number(game.game_type === "lowdown" ? game.lowdown_team_size : game.scramble_team_size) || 2) as 2 | 3 | 4;
     const live = players.filter((p) => !p.no_show && !p.plays_along);   // 212.186: plays along = on no team
@@ -3507,23 +3639,19 @@ function GameRoom({
     const matches = cupScrambleMatches(side(game.teams[0].key), side(game.teams[1].key), size);
     const groupOf = new Map<string, number>();
     const lowdown = game.game_type === "lowdown";
-    if (lowdown) {
-      // 212.142: a Cup Lowdown — 2 v 2 shares a foursome, 3 v 3 / 4 v 4 each team its own group (cupLowdownTeeGroups)
-      const tee = cupLowdownTeeGroups(matches);
-      matches.forEach((m) => { m.a.forEach((id) => groupOf.set(id, tee.get(`${m.id}:a`)!)); m.b.forEach((id) => groupOf.set(id, tee.get(`${m.id}:b`)!)); });
-    } else matches.forEach((m, i) => [...m.a, ...m.b].forEach((id) => groupOf.set(id, i + 1)));
+    // 212.142: 2 v 2 shares a foursome, 3 v 3 / 4 v 4 each team its own group — a Lowdown, and (212.210) a scramble
+    const tee = lowdown ? cupLowdownTeeGroups(matches) : matchTeeGroups(matches, size);
+    matches.forEach((m) => { m.a.forEach((id) => groupOf.set(id, tee.get(`${m.id}:a`)!)); m.b.forEach((id) => groupOf.set(id, tee.get(`${m.id}:b`)!)); });
     const overflow = live.filter((p) => !groupOf.has(p.id)).map((p) => p.id);
-    const nextPlayers = players.map((p) => p.no_show || p.plays_along ? p : ({ ...p, tee_group: groupOf.get(p.id) ?? null }));
-    setPlayers(nextPlayers);
+    const payload = SO.groupsWithRiders(players, live.map((p) => ({ player: p.id, group: groupOf.get(p.id) ?? null })));   // 212.210: whoever plays along goes with their group
+    const at = new Map(payload.map((x) => [x.player, x.group]));
+    setPlayers(players.map((p) => ({ ...p, tee_group: at.get(p.id) ?? null })));
     setGroupOverflow(overflow);
     setRandomizing(true);
     try {
-      const payload = live.map((p) => ({ player: p.id, group: groupOf.get(p.id) ?? null }));
-      // a Cup Lowdown's matches are saved as built (keyed like every foursome); a Cup scramble's come from its groups
+      // the matches are saved as built, keyed like every foursome (212.210: a scramble's too — never worked out from its groups)
       const keyById = new Map(players.map((p) => [p.id, pkey(p)]));
-      const next = lowdown
-        ? matches.map((m) => ({ ...m, a: m.a.map((id) => keyById.get(id) ?? id), b: m.b.map((id) => keyById.get(id) ?? id) }))
-        : deriveTeamFoursomesFromGroups(nextPlayers, game.teams, game.foursomes);
+      const next = matches.map((m) => ({ ...m, a: m.a.map((id) => keyById.get(id) ?? id), b: m.b.map((id) => keyById.get(id) ?? id) }));
       const { error } = await supabase.rpc("apply_game_structure", { p_game: game.id, p_teams: [], p_groups: payload, p_foursomes: next });
       if (error) throw error;
       await load();
@@ -3539,6 +3667,7 @@ function GameRoom({
     if ((game?.game_type === "scramble" || (game?.game_type === "lowdown" && !(game.foursomes ?? []).length)) && Array.isArray(game.teams) && game.teams.length === 2) return buildCupScrambleGroups();   // 212.188: a Lowdown with matches shuffles its free groups below; without, the dice still builds the matches
     if (!game || !canRandomize || !(await allowSetupChange({ type: "randomize_groups" }))) return;
     const teamFormat = (game.game_type === "fourball" || game.game_type === "alt_shot" || game.game_type === "trifecta") && Array.isArray(game.teams) && game.teams.length === 2;
+    if (teamFormat && !(await okToRemakeMatchups())) return;
     let assignments: { playerId: string; group: number }[];
     let overflowGuestIds: string[];
     if (teamFormat) {
@@ -3599,7 +3728,7 @@ function GameRoom({
     if (!grouped.length) return;
     if (!(await askConfirm(`Clear all ${grouped.length} players' groups and start over?`))) return;
     const nextPlayers = players.map((p) => ({ ...p, tee_group: null }));
-    const foursomes = SO.teamPlayFoursomesAfter(game, nextPlayers);
+    const foursomes = game.game_type === "scramble" && Array.isArray(game.teams) && game.teams.length === 2 ? [] : SO.teamPlayFoursomesAfter(game, nextPlayers);   // 212.210: a scramble's matches start over with them
     const { error } = await supabase.rpc("apply_game_structure", { p_game: game.id, p_teams: [], p_groups: grouped.map((p) => ({ player: p.id, group: null })), p_foursomes: foursomes });
     if (error) { notifyError("Couldn't clear the groups — nothing was changed. Please try again."); return; }
     setGroupOverflow([]);
@@ -3610,7 +3739,7 @@ function GameRoom({
     if ((game?.game_type === "scramble" || (game?.game_type === "lowdown" && !(game.foursomes ?? []).length)) && Array.isArray(game.teams) && game.teams.length === 2) return buildCupScrambleGroups();   // 212.188: a Lowdown with matches shuffles its free groups below; without, the dice still builds the matches
     if (!game || !canRandomize || !(await allowSetupChange({ type: "randomize_groups" }))) return;
     const teamFormat = (game.game_type === "fourball" || game.game_type === "alt_shot" || game.game_type === "trifecta") && Array.isArray(game.teams) && game.teams.length === 2;
-    if (!teamFormat) return;
+    if (!teamFormat || !(await okToRemakeMatchups())) return;
     const missing = players.filter((p) => !p.no_show && !p.plays_along && !hasCourseHandicap(p, game.course_par)).map((p) => p.display_name);
     if (missing.length) { notifyError(`Set a course handicap for ${missing.join(", ")} first, then build matchups.`); return; }
     const ph = (p: Player) => applyAllowance(chBasis(p, game.course_par, game.holes_meta?.length), game.allowance_pct ?? 100);
@@ -3645,25 +3774,38 @@ function GameRoom({
 
   // --- Add players / guests after the game has started (forgot someone, a walk-up, etc.) ---
   // Group members in this game's group who aren't in the field yet.
+  const [teeOut, setTeeOut] = useState<Set<string>>(new Set());
   const [eligibleMembers, setEligibleMembers] = useState<{ id: string; display_name: string; handicap_index: number | null }[]>([]);
+  // 212.207 (cold review): only while Manage Game is open, and only when WHO is in the game changes — never on a score
+  const adding = roomTab === "setup";
   useEffect(() => {
     const gid = game?.group_id;
     if (!gid) { setEligibleMembers([]); return; }
+    if (!adding || (typeof navigator !== "undefined" && navigator.onLine === false)) return;
     let cancelled = false;
     (async () => {
+      const FAIL = "Couldn't load the members you can add";
       // bounded: one club's active members
-      const { data: mem } = await supabase.from("group_members").select("user_id").eq("group_id", gid).eq("status", "active");
+      const mem = await readOr(supabase.from("group_members").select("user_id").eq("group_id", gid).eq("status", "active"), FAIL, null);
+      if (!mem) return;
       const ids = (mem || []).map((r: any) => r.user_id).filter(Boolean);
       if (!ids.length) { if (!cancelled) setEligibleMembers([]); return; }
       // bounded: one club's members
-      const { data: profs } = await supabase.from("profiles").select("id, display_name, handicap_index").in("id", ids);
+      const profs = await readOr(supabase.from("profiles").select("id, display_name, handicap_index").in("id", ids), FAIL, null);
+      if (!profs) return;
+      // 212.207: whoever said Out on the game's tee time isn't offered here (Replace still lists them, last and marked)
+      const NOOUT = "Couldn't check who is Out on the tee time";
+      const tt = game?.id ? await readOr(supabase.from("tee_times").select("id").eq("game_id", game.id).limit(1), NOOUT, null) : null;
+      // bounded: one tee time's answers
+      const outs = tt?.[0] ? await readOr(supabase.from("tee_time_rsvps").select("user_id").eq("tee_time_id", tt[0].id).eq("choice", "out"), NOOUT, []) : [];
+      if (!cancelled) setTeeOut(new Set((outs as { user_id: string }[]).map((r) => r.user_id)));
       const inGame = new Set(players.map((p) => p.user_id).filter(Boolean) as string[]);
       if (!cancelled) setEligibleMembers((profs || [])
         .filter((p: any) => !inGame.has(p.id))
         .map((p: any) => ({ id: p.id, display_name: p.display_name || "Player", handicap_index: p.handicap_index ?? null })));
     })();
     return () => { cancelled = true; };
-  }, [game?.group_id, players]);
+  }, [game?.id, game?.group_id, playerIds, adding]);
 
   // New players inherit the tee already in use (mirrors how a code-join borrows the tee).
   const refTee = () => GU.refTee(players);
@@ -3711,7 +3853,7 @@ function GameRoom({
     if (!(await allowSetupChange({ type: "set_manual_handicap", playerName: p.display_name, value, holes }))) return;
     // 212.75 (owner, Oct 30, game 947286): clearing an override puts the DERIVED figure back in the row (lib/manual-handicap)
     const patch = manualHandicapPatch(p, game.course_par, value, user?.id ?? null);
-    const { error: manErr } = await supabase.from("game_players").update(patch).eq("id", p.id);
+    const { error: manErr } = await hit(supabase.from("game_players").update(patch, { count: "exact" }).eq("id", p.id));
     saved(manErr, `save ${p.display_name}'s course handicap`, `${p.display_name}'s course handicap ${value == null ? "cleared" : "saved"}.`);
     await load();
   };
@@ -3730,15 +3872,15 @@ function GameRoom({
       game.course_par != null
         ? courseHandicap(p.handicap_index, tee.slope, tee.rating, game.course_par)
         : null;
-    const { error: teeErr } = await supabase
+    const { error: teeErr } = await hit(supabase
       .from("game_players")
       .update({
         rating: tee.rating,
         slope: tee.slope,
         tee_name: tee.name,
         course_handicap: ch,
-      })
-      .eq("id", p.id);
+      }, { count: "exact" })
+      .eq("id", p.id));
     saved(teeErr, `change ${p.display_name}'s tee`, `${p.display_name} now plays the ${tee.name} tees.`);
     await load();
   };
@@ -3773,7 +3915,7 @@ function GameRoom({
     if (!game) return;
     const next = !p.no_show;
     if (!(await allowSetupChange({ type: "toggle_no_show", player: p, next }))) return;
-    const { error: nsErr } = await supabase.from("game_players").update({ no_show: next }).eq("id", p.id);
+    const { error: nsErr } = await hit(supabase.from("game_players").update({ no_show: next }, { count: "exact" }).eq("id", p.id));
     saved(nsErr, next ? `mark ${p.display_name} out` : `return ${p.display_name} to play`);
     await load();
   };
@@ -3815,10 +3957,10 @@ function GameRoom({
       updates.foursomes = game.foursomes.map((f) => ({ ...f, a: (f.a || []).filter((uid) => uid !== k), b: (f.b || []).filter((uid) => uid !== k), a_first: f.a_first === k ? null : f.a_first, b_first: f.b_first === k ? null : f.b_first }));
     }
     const ids = [p.id, ...newlyAlong.map((x) => x.id)];
-    const { error: paErr } = await supabase.from("game_players").update({ plays_along: next }).in("id", ids);
+    const { error: paErr } = await hit(supabase.from("game_players").update({ plays_along: next }, { count: "exact" }).in("id", ids));
     if (!saved(paErr, next ? `mark ${p.display_name} as playing along` : `count ${p.display_name} again`)) return;
     if (Object.keys(updates).length) {   // the flag first: a refused structure edit leaves them playing along, which every engine already honours
-      const { error: stErr } = await supabase.from("games").update(updates).eq("id", game.id);
+      const { error: stErr } = await hit(supabase.from("games").update(updates, { count: "exact" }).eq("id", game.id));
       if (!saved(stErr, "drop the match")) { await load(); return; }
     }
     // a Cup session: the planned matches follow what's left, logged with who and why
@@ -3843,17 +3985,18 @@ function GameRoom({
     if (competitionLink) {
       // bounded: one Cup's roster
       const { data, error } = await supabase.from("competition_players").select("user_id, display_name").eq("competition_id", competitionLink.competition_id).eq("team_key", p.team ?? "");
-      if (error || !data) return null;
+      if (error || !data) return null;   // quiet: the sheet says it couldn't load the players
       const ids = data.map((x: any) => x.user_id as string).filter((id: string) => !inGame.has(id)); if (!ids.length) return [];
       // bounded: one Cup team
       const { data: profs, error: e2 } = await supabase.from("profiles").select("id, display_name, handicap_index").in("id", ids);
-      if (e2 || !profs) return null;
+      if (e2 || !profs) return null;   // quiet: as above
       pool = profs.map((x: any) => ({ id: x.id, display_name: x.display_name || "Player", handicap_index: x.handicap_index == null ? null : Number(x.handicap_index) }));
     } else pool = eligibleMembers.filter((m) => !inGame.has(m.id)).map((m) => ({ ...m, handicap_index: m.handicap_index == null ? null : Number(m.handicap_index) }));
     const answers = new Map<string, string>();
-    const { data: tt } = await supabase.from("tee_times").select("id").eq("game_id", game.id).limit(1);
+    const NOANS = "Couldn't read who signed up, so this list isn't in sign-up order";
+    const tt = await readOr(supabase.from("tee_times").select("id").eq("game_id", game.id).limit(1), NOANS, null);
     // bounded: one tee time's answers
-    if (tt?.[0]) { const { data: rs } = await supabase.from("tee_time_rsvps").select("user_id, choice").eq("tee_time_id", tt[0].id); (rs ?? []).forEach((r: any) => answers.set(r.user_id, r.choice)); }
+    if (tt?.[0]) (await readOr(supabase.from("tee_time_rsvps").select("user_id, choice").eq("tee_time_id", tt[0].id), NOANS, [])).forEach((r: any) => answers.set(r.user_id, r.choice));
     const rank = { in: 0, maybe: 1, none: 2, out: 3 } as Record<string, number>;
     return pool.map((m) => ({ ...m, choice: (answers.get(m.id) ?? null) as ReplaceCandidate["choice"] })).sort((a, b) => rank[a.choice ?? "none"] - rank[b.choice ?? "none"] || byName(a, b));
   };
@@ -3881,20 +4024,18 @@ function GameRoom({
       }));
     }
     if (Object.keys(updates).length) {
-      const { error: rmStructErr } = await supabase.from("games").update(updates).eq("id", game.id);
+      const { error: rmStructErr } = await hit(supabase.from("games").update(updates, { count: "exact" }).eq("id", game.id));
       if (!saved(rmStructErr, `remove ${p.display_name}`)) { await load(); return; }
     }
     // Notify BEFORE removing the row, so the organizer<->player relationship the
     // create_notification check relies on still exists at insert time.
     if (p.user_id && p.user_id !== user.id) {
-      try {
-        await supabase.rpc("create_notification", {
+        await quiet(supabase.rpc("create_notification", {
           p_recipient: p.user_id,
           p_message: `${players.find((x) => x.user_id === user.id)?.display_name || "The organizer"} removed you from the game "${game.name}"${game.course ? ` (${game.course})` : ""}.`,
-        });
-      } catch {}
+        }), "telling somebody else; the change itself is saved");
     }
-    const { error: rmErr } = await supabase.from("game_players").delete().eq("id", p.id);
+    const { error: rmErr } = await hit(supabase.from("game_players").delete({ count: "exact" }).eq("id", p.id));
     if (!saved(rmErr, `remove ${p.display_name}`)) { await load(); return; }
     await load();
   };
@@ -3902,10 +4043,10 @@ function GameRoom({
   // Organizer: rename the game.
   const renameGame = async (newName: string) => {
     if (!game || !newName.trim() || !(await allowSetupChange({ type: "rename_game" }))) return;
-    const { error: nameErr } = await supabase
+    const { error: nameErr } = await hit(supabase
       .from("games")
-      .update({ name: newName.trim() })
-      .eq("id", game.id);
+      .update({ name: newName.trim() }, { count: "exact" })
+      .eq("id", game.id));
     saved(nameErr, "rename the game");
     await load();
   };
@@ -3925,7 +4066,7 @@ function GameRoom({
     clearAllGameScores(game.id); clearMemBackups();
     setCourseTees(Array.isArray(course.tees) ? course.tees : []);
     // 208.5: an automatic "Format / Course / Date" name follows the new course (a typed name is kept).
-    { const nextName = GC.refreshedAutoName(game as any, { course: course.name }); if (nextName) await supabase.from("games").update({ name: nextName }).eq("id", game.id); }
+    { const nextName = GC.refreshedAutoName(game as any, { course: course.name }); if (nextName) await write(hit(supabase.from("games").update({ name: nextName }, { count: "exact" }).eq("id", game.id)), "The course changed, but the game's name still has the old one"); }
     await load();
     setSetupTab("players");
   };
@@ -3941,7 +4082,7 @@ function GameRoom({
     if (error) { notifyError(failureMessage("Couldn't change the date", error)); return; }
     // 208.5: an automatic "Format / Course / Date" name follows the new date (a typed name is kept).
     const nextName = GC.refreshedAutoName(game as any, { date: newDate });
-    if (nextName) { const { error: renErr } = await supabase.from("games").update({ name: nextName }).eq("id", game.id); saved(renErr, "update the game's name to the new date"); }
+    if (nextName) { const { error: renErr } = await hit(supabase.from("games").update({ name: nextName }, { count: "exact" }).eq("id", game.id)); saved(renErr, "update the game's name to the new date"); }
     await load();
   };
 
@@ -3951,7 +4092,7 @@ function GameRoom({
     if (!game) return;
     const v = Math.max(0, Math.min(100, Math.round(pct)));
     if ((game.allowance_pct ?? 100) === v || !(await allowSetupChange({ type: "set_allowance", pct: v }))) return;
-    const { error: allowErr } = await supabase.from("games").update({ allowance_pct: v }).eq("id", game.id);
+    const { error: allowErr } = await hit(supabase.from("games").update({ allowance_pct: v }, { count: "exact" }).eq("id", game.id));
     saved(allowErr, "change the handicap allowance", `Handicap allowance set to ${v}%.`);
     await load();
   };
@@ -3971,7 +4112,7 @@ function GameRoom({
     // format. A player's setup work is preserved so switching back restores it;
     // formats that don't use a given structure simply ignore it (see the
     // game_type guards in StrokesSummary and the setup tab steps).
-    const { error } = await supabase.from("games").update(patch).eq("id", game.id);
+    const { error } = await hit(supabase.from("games").update(patch, { count: "exact" }).eq("id", game.id));
     if (error) { notifyError(failureMessage("Couldn't change the format", error)); return; }
     await load();
   };
@@ -3992,20 +4133,20 @@ function GameRoom({
 
   const setTeamScoreMode = async (mode: "best_ball" | "aggregate") => {
     if (!game || (game.team_score_mode ?? "best_ball") === mode || !(await allowSetupChange({ type: "set_team_score_mode", mode }))) return;
-    const { error } = await supabase.from("games").update({ team_score_mode: mode }).eq("id", game.id);
+    const { error } = await hit(supabase.from("games").update({ team_score_mode: mode }, { count: "exact" }).eq("id", game.id));
     if (error) { notifyError(failureMessage("Couldn't change the team scoring", error)); return; }
     await load();
   };
 
   const setLegConfig = async (cfg: LegConfig) => {
     if (!game || !(await allowSetupChange({ type: "set_leg_config" }))) return;
-    const { error } = await supabase.from("games").update({ leg_config: cfg }).eq("id", game.id);
+    const { error } = await hit(supabase.from("games").update({ leg_config: cfg }, { count: "exact" }).eq("id", game.id));
     if (error) { notifyError(failureMessage("Couldn't save the leg settings", error)); return; }
     await load();
   };
   const updateSkinsMode = async (mode: "carryover" | "split") => {
     if (!game || (game.skins_mode ?? "carryover") === mode || !(await allowSetupChange({ type: "set_skins_mode", mode }))) return;
-    const { error } = await supabase.from("games").update({ skins_mode: mode }).eq("id", game.id);
+    const { error } = await hit(supabase.from("games").update({ skins_mode: mode }, { count: "exact" }).eq("id", game.id));
     if (error) { notifyError(failureMessage("Couldn't change the tie handling", error)); return; }
     await load();
   };
@@ -4019,7 +4160,7 @@ function GameRoom({
       players.filter((p) => !p.no_show).length,
       style,
     );
-    const { error } = await supabase.from("games").update(patch).eq("id", game.id);
+    const { error } = await hit(supabase.from("games").update(patch, { count: "exact" }).eq("id", game.id));
     if (error) { notifyError(failureMessage("Couldn't change the skins style", error)); return; }
     await load();
     if (flippedSplit) notifyError("Halved (split) skins is best for up to 4 players — with a bigger field, individual skins is set to carry over instead.");
@@ -4029,7 +4170,7 @@ function GameRoom({
   const setMatchTeam = async (on: boolean) => {
     if (!game || shapeOf(game).usesTeams === on || !(await allowSetupChange({ type: "set_match_team", on }))) return;
     const patch = buildMatchTeamPatch(game, on);
-    const { error } = await supabase.from("games").update(patch).eq("id", game.id);
+    const { error } = await hit(supabase.from("games").update(patch, { count: "exact" }).eq("id", game.id));
     if (error) { notifyError(failureMessage("Couldn't change the match type", error)); return; }
     await load();
   };
@@ -4041,26 +4182,24 @@ function GameRoom({
     if (!requireOnline("You're offline. Finishing needs a connection — do it back at the clubhouse. Keep playing; scores are saved on this phone.")) return;
     // Drain offline holes before ending, so every player's recorded round is complete.
     await drainOutbox();
+    if (!(await dropRefused())) return;
     const left = countPending();
     if (left > 0) { recomputePending(); notifyError(left + (left === 1 ? " hole hasn't" : " holes haven't") + " uploaded yet. Tap \"Sync now\", wait until it reaches 0, then end the game so every recorded round is complete."); return; }
-    // 212.11: a scramble's team scores use the same offline store as alternate shot's side scores
-    const altDrafts = game.game_type === "alt_shot" || game.game_type === "scramble" ? loadAltShotDrafts(game.id).length : 0;
-    if (altDrafts > 0) { notifyError(`${altDrafts} ${game.game_type === "scramble" ? "team" : "Alternate Shot"} score${altDrafts === 1 ? " has" : "s have"} not uploaded yet. Reconnect and wait for sync before ending the game.`); return; }
     const conflicts = altShotConflictHoles();
     if (conflicts.length) { notifyError(`Alternate-shot partner scores disagree on hole${conflicts.length === 1 ? "" : "s"} ${conflicts.join(", ")}. Fix those scores before ending the game.`); return; }
     // One database transaction: end the game, post every player's round, and freeze running clocks.
     // If round posting fails, the game remains active rather than entering a split-brain "ended but not posted" state.
     const { error: finErr } = await supabase.rpc("finish_game_and_post_rounds", { p_game: game.id });
     if (finErr) { notifyError(failureMessage("Couldn't end the game", finErr)); return; }
-    // 207.2: announce the result (built on the server from the shared results functions). Best effort:
-    // the game is ended either way; a failed announcement can be retried by ending again.
-    try { await fetch(`/api/games/${game.id}/completed`, { method: "POST" }); } catch { /* announcement only */ }
+    // 207.2: announce the result (built on the server from the shared results functions). The game is ended either way;
+    // 212.207: a failure shows on this page with Send again (components/unsent-notice).
+    await announce("game", game.id);
+    if (competitionLink) setCupAsk((n) => n + 1);   // the last session's game may have ended the Ryder Cup
     await logActivity(supabase, { actor_id: user.id, actor_name: displayName, action: "game_ended", group_id: (game as any).group_id || null, summary: `Ended the game "${game.name}"` });
     await load();
   };
 
   // Pre-conclusion completeness: list what's missing for the players being locked.
-  const finishListFmt = (a: number[]) => FG.finishListFmt(a);
   const computeFinishGaps = (scope: Player[]): FinishGap[] => {
     if (!game || (game.game_type !== "alt_shot" && game.game_type !== "scramble") || !Array.isArray(game.foursomes)) return FG.computeFinishGaps(scope, game?.holes_meta || []);
     // 212.11: a scramble's scores are its TEAMS' (players' own cards are always empty) — it said "no scores entered"
@@ -4103,7 +4242,7 @@ function GameRoom({
   // Organizer: reopen an ended game if it was ended by mistake.
   const reopenGame = async () => {
     if (!game) return;
-    const { error: reopenErr } = await supabase.from("games").update({ status: "active" }).eq("id", game.id);
+    const { error: reopenErr } = await hit(supabase.from("games").update({ status: "active" }, { count: "exact" }).eq("id", game.id));
     saved(reopenErr, "reopen the game", "Game reopened.");
     await load();
   };
@@ -4114,11 +4253,19 @@ function GameRoom({
   const setShare = async (on: boolean) => {
     if (!game || !(await allowSetupChange({ type: "share_live" }))) return;
     const { data, error } = await supabase.rpc("set_game_share", { p_game: game.id, p_on: on });
-    if (error) return;
+    if (error) {
+      // 212.207: the answer can be lost after the change landed, so ask what is really there before saying it failed.
+      const { data: real, error: readErr } = await supabase.from("games").select("share_token, lineup_slug").eq("id", game.id).maybeSingle();
+      const now = real as { share_token: string | null; lineup_slug: string | null } | null;
+      if (readErr || !now) throw new Error(on ? "Couldn't turn the link on. Check your connection and try again." : "Couldn't confirm the link is off, so anyone who has it may still open it. Check your connection and try again.");
+      setGame({ ...game, share_token: now.share_token ?? null, lineup_slug: now.lineup_slug ?? null });
+      if (!!now.share_token !== on) throw new Error(on ? "The link is still off. Try again." : "The link is still on, and anyone who has it can open it. Try again.");
+      return;
+    }
     // The slug (0177) is minted server-side with the token; read it back so the line-up link control
     // can show the readable URL immediately.
     let slug: string | null = null;
-    if (on) { const { data: g2 } = await supabase.from("games").select("lineup_slug").eq("id", game.id).maybeSingle(); slug = (g2 as any)?.lineup_slug ?? null; }
+    if (on) { const g2 = await quiet(supabase.from("games").select("lineup_slug").eq("id", game.id).maybeSingle(), "the short link; the long one works"); slug = (g2?.data as any)?.lineup_slug ?? null; }
     setGame({ ...game, share_token: (data as string | null) ?? null, lineup_slug: slug });
     if (data && !game.share_token) void recordFeatureUse(supabase, "live_share", game.id);
   };
@@ -4137,7 +4284,7 @@ function GameRoom({
     resettingRef.current = true;
     const ok = (await askConfirm(`Reset "${game.name}"? This clears every player's scores, putts, fairways, penalties/sand and the round clock, and reopens the game if it was ended. Players, teams, and matchups are kept. Use this to wipe test scores.`));
     if (!ok) { resettingRef.current = false; return; }
-    await scoreWriterRef.current?.idle();
+    await Promise.all([scoreWriterRef.current?.idle(), teamWriterRef.current?.idle()]);
     scoreRevisionRef.current++;
     const n = game.holes_meta?.length ?? 18;
     const blank = {
@@ -4187,6 +4334,7 @@ function GameRoom({
       : sameDay
       ? `Delete "${game.name}"? It was created today, so any scorecards already posted to players' Rounds tabs will ALSO be deleted. This can't be undone.`
       : `Delete "${game.name}"? It's removed for everyone, but each player's posted round stays in their own Rounds history. This can't be undone.`;
+    if (cupUnknown) { setCupAsk((n) => n + 1); notifyError("Couldn't check whether this game belongs to a Ryder Cup. Give it a moment and try again."); return; }
     if (!(await askConfirm(msg))) return;
     const result = competitionLink
       ? await supabase.rpc("delete_competition_session_game", { p_game: game.id })
@@ -4205,6 +4353,8 @@ function GameRoom({
 
   if (loading)
     return <div style={{ color: C.sage, padding: 20 }}>Loading game…</div>;
+  if (!game && loadFailed)   // 212.207: "Game not found" is only for a game the server says isn't there
+    return <div style={{ padding: 20 }}><button style={btn(false)} onClick={onBack}>‹ Back</button><LoadNotice state={{ failed: true, at: null }} what="this game" onRetry={() => load()} /></div>;
   if (!game)
     return (
       <div style={{ color: C.sage, padding: 20 }}>
@@ -4475,7 +4625,7 @@ function GameRoom({
             <select value={reassignTo} onChange={(e) => setReassignTo(e.target.value)}
               style={{ ...inputStyle, width: "auto", fontSize: 12, padding: "4px 10px" }}>
               <option value="">Select player…</option>
-              {players.filter((p) => p.user_id).map((p) => (
+              {players.filter((p) => p.user_id && !p.no_show && p.user_id !== game.created_by).map((p) => (
                 <option key={p.user_id} value={p.user_id as string}>{p.display_name}</option>
               ))}
             </select>
@@ -4485,6 +4635,9 @@ function GameRoom({
         </div>
       )}
 
+      {/* 212.207 (mockups 14 and 15): the result is saved, but the players weren't told */}
+      {isEnded ? <UnsentNotice kind="game" id={game.id} /> : null}
+      {isEnded && competitionLink?.final ? <UnsentNotice kind="cup" id={competitionLink.competition_id} /> : null}
       {/* 212.26: the phone couldn't store a backup — say so where it can be seen (the bottom bar can be hidden) */}
       {(backupWriteFailed || storageWriteFailed()) && roomTab === "play" ? (
         <div data-backup-warning style={{ background: C.gold, color: C.green, borderRadius: 10, padding: "8px 12px", margin: "8px 0", fontSize: 13, fontWeight: 700 }}>
@@ -4528,33 +4681,35 @@ function GameRoom({
         <GameRecapCard game={game} players={players} altShotScores={altShotScores} userId={user.id} betStale={betStale}
           competition={competitionLink} onOpenCompetition={onOpenCompetition} />
       )}
-      {/* 212.150 (owner, Dec 13 — game 155630): on a LIVE game the organizer or an admin fixes a card by taking over the
-          group's scoring (one scorer at a time), fixing any score, putts or penalty, then handing it back */}
-      {roomTab === "play" && !isEnded && (isOrganizer || !!isAdmin) && teeGroupsInUse && !cardView && (
-        <div data-fix-live-score style={{ background: C.greenLight, border: `1px solid ${C.borderGreen}`, borderRadius: 14, padding: 14, marginTop: 16 }}>
-          <div style={{ color: C.cream, fontWeight: 800, fontSize: 14 }}>Need to fix a score?</div>
-          <div style={{ color: C.sage, fontSize: 12.5, marginTop: 6, lineHeight: 1.5 }}>
-            Open the Group Card, choose the group and take over its scoring — you can then change any player's score, putts or penalties. Hand it back when you're done; its scorer is told both times, and every change is logged.
-          </div>
+      {/* 212.150 (owner, Dec 13 — game 155630): on a LIVE game the organizer or an admin fixes a card by taking over the group's scoring (one scorer at a
+          time), then handing it back. 212.54: an ENDED game is corrected directly. 212.216 (owner, mockup D): one line until it's needed, and not
+          there at all for somebody who already keeps every group's score */}
+      {roomTab === "play" && !isEnded && canManageScoring && teeGroupsInUse && !cardView && !teeGroupList.every((n) => iHold(n) || (myRow?.is_marker && myRow.tee_group === n) || players.some((p) => p.tee_group === n && p.group_locked)) && (
+        <FixAScore kind="live">
+          <div style={{ color: C.sage, fontSize: 13, lineHeight: 1.5 }}>Take over a group&apos;s scoring, change what&apos;s wrong, then hand it back. Their scorer is told, and every change is logged.</div>
           {!primary ? <div data-fix-live-score-primary style={{ color: C.gold, fontSize: 12, marginTop: 6 }}>Taking over needs this device to be your scoring device — make it primary first.</div> : null}
-          <button onClick={() => setCardView(true)} style={{ ...btn(true), marginTop: 10, fontSize: 13 }}>Open the Group Card</button>
-        </div>
+          <button onClick={() => setCardView(true)} style={{ ...btn(true), width: "100%", minHeight: 44, marginTop: 10, fontSize: 13 }}>Open the Group Card</button>
+          {isOrganizer ? null : <ScoreHistory gameId={gameId} inTile />}
+        </FixAScore>
       )}
-      {/* 212.54: correcting an ENDED game's scores (the organizer only), then the re-post the organizer confirms */}
-      {roomTab === "play" && isEnded && isOrganizer && (
-        <div data-correct-scores style={{ background: C.greenLight, border: `1px solid ${correcting ? C.gold : C.borderGreen}`, borderRadius: 14, padding: 14, marginTop: 16 }}>
-          <div style={{ color: C.cream, fontWeight: 800, fontSize: 14 }}>{correcting ? "Correcting scores" : "Need to fix a score?"}</div>
-          <div style={{ color: C.sage, fontSize: 12.5, marginTop: 6, lineHeight: 1.5 }}>
-            {correcting
-              ? "Open the Group Card and tap any score, in any group, to change it. Every change is logged in Score history."
-              : "As the organizer you can correct any score after the game has ended. Every change is logged."}
+      {roomTab === "play" && isEnded && canManageScoring && (
+        <FixAScore kind="ended" busy={correcting}>
+          <div style={{ color: C.sage, fontSize: 13, lineHeight: 1.5 }}>
+            {correcting ? "Open the Group Card and tap any score, in any group, to change it. Every change is logged in Score history." : "You can correct any score. Every change is logged."}
           </div>
-          <button onClick={() => { setCorrecting((c) => !c); if (!correcting) setCardView(true); }} style={{ ...btn(!correcting), marginTop: 10, fontSize: 13 }}>
+          <button onClick={async () => {
+            if (correcting) { setCorrecting(false); void load(); return; }
+            // scores this phone kept because the game had ended would go out with the first correction: only if he says so
+            const kept = endedRejectedRef.current ? countPending() : 0;
+            if (kept && !(await askConfirm({ title: `Add the ${kept === 1 ? "score" : `${kept} scores`} kept on this phone?`, message: `The game had ended when ${kept === 1 ? "it" : "they"} arrived. Correcting scores adds ${kept === 1 ? "it" : "them"} now, in place of what is on the card.`, confirmLabel: "Add and correct", cancelLabel: "Not now" }))) return;
+            setCorrecting(true); setCardView(true);
+          }} style={{ ...btn(!correcting), ...(correcting ? { border: `1px solid ${C.sage}` } : null), width: "100%", minHeight: 44, marginTop: 10, fontSize: 13 }}>
             {correcting ? "Done correcting" : "✎ Correct scores"}
           </button>
-        </div>
+          {isOrganizer ? null : <ScoreHistory gameId={gameId} inTile />}{/* the organizer has it in Manage game, which nobody else can open */}
+        </FixAScore>
       )}
-      {roomTab === "play" && isEnded && isOrganizer && game.scores_corrected_at && (!game.rounds_reposted_at || game.scores_corrected_at > game.rounds_reposted_at) && (
+      {roomTab === "play" && isEnded && canManageScoring && game.scores_corrected_at && (!game.rounds_reposted_at || game.scores_corrected_at > game.rounds_reposted_at) && (
         <div data-repost-rounds style={{ background: "#5a3a10", border: `1px solid ${C.gold}`, borderRadius: 14, padding: 14, marginTop: 16 }}>
           <div style={{ color: "#f6d98a", fontWeight: 800, fontSize: 14 }}>Scores were corrected after the game ended</div>
           <div style={{ color: C.cream, fontSize: 13, marginTop: 6, lineHeight: 1.5 }}>
@@ -4564,7 +4719,7 @@ function GameRoom({
             if (!(await askConfirm("Re-post every player's round for this game from the corrected scores?"))) return;
             const { error } = await supabase.rpc("repost_game_rounds", { p_game: game.id });
             saved(error, "re-post the rounds", "Rounds re-posted from the corrected scores.");
-            if (!error && competitionLink) try { await fetch(`/api/cups/${competitionLink.competition_id}/final`, { method: "POST" }); } catch { /* the notice only */ }   // 212.199: a corrected result of a finished Cup
+            if (!error && competitionLink) await announce("cup", competitionLink.competition_id);   // 212.199: a corrected result of a finished Cup
             await load();
           }} style={{ ...btn(true), marginTop: 10, fontSize: 13 }}>Re-post rounds</button>
         </div>
@@ -4651,7 +4806,7 @@ function GameRoom({
           onRename: renameGame, onDelete: deleteGame, onSetTeamColours: setTeamColours,
           canDelete: !completedGame, deleteRestriction: "Only a system admin can delete a completed game. Posted own-ball rounds remain in player history; Alternate Shot rounds are removed.",
           onEnd: requestEndGame, onReopen: reopenGame, onReset: resetScores, onShare: setShare,
-          eligibleMembers, onAddMember: addMemberToGame, onAddGuest: addGuestToGame,
+          eligibleMembers: eligibleMembers.filter((m) => !teeOut.has(m.id)), teeOutNames: eligibleMembers.filter((m) => teeOut.has(m.id)).map((m) => m.display_name), onAddMember: addMemberToGame, onAddGuest: addGuestToGame,
           onSetAllowance: setAllowance, onSetFormat: setFormat, onSetScrambleSettings: setScrambleSettings, onSetLowdownSettings: setLowdownSettings, courseHoles, onSetMatchLength: setMatchLength, onSetTeamScoreMode: setTeamScoreMode, onSetSkinsMode: updateSkinsMode, onSetSkinsStyle: setSkinsStyle, onSetMatchTeam: setMatchTeam, anyScores,
         } satisfies OrganizerPanelProps;
         const workspaceProps = {
@@ -4688,6 +4843,7 @@ function GameRoom({
         )}
       </div>
       )}
+      {roomTab === "play" && !cardView ? <NineHandicapHelp players={players} coursePar={game.course_par} holes={game.holes_meta} allowance={game.allowance_pct} style={{ padding: "13px 16px" }} /> : null}
 
       {roomTab === "play" && !cardView && (() => {
         const subset = (teeGroupsInUse && myRow?.tee_group != null)
@@ -4787,39 +4943,39 @@ function GameRoom({
         const complete = fp.gaps.length === 0;
         return (
           <div {...backdropDismiss(() => setFinishPrompt(null))} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", padding: 18, zIndex: 1000 }}>
-            <div onClick={(e) => e.stopPropagation()} style={{ background: C.greenLight, color: C.cream, borderRadius: 14, padding: 20, maxWidth: 460, width: "100%", boxSizing: "border-box", maxHeight: "calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 32px)", overflowY: "auto" }}>
-              <div style={{ fontFamily: "Georgia, serif", fontSize: 20, fontWeight: 800, color: C.cream }}>
+            <div onClick={(e) => e.stopPropagation()} style={{ background: C.greenLight, color: C.cream, borderRadius: 14, maxWidth: 460, width: "100%", boxSizing: "border-box", maxHeight: "calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 32px)", display: "flex", flexDirection: "column", overflow: "hidden" }}>
+              {/* 212.206 (owner, mockup 4): the title and buttons stay put, only the list between them scrolls */}
+              <div style={{ fontFamily: "Georgia, serif", fontSize: 20, fontWeight: 800, color: C.cream, padding: "16px", flex: "none" }}>
                 {fp.kind === "group" ? `Finish Group ${fp.teeGroup}'s round?` : "End the game for everyone?"}
               </div>
+              <div data-finish-scroll style={{ flex: "1 1 auto", minHeight: 0, overflowY: "auto", overscrollBehavior: "contain", WebkitOverflowScrolling: "touch", padding: "16px", paddingTop: 0, borderTop: `1px solid ${C.borderGreen}` }}>
               {complete ? (
                 <div style={{ color: C.sage, fontSize: 14, marginTop: 10, lineHeight: 1.5 }}>Everything's entered. {lockMsg}</div>
               ) : (
                 <>
                   <div style={{ color: C.cream, fontSize: 14, marginTop: 10, lineHeight: 1.5 }}>Some things aren't filled in yet:</div>
                   <div style={{ marginTop: 10, display: "flex", flexDirection: "column", gap: 8 }}>
-                    {fp.gaps.map((g) => (
-                      <div key={g.name} style={{ background: C.greenLight, borderRadius: 10, padding: "9px 12px", fontSize: 13, lineHeight: 1.45 }}>
-                        <b>{g.name}</b>{" \u2014 "}
-                        {g.noScores ? <span style={{ color: C.overRedDark }}>no scores entered</span> : (
-                          <span style={{ color: C.sage }}>
-                            {[
-                              g.missScores.length ? `scores on ${finishListFmt(g.missScores)}` : null,
-                              g.missPutts.length ? `putts on ${finishListFmt(g.missPutts)}` : null,
-                              g.missFw.length ? `fairways on ${finishListFmt(g.missFw)}` : null,
-                            ].filter(Boolean).join(" \u00b7 ")}
-                          </span>
-                        )}
+                    {FG.groupFinishGaps(fp.gaps).map((g) => (
+                      <div key={g.text} data-finish-gap style={{ background: C.green, borderRadius: 10, padding: "9px 12px", fontSize: 14, lineHeight: 1.45 }}>
+                        <b>{g.names.join(", ")}</b>
+                        <div style={{ color: g.noScores ? C.overRedDark : C.sage, fontSize: 13 }}>{g.text}</div>
                       </div>
                     ))}
                   </div>
                   {/* 212.198 (owner, Dec 27): what an early end does to each match, before it's done */}
                   {fp.kind === "game" && game ? <EarlyEndMatches game={game} players={players} altShotScores={altShotScores} /> : null}
-                  <div style={{ color: C.sage, fontSize: 12.5, marginTop: 12, lineHeight: 1.5 }}>{lockMsg} You can finish anyway. {game ? FG.missingScoreEffect(game as never) : ""}</div>
+                  {/* 212.214 (owner, mockup 2): the game is never estimated; only each player's index is */}
+                  {[["The game", [`Uses only the holes played. Nothing is estimated. ${FG.missingScoreEffect(game as never)}`]], ["Each player's index", FG.indexEffect(fp.gaps.filter((g) => players.some((q) => q.display_name === g.name && q.user_id && q.rating != null && q.slope != null)), (game.holes_meta || []).length, game.game_type)]].map(([what, lines]) => fp.gaps.some((g) => g.missScores.length || g.noScores) && lines.length ? (
+                    <div key={what as string} data-end-effect={what} style={{ background: C.green, borderRadius: 10, padding: "8px 12px", marginTop: 12, fontSize: 14, lineHeight: 1.45 }}>
+                      <b>{what}</b>{(lines as string[]).map((t) => <div key={t} style={{ color: C.sage, fontSize: 13 }}>{t}</div>)}
+                    </div>) : null)}
+                  <div style={{ color: C.sage, fontSize: 12.5, marginTop: 12, lineHeight: 1.5 }}>{lockMsg} You can finish anyway.</div>
                 </>
               )}
-              <div style={{ display: "flex", gap: 10, marginTop: 16, justifyContent: "flex-end" }}>
-                <button onClick={() => setFinishPrompt(null)} style={{ ...btn(false), padding: "9px 16px" }}>{complete ? "Cancel" : "Go back"}</button>
-                <button onClick={async () => { const run = fp.kind === "group" ? finishMyGroup : endGame; setFinishPrompt(null); await run(); }} style={{ ...btn(true), padding: "9px 16px", background: C.danger, color: C.cream }}>
+              </div>
+              <div data-finish-buttons style={{ flex: "none", display: "flex", gap: 10, padding: "16px", borderTop: `1px solid ${C.borderGreen}` }}>
+                <button onClick={() => setFinishPrompt(null)} style={{ ...btn(false), flex: 1, minHeight: 48, border: `1px solid ${C.sage}` }}>{complete ? "Cancel" : "Go back"}</button>
+                <button onClick={async () => { const run = fp.kind === "group" ? finishMyGroup : endGame; setFinishPrompt(null); await run(); }} style={{ ...btn(true), flex: 1, minHeight: 48, background: C.danger, color: C.cream }}>
                   {complete ? (fp.kind === "group" ? "Finish group" : "End game") : "Finish anyway"}
                 </button>
               </div>
@@ -4853,7 +5009,7 @@ function GameRoom({
           <button onClick={() => setCardView(true)} style={{ ...btn(cardView), flex: 1, fontSize: 13 }}>Group Card</button>
         </div>
       )}
-      {roomTab === "setup" && (isOrganizer || isAdmin) && <ScoreHistory gameId={gameId} />}
+      {roomTab === "setup" && isOrganizer && <ScoreHistory gameId={gameId} />}
       {roomTab === "play" && cardView && (game.marker_user_id || myGroupHasMarker) && !isEnded && !(organizerHolds(myRow?.tee_group) && !iHold(myRow?.tee_group)) && (
         <div style={{ background: "#16302A", border: `1px solid ${C.borderCard}`, borderRadius: 12, padding: "12px 14px", marginTop: 10 }}>
           <div style={{ color: C.cream, fontSize: 13, fontWeight: 700 }}>Group scoring is on</div>
@@ -4942,9 +5098,10 @@ function GameRoom({
             groupLocked={correctingScores ? false : (viewedGroupLocked || gameEnded)}
             canClaim={primary && canClaimViewed}
             onClaimGroup={claimGroupMarker}
-            onReleaseGroup={releaseGroupMarker}
+            onReleaseGroup={iAmViewedMarker && !gameEnded ? releaseGroupMarker : undefined}
+            logsForOthers={iAmViewedMarker || iAmOrganizer || !!isAdmin}
             offline={offline}
-            onMarkOut={toggleNoShow}
+            onMarkOut={!gameEnded && (iAmOrganizer || isAdmin) ? toggleNoShow : undefined}
           />
           {/* 204.0: this group's Results card, directly under the scorecard — same component as the
               Results tab, header and pair boxes suppressed (the scorecard already names the group). */}

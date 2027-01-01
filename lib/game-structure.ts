@@ -1,4 +1,5 @@
 import type { Game, Player } from "./game-types";
+import { defaultAllowanceFor, type GameTypeOpt } from "./game-create";
 
 export type Pairing = Game["pairings"][number];
 export type Foursome = NonNullable<Game["foursomes"]>[number];
@@ -11,7 +12,7 @@ export const DEFAULT_TEAMS: TeamDef[] = [
 ];
 
 export function buildFormatPatch(game: Game, next: Game["game_type"]): Record<string, unknown> {
-  const suggested = next === "alt_shot" ? 50 : next === "fourball" || next === "trifecta" ? 85 : next === "lowdown" ? 90 : 100;   // 212.141: best 2 of 3
+  const suggested = defaultAllowanceFor(next as GameTypeOpt);
   const patch: Record<string, unknown> = { game_type: next, allowance_pct: suggested };
   if ((next === "fourball" || next === "alt_shot") && (!Array.isArray(game.teams) || game.teams.length !== 2)) patch.teams = DEFAULT_TEAMS;
   if ((next === "fourball" || next === "alt_shot") && !Array.isArray(game.foursomes)) patch.foursomes = [];

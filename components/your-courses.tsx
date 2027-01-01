@@ -2,6 +2,7 @@
 // 212.18 — Your courses (owner, Oct 22): on the Courses tab, a member's record at each course they've played, most
 // played first; tap one for "Your record here" — nemesis hole, best hole, and hole by hole their average against par
 // beside the CLUB's average (course_field_averages, 0215 — averages only, shown only with enough play).
+import { readOr } from "@/lib/db-read";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { C } from "@/lib/golf";
 import type { Round } from "@/lib/golf";
@@ -19,8 +20,7 @@ export function YourCourses({ rounds, groupId, loadField }: { rounds: Round[]; g
     if (loadField) return loadField(course);
     if (!groupId) return null;
     const { createClient } = await import("@/lib/supabase");
-    const { data, error } = await createClient().rpc("course_field_averages", { p_group: groupId, p_course: course });
-    return error ? null : (data as Field);
+    return readOr(createClient().rpc("course_field_averages", { p_group: groupId, p_course: course }), "Couldn't load the club's averages", null) as Promise<Field>;
   }, [groupId, loadField]);
   const [open, setOpen] = useState<string | null>(null);
   if (!list.length) return null;
@@ -47,7 +47,7 @@ export function YourCourses({ rounds, groupId, loadField }: { rounds: Round[]; g
 
 export function CourseDetail({ c, loadField, initialField = null }: { c: CourseRecord; loadField: (course: string) => Promise<Field>; initialField?: Field }) {
   const [field, setField] = useState<Field>(initialField);
-  useEffect(() => { let live = true; loadField(c.course).then((f) => { if (live) setField(f); }).catch(() => {}); return () => { live = false; }; }, [c.course, loadField]);
+  useEffect(() => { let live = true; loadField(c.course).then((f) => { if (live) setField(f); }).catch(() => { /* quiet: the loader itself says it (above) */ }); return () => { live = false; }; }, [c.course, loadField]);
   const clubAt = (hole: number) => (field?.enough ? field.holes.find((h) => h.hole === hole)?.avg_to_par ?? null : null);
   return (
     <div data-course-detail style={{ padding: "16px", paddingTop: 0 }}>

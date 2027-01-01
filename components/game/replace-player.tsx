@@ -2,7 +2,7 @@
 // 212.199 (owner, Dec 27: "i like the idea a lot … ofcourse this is only as long as the round hasnt started"): someone drops out,
 // someone else steps in — into the same team, match, group and tee, on their own handicap. One save (replace_game_player, 0265).
 import React, { useEffect, useState } from "react";
-import { C, courseHandicap } from "@/lib/golf";
+import { C } from "@/lib/golf";
 import { btn, BottomSheet } from "@/components/ui";
 import { pkey, courseHandicapOf } from "@/lib/game-shape";
 import { playerLookup } from "@/lib/game-results";
@@ -32,7 +32,7 @@ export function ReplacePlayer({ game, players, player, setup, onClose }: { game:
   const team = (game.teams || []).find((t) => t.key === player.team)?.name, chosen = list?.find((x) => x.id === pick) ?? null, place = placeOf(game, players, player);
   const short = shortNamer([...players, ...(chosen ? [chosen] : [])]), first = (p: { display_name: string }) => short(p, p.display_name);
   const was = courseHandicapOf(player, game.course_par, game.holes_meta?.length);
-  const now = chosen?.handicap_index != null && player.slope != null && player.rating != null && game.course_par != null ? courseHandicap(chosen.handicap_index, player.slope, player.rating, game.course_par) : null;
+  const now = chosen?.handicap_index != null && player.slope != null && player.rating != null && game.course_par != null ? courseHandicapOf({ ...player, handicap_index: chosen.handicap_index, course_handicap: null, course_handicap_source: "derived" }, game.course_par, game.holes_meta?.length) : null;
   const time = groupTime(times, player.tee_group);
   return (
     <BottomSheet dismissOnBackdrop={false} maxWidth={440} bodyStyle={{ paddingTop: 0, paddingBottom: 0 }} onClose={() => { if (!busy) onClose(); }}

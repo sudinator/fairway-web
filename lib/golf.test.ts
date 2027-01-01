@@ -120,7 +120,7 @@ const P = (id: string, total: number, seg: [number, number, number]): BetPlayer 
   ok("mid-round no clean sweep", r.cleanSweep === false);
 }
 
-// ---- Partial-round (9-17 holes) handicap differential via net-par fill ----
+// ---- Partial-round (10-17 holes) handicap differential: a typical finish for the rest (212.214) ----
 // Real round: Francis Byrne (Blue 72.9/137, par 70), course handicap 16, 15 holes played.
 {
   const ch = 16;
@@ -138,8 +138,9 @@ const P = (id: string, total: number, seg: [number, number, number]): BetPlayer 
     gross_score: 73, holes, status: "final",
   } as unknown as Round;
   const d = roundDifferential(r)!;
-  ok(`FB 15-hole differential ≈ 12.45 (got ${d.toFixed(4)})`, Math.abs(d - 12.4547) < 0.001);
-  ok(`FB posted differential = 12.5 (got ${Math.round(d * 10) / 10})`, Math.round(d * 10) / 10 === 12.5);
+  // 73 + par 12 + 3 x (16 + 3) / 18 = 88.17, against 72.9 / 137 (net par gave 12.5)
+  ok(`FB 15-hole differential ≈ 12.59 (got ${d.toFixed(4)})`, Math.abs(d - 12.5921) < 0.001);
+  ok(`FB posted differential = 12.6 (got ${Math.round(d * 10) / 10})`, Math.round(d * 10) / 10 === 12.6);
   const info = partialHandicapInfo(r)!;
   check("FB partial played", info.played, 15);
   check("FB partial filled", info.filled, 3);

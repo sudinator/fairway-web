@@ -13,15 +13,15 @@ runs it. This closes that gap. It checks the SQL text rather than behaviour — 
 job proves the migration APPLIES; this proves it says the right thing.
 
 THE RULE
-  rating          -> halved for an exact nine (no per-nine rating exists to use)
+  rating          -> the nine's own when the tee has one, else its par and half of (18-hole rating - par) (0271)
   course_par      -> SUMMED from holes_meta, never halved
-  course_handicap -> derived halved; manual preserved
+  course_handicap -> worked out for the nine and rounded once (nine_course_handicap, 0271); manual preserved
   slope           -> NEVER halved. It is a RATIO on the 55-155 scale, not a stroke count. A
                      published 9-hole Slope for a hard nine is still ~140, not ~70. Halving it
                      applies the difficulty adjustment twice: 3.5 strokes too few on a 113 course,
                      4.8 on a 155 course, and the error GROWS with difficulty.
-  ONLY n = 9      -> a 10-17 hole round is an eighteen with holes missing and keeps the net-par
-                     fill. Different situations; the code must not collapse them.
+  ONLY n = 9      -> a 10-17 hole round is an eighteen with holes missing, posted on its
+                     18-hole figures. Different situations; the code must not collapse them.
 
     python3 ci/check_nine_hole_basis.py
 """
@@ -30,7 +30,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-MIG = ROOT / "migrations" / "0161_game_round_manual_handicap.sql"
+MIG = ROOT / "migrations" / "0271_nine_hole_handicaps.sql"
 
 failures: list[str] = []
 
@@ -44,11 +44,11 @@ code = re.sub(r"^\s*--.*$", "", sql, flags=re.M)
 
 # ── the three fields that must halve ───────────────────────────────────────
 for field, pattern in [
-    ("rating", r"rating\s*(?:=\s*)?case when n = 9 then\s*pl\.rating\s*/\s*2"),
+    ("rating", r"rating\s*=\s*case when n = 9 then coalesce\(\(pl\.nine->>'rating'\)::numeric, public\.nine_rating_estimate\(pl\.rating, g\.course_par, parsum\)\)"),
     # Par is SUMMED from holes_meta, never halved: a back nine is commonly par 35 or 37, and half
     # of 71 is 36 — wrong on both. holes_meta carries every hole's real par.
     ("course_par", r"course_par\s*(?:=\s*)?case when n = 9 then\s*parsum"),
-    ("course_handicap", r"course_handicap\s*(?:=\s*)?case when n = 9 and coalesce\(pl\.course_handicap_source, 'derived'\) <> 'manual' then\s*round\(\s*pl\.course_handicap\s*/\s*2"),
+    ("course_handicap", r"course_handicap\s*(?:=\s*)?case when n = 9 and coalesce\(pl\.course_handicap_source, 'derived'\) <> 'manual' then public\.nine_course_handicap\("),
 ]:
     n = len(re.findall(pattern, code))
     # Two posting functions, each with an INSERT and an UPDATE path = 4 sites... but the INSERT
@@ -71,7 +71,7 @@ if "parsum" not in code:
     failures.append("no summed-par variable found — course_par must come from holes_meta, not a halve.")
 
 # ── slope must NEVER be halved ─────────────────────────────────────────────
-if re.search(r"slope\s*(?:=\s*)?case when n = 9", code) or re.search(r"pl\.slope\s*/\s*2", code):
+if re.search(r"pl\.slope\s*/\s*2", code):
     failures.append(
         "slope is being halved. It must NOT be.\n"
         "  Slope is a RATIO on the 55-155 scale, not a stroke count — a published 9-hole Slope for\n"
@@ -85,7 +85,7 @@ loose = re.findall(r"case when n\s*(<=|<|>|>=)\s*\d+", code)
 if loose:
     failures.append(
         f"the hole-count test is a RANGE ({loose[0]}), not 'n = 9'.\n"
-        "  A 10-17 hole round is an eighteen with holes missing and keeps the net-par fill."
+        "  A 10-17 hole round is an eighteen with holes missing and is posted on its 18-hole figures."
     )
 if "case when n = 9" not in code:
     failures.append("no 'case when n = 9' found — the halving is not conditional on an exact nine.")
@@ -115,12 +115,14 @@ else:
 golf = (ROOT / "lib" / "golf.ts").read_text(encoding="utf-8")
 golf_code = re.sub(r"^\s*//.*$", "", golf, flags=re.M)
 golf_code = re.sub(r"/\*.*?\*/", "", golf_code, flags=re.S)
-m = re.search(r"export function roundDifferential\(.*?\n\}", golf_code, re.S)
+m = re.search(r"export function differentialParts\(.*?\n\}", golf_code, re.S)   # 212.214: roundDifferential reads its total from here
+if not m:
+    failures.append("lib/golf.ts: differentialParts not found, so the read side can't be checked. Has it been renamed?")
 if m:
     body = m.group(0)
     if re.search(r"/\s*2\b", body) or "nineHoleBasis" in body:
         failures.append(
-            "lib/golf.ts roundDifferential halves the rating.\n"
+            "lib/golf.ts differentialParts halves the rating.\n"
             "  It must not: the STORED rating is already the nine-hole figure, halved once at write\n"
             "  time by migration 0139. Halving again turned a 2.43 differential into 17.7 and made\n"
             "  the explainer's own arithmetic disagree with its headline."

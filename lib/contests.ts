@@ -5,6 +5,8 @@
 // reduction must stay order-independent (commutative) — that is what makes offline / out-of-order
 // sync at 80+ players conflict-free. Nothing here mutates; the leaderboard is always computed.
 
+import { outOfPlay } from "./game-types";
+
 export type ContestKind = "ctp" | "long_drive" | "straightest" | "custom";
 export type ContestDir = "low" | "high";           // low = min wins, high = max wins
 export type ContestUnit = "ft_in" | "yards" | "ft_center";
@@ -88,6 +90,14 @@ export function contestLeaderboard(contest: Contest, entries: ContestEntry[]): H
 }
 
 // For CTP-across-all-par-3s: who has won the most holes (optional overall view). Deterministic.
+/** 212.221: a result logged before somebody was marked no-show or playing along doesn't count: they win nothing. One rule for the game, the recap, the
+ *  e-mail and the season. A guest is known by name only, so a name shared with a guest who plays still counts. */
+export function counting(entries: ContestEntry[], players: { user_id?: string | null; display_name?: string | null; no_show?: boolean | null; plays_along?: boolean | null }[]): ContestEntry[] {
+  const nm = (x: string | null | undefined) => (x || "").trim(), out = players.filter(outOfPlay), ids = new Set(out.map((p) => p.user_id).filter(Boolean));
+  const playing = new Set(players.filter((p) => !p.user_id && !outOfPlay(p)).map((p) => nm(p.display_name))), names = new Set(out.filter((p) => !p.user_id).map((p) => nm(p.display_name)).filter((x) => !playing.has(x)));
+  return out.length ? entries.filter((e) => (e.player_id ? !ids.has(e.player_id) : !names.has(nm(e.player_name)))) : entries;
+}
+
 export function overallLeaders(board: HoleWinner[]): { key: string; name: string; holesWon: number }[] {
   const tally = new Map<string, { name: string; holesWon: number }>();
   for (const w of board) {
@@ -126,11 +136,16 @@ export function ftInToInches(feet: number, inches: number): number {
 export async function loadContestLines(db: { from: (t: string) => any }, gameId: string): Promise<{ label: string; hole: number; name: string; value: string }[]> {
   // bounded: one game's contests
   const { data: cs, error } = await db.from("game_contests").select("*").eq("game_id", gameId);
-  if (error || !cs?.length) return [];
+  if (error) throw new Error(error.message);   // 212.207: not "no side contests"
+  if (!cs?.length) return [];
   // bounded: one game's contest entries
-  const { data: es } = await db.from("game_contest_entries").select("*").in("contest_id", cs.map((c: Contest) => c.id));
+  const { data: es, error: esErr } = await db.from("game_contest_entries").select("*").in("contest_id", cs.map((c: Contest) => c.id));
+  if (esErr) throw new Error(esErr.message);
+  // bounded: one game's players
+  const { data: ps, error: psErr } = await db.from("game_players").select("user_id, display_name, no_show, plays_along").eq("game_id", gameId);
+  if (psErr) throw new Error(psErr.message);
   const out: { label: string; hole: number; name: string; value: string }[] = [];
-  (cs as Contest[]).forEach((c) => contestLeaderboard(c, ((es || []) as ContestEntry[]).filter((e) => e.contest_id === c.id && !e.voided))
+  (cs as Contest[]).forEach((c) => contestLeaderboard(c, counting((es || []) as ContestEntry[], ps || []).filter((e) => e.contest_id === c.id && !e.voided))
     .forEach((w) => { if (w.best) out.push({ label: c.label, hole: w.hole, name: w.best.player_name, value: fmtContestValue(c.unit, w.best.value) }); }));
   return out;
 }

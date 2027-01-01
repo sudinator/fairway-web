@@ -64,17 +64,17 @@ export function describeCourseApiFreshness(row: CourseApiStatusRow | null | unde
 
 type Client = { rpc: (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }> };
 
-// Fetch status for a set of provider ids. Best-effort: any failure returns an empty map so the
-// course view still renders; the sentence then reads "not yet verified", which is the honest
-// fallback when the ledger cannot be read.
+// Fetch status for a set of provider ids. 212.207: a failure throws. An empty map made the course say "not yet
+// verified" about a course that is.
 export async function loadCourseApiStatus(client: Client, providerIds: Array<string | null | undefined>): Promise<Map<string, CourseApiStatusRow>> {
   const ids = Array.from(new Set(providerIds.filter((x): x is string => typeof x === "string" && x.length > 0)));
   const out = new Map<string, CourseApiStatusRow>();
   if (!ids.length) return out;
-  try {
+  {
     const { data, error } = await client.rpc("course_api_status", { p_provider_ids: ids }); // bounded: one row per provider id passed in (the courses on screen)
-    if (error || !Array.isArray(data)) return out;
+    if (error) throw new Error((error as { message?: string }).message || "status not read");
+    if (!Array.isArray(data)) return out;
     for (const r of data as CourseApiStatusRow[]) if (r?.provider_id) out.set(r.provider_id, r);
-  } catch { /* fall through: empty map */ }
+  }
   return out;
 }

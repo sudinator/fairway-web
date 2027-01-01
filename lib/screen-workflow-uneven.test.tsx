@@ -182,9 +182,10 @@ const saved: Record<string, SaveBody> = {};
     try {
       // who plays along is set first (a chip per player, rendered)
       if (c.noPanel) { ok((el.textContent || "").includes("nothing to pair"), `${c.label}: the panel says there is nothing to pair`); throw new Error("no-panel"); }
-      // 212.195: the plays-along chips mix both sides — each says its team
-      ok([...A, ...B].every((id) => (el.querySelector(`[data-play-along="${id}"] [data-team-tag]`)?.textContent || "") === (A.includes(id) ? "RED" : "BLUE")), `${c.label}: every plays-along chip carries its team`);
-      for (const i of c.along ?? []) await click(el, names[uid(i)]);
+      // 212.216: plays along — a column per team under its name, each player in their own
+      const inSide = (k: string) => [...el.querySelectorAll(`[data-tick-side="${k}"] [data-play-along]`)].map((x) => x.getAttribute("data-play-along")).sort().join();
+      ok(inSide("A") === [...A].sort().join() && inSide("B") === [...B].sort().join() && (el.querySelector('[data-tick-side="A"]')?.textContent || "").startsWith("Red · 0"), `${c.label}: plays along — each player under their own team`);
+      for (const i of c.along ?? []) { const b = el.querySelector(`[data-play-along="${uid(i)}"]`) as HTMLButtonElement; await act(async () => { b.click(); }); await flush(); ok(el.querySelector(`[data-play-along="${uid(i)}"]`)?.getAttribute("aria-checked") === "true", `${c.label}: ${names[uid(i)]} is ticked as playing along`); }
       ok(rows(el) === c.rowsExpected, `${c.label}: the panel shows ${c.rowsExpected} match rows (got ${rows(el)})`);
       await fillSide(el, "A", perSide, c.rowsExpected);
       // the 2 v 1 family: the bigger side's odd pair meets one player — the last row's smaller side has one slot filled
@@ -227,7 +228,12 @@ const saved: Record<string, SaveBody> = {};
       await cont();   // Players: the field is ticked by the seed
       const hint = e.querySelector("[data-player-count-hint]")?.textContent || "";
       if (c.format === "colosseum") ok(hint.startsWith("✓") && !/same number|untick/.test(hint) && hint.includes(`${c.nA * c.nB} matches`), `${c.label}: the Players step accepts the field as it is (got "${hint}")`);
-      ok([...A, ...B].every((id) => [...e.querySelectorAll("label")].some((l) => (l.textContent || "").includes(names[id]) && (l.querySelector("[data-team-tag]")?.textContent || "") === (A.includes(id) ? "RED" : "BLUE"))), `${c.label}: Players step — every name carries its team`);
+      {   // 212.216: the two teams one under the other, each under its name with how many are ticked
+        const heads = [...e.querySelectorAll("[data-team-head]")], at = (id: string) => [...e.querySelectorAll("label")].find((l) => l.querySelector('input[type="checkbox"]') && (l.textContent || "").includes(names[id]));
+        const under = (id: string) => { const l = at(id); return l ? heads.filter((x) => x.compareDocumentPosition(l) & 4).pop()?.getAttribute("data-team-head") : "missing"; };
+        const wrong = [...A, ...B].filter((id) => under(id) !== (A.includes(id) ? "Red" : "Blue"));
+        ok(!wrong.length && heads.length === 2 && heads[0].textContent === `Red · ${c.nA}` && !e.querySelector("[data-team-tag]"), `${c.label}: Players step — every name under its own team (wrong: ${wrong.map((id) => `${names[id]} ${under(id)}`).join(", ") || "none"}; ${heads.map((x) => x.textContent).join(" | ")})`);
+      }
       const alongOnScreen = [...e.querySelectorAll("[data-plays-along]")].filter((b) => (b.textContent || "").includes("✓")).length;
       await cont();   // Teams
       if (c.noPanel) for (const i of c.along ?? []) { await act(async () => { (e.querySelector(`[data-plays-along="${names[uid(i)]}"]`) as HTMLButtonElement).click(); }); await flush(); }
@@ -236,20 +242,27 @@ const saved: Record<string, SaveBody> = {};
         const teamName = (id: string) => (A.includes(id) ? "Red" : "Blue"); const inGame = [...A, ...B].filter((id) => !(c.along ?? []).map(uid).includes(id));
         if (c.format === "scramble" || c.format === "lowdown") {
           const teamsBefore = e.querySelectorAll("[data-scramble-team]").length;
-          await click(e, "Rebalance");
+          await click(e, "Balanced by handicap"); await click(e, "Rebalance");   // 212.211: a Cup session opens on the captains' teams, and Rebalance asks first
           ok(teamsBefore === 2 * c.matches && e.querySelectorAll("[data-scramble-team]").length === teamsBefore, `${c.label}: Rebalance keeps all ${2 * c.matches} teams (before ${teamsBefore}, after ${e.querySelectorAll("[data-scramble-team]").length})`);
           await click(e, "Pick my own");
-          const bad = [...A, ...B].filter((id) => (e.querySelector(`[data-scramble-player="${names[id]}"] [data-team-tag], [data-scramble-noshow="${names[id]}"] [data-team-tag]`)?.textContent || "") !== teamName(id).toUpperCase());
-          ok(!bad.length, `${c.label}: Teams step — every name carries its Cup team (missing: ${bad.map((id) => names[id]).join(", ") || "none"})`);
+          const box = e.querySelector("[data-scramble-players]")!, heads = [...box.querySelectorAll("[data-team-head]")];
+          const under = (id: string) => { const out = box.querySelector(`[data-scramble-noshow="${names[id]}"] [data-team-tag]`)?.textContent; if (out) return out; const l = box.querySelector(`[data-scramble-player="${names[id]}"]`); return l ? (heads.filter((x) => x.compareDocumentPosition(l) & 4).pop()?.textContent || "").toUpperCase() : ""; };
+          const bad = [...A, ...B].filter((id) => under(id) !== teamName(id).toUpperCase());
+          ok(!bad.length, `${c.label}: Teams step — every name is under its Cup team (missing: ${bad.map((id) => names[id]).join(", ") || "none"})`);
         }
-        if (["match", "colosseum", "lowdown"].includes(c.format)) {
+        if (c.format === "match") {   // 212.216: the team once over the rows, the first team always on the left; the group cards list each team under its name
+          const rowsNow = [...e.querySelectorAll("select")].filter((x) => [...x.options].some((o) => o.textContent === "No group")).map((x) => (x.parentElement!.textContent || ""));
+          const wrong = rowsNow.filter((t) => t.includes(" v ") && !(A.some((id) => t.startsWith(names[id])) && B.some((id) => t.split(" v ")[1].startsWith(names[id]))));
+          ok(e.querySelector("[data-match-sides]")?.textContent === "RedvBlue" && rowsNow.filter((t) => t.includes(" v ")).length === c.matches && !wrong.length && !rowsNow.some((t) => t.includes(" v ") && /RED|BLUE/.test(t)), `${c.label}: Groups — Red on the left of every match, said once (${rowsNow.join(" | ")})`);
+        }
+        if (["colosseum", "lowdown"].includes(c.format)) {
           const card = [...e.querySelectorAll("div")].filter((d) => (d.textContent || "").startsWith("GROUPS · WHO TEES OFF TOGETHER")).pop()?.parentElement as HTMLElement | undefined;
           const text = (card?.textContent || ""); const bad = [...A, ...B].filter((id) => !text.includes(names[id] + teamName(id).toUpperCase()));
           ok(!!card && !bad.length, `${c.label}: Groups — every name is followed by its team (missing: ${bad.map((id) => names[id]).join(", ") || "none"})`);
-        } else if (c.format !== "scramble") {
+        } else if (!["scramble", "match"].includes(c.format)) {
           const opts = [...e.querySelectorAll<HTMLSelectElement>('select[aria-label^="Group "]')].flatMap((x) => options(x).map((o) => o.label));
-          const bad = inGame.filter((id) => !opts.some((o) => o.startsWith(`${names[id]} · ${teamName(id)} · PH`)));
-          ok(!bad.length, `${c.label}: Groups — every choice in the pickers names the team (missing: ${bad.map((id) => names[id]).join(", ") || "none"})`);
+          const bad = inGame.filter((id) => !opts.some((o) => o.startsWith(`${names[id]} · PH`)));   // 212.216: each picker is under its team's name
+          ok(!bad.length, `${c.label}: Groups — everybody can be picked, under their team's name (missing: ${bad.map((id) => names[id]).join(", ") || "none"})`);
           for (const i of c.along ?? []) ok((e.querySelector("[data-plays-along-riders] [data-team-tag]")?.textContent || "") === teamName(uid(i)).toUpperCase(), `${c.label}: the rider carries their team`);
         }
       }

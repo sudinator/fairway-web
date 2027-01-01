@@ -3,7 +3,7 @@
 The public live-share page must not do its own arithmetic, and every format it renders must have a
 parity case holding it against the app's answers.
 
-  1. app/live/[token]/page.tsx renders from lib/live-scoring (liveLegs); its MatchupsBlock does not
+  1. app/live/[token]/page.tsx renders from lib/live-results (212.205; the app's own matches); its MatchupsBlock does not
      call the scoring engines directly.
   2. Every game_type the page's MatchupsBlock renders has at least one fixture in
      lib/live-parity.diff.test.ts, so adding a format to one side without the other fails the build.
@@ -33,8 +33,10 @@ def main() -> int:
     page = PAGE.read_text(encoding="utf-8")
     parity = PARITY.read_text(encoding="utf-8")
 
-    if "liveLegs(" not in page:
-        fails.append("live page does not render from lib/live-scoring.liveLegs")
+    if "liveResults(" not in page:
+        fails.append("live page does not render from lib/live-results.liveResults")
+    if "legsOf(game, matches)" not in (ROOT / "lib" / "live-results.ts").read_text(encoding="utf-8"):
+        fails.append("lib/live-results.ts: the page's legs must be the app's matches (legsOf over gameMatches)")
 
     block, offset = matchups_block(page)
     if not block:
@@ -58,7 +60,7 @@ def main() -> int:
         print("FAIL", f)
     if fails:
         return 1
-    print("PASS live page renders from lib/live-scoring and every rendered format has a parity fixture")
+    print("PASS live page renders from lib/live-results and every rendered format has a parity fixture")
     return 0
 
 

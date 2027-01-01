@@ -1,18 +1,21 @@
 "use client";
 
+import { write } from "@/lib/db-write";
+import { hit } from "@/lib/db-read";
 import { askConfirm } from "@/components/confirm";
 import React, { useEffect, useState, useCallback, useMemo } from "react";
 import { HScroll } from "@/components/hscroll";
 import {
   C, Round, Hole, courseHandicap, strokesReceived, allocateStrokes, stablefordPts, validateStrokeIndexes,
   played, roundHoleCount, strokesOf, diffOf, puttsOf, pensOf, ptsOf, toParStr, fmtDate, isGrossOnly, hasHoleDetail,
-  girStats, firStats, pct, fracPct, holeBuckets, avgByPar, roundDifferential, runningHandicap, threePuttsPerRound, estimatedStablefordPts, hasEstimatedStableford, stablefordDisplay, adjustedHoleScore, puttDistribution, partialHandicapInfo,
+  girStats, firStats, pct, fracPct, holeBuckets, avgByPar, roundDifferential, handicapView, runningHandicap, threePuttsPerRound, estimatedStablefordPts, hasEstimatedStableford, stablefordDisplay, adjustedHoleScore, puttDistribution,
 } from "@/lib/golf";
 import { aiUsesLeft, recordAiUse, AI_DAILY_LIMIT_VALUE } from "@/lib/draft";
 import { createClient } from "@/lib/supabase";
 
 const supabase = createClient();
 import { btn, inputStyle, Eyebrow, StatCard, NumPicker, ScoreEntryCard, ScoreViewCard, Wordmark, DifferentialSheet, BottomSheet } from "@/components/ui";
+import { EndedEarlyCard } from "@/components/ended-early";
 import { ShareRoundModal } from "@/components/share-card";
 import { badgesForRound, BADGE_BY_KEY, badgeEvidence, collapseRoundAwards, type Award } from "@/lib/badges";
 import { roundStatCompleteness, statHoleList } from "@/lib/round-stats";
@@ -25,6 +28,7 @@ export function RoundDetail({ round, ghinNumber, playerName, priorRounds, userEm
   /** 212.173: says where back goes when the round was opened from somewhere other than the list ("‹ Back to the list") */
   backLabel?: string; onEdit: () => void; onDelete: () => void; onRoundUpdated?: (round: Round) => void;
 }) {
+  const hv = handicapView(round);   // 212.213: nine holes of an eighteen show the nine's rating and handicap
   const gross = isGrossOnly(round);
   const [showGhin, setShowGhin] = useState(false);
   const roundBadges = useMemo(() => {
@@ -48,8 +52,8 @@ export function RoundDetail({ round, ghinNumber, playerName, priorRounds, userEm
             {round.course}{round.tee_name ? ` · ${round.tee_name}` : ""}
           </div>
           <div style={{ color: C.sage, fontSize: 13 }}>
-            {fmtDate(round.played_at)}{round.rating != null && round.slope != null ? ` · ${round.rating}/${round.slope}` : ""} · {strokesOf(round)}{!gross && played(round).length > 0 && played(round).length < 18 ? ` thru ${played(round).length}` : ""} ({toParStr(diffOf(round))})
-            {gross ? ` · ${stablefordDisplay(round)} · total score only${round.course_handicap != null ? ` · CH ${round.course_handicap}` : ""}` : ` · ${stablefordDisplay(round)}${round.course_handicap != null ? ` · CH ${round.course_handicap}` : ""} · GIR ${fracPct(girStats([round]))} · FW ${fracPct(firStats([round]))} · ${puttsOf(round)} putts${penaltyLabel(round) ? ` · ${penaltyLabel(round)}` : ""}`}
+            {fmtDate(round.played_at)}{hv.rating != null && hv.slope != null ? ` · ${hv.rating}/${hv.slope}` : ""} · {strokesOf(round)}{!gross && played(round).length > 0 && played(round).length < 18 ? ` thru ${played(round).length}` : ""} ({toParStr(diffOf(round))})
+            {gross ? ` · ${stablefordDisplay(round)} · total score only${hv.course_handicap != null ? ` · CH ${hv.course_handicap}` : ""}` : ` · ${stablefordDisplay(round)}${hv.course_handicap != null ? ` · CH ${hv.course_handicap}` : ""} · GIR ${fracPct(girStats([round]))} · FW ${fracPct(firStats([round]))} · ${puttsOf(round)} putts${penaltyLabel(round) ? ` · ${penaltyLabel(round)}` : ""}`}
           </div>
         </div>
       </div>
@@ -74,7 +78,7 @@ export function RoundDetail({ round, ghinNumber, playerName, priorRounds, userEm
           style={{ marginTop: 12, background: C.greenLight, border: `1px solid ${C.borderGreen}`, borderRadius: 10, padding: "9px 13px", display: "flex", alignItems: "center", gap: 8, cursor: "pointer", width: "100%", textAlign: "left" }}>
           <span style={{ color: C.sage, fontSize: 12.5 }}>Differential</span>
           <span style={{ color: C.cream, fontWeight: 800, fontFamily: "Georgia, serif", fontSize: 16 }}>{roundDifferential(round)!.toFixed(1)}</span>
-          {round.rating != null && round.slope != null && <span style={{ color: C.sage, fontSize: 12 }}>· {round.rating}/{round.slope}</span>}
+          {round.rating != null && round.slope != null && <span style={{ color: C.sage, fontSize: 12 }}>· {hv.rating}/{hv.slope}</span>}
           <span style={{ flex: 1 }} />
           <span style={{ color: C.gold, fontSize: 12.5, fontWeight: 700 }}>How it’s calculated ›</span>
         </button>
@@ -147,28 +151,7 @@ export function RoundDetail({ round, ghinNumber, playerName, priorRounds, userEm
       ) : (
         <>
           <StatsReminder round={round} onEdit={onEdit} />
-          {(() => {
-            const info = partialHandicapInfo(round);
-            if (!info) return null;
-            const ms = info.missing;
-            const contiguous = ms.length > 1 && ms.every((v, i) => i === 0 || v === ms[i - 1] + 1);
-            const where = ms.length === 0 ? `${info.filled} holes`
-              : contiguous ? `holes ${ms[0]}–${ms[ms.length - 1]}`
-              : ms.length === 1 ? `hole ${ms[0]}`
-              : ms.length <= 4 ? `holes ${ms.join(", ")}`
-              : `${info.filled} holes`;
-            return (
-              <div style={{ background: C.greenLight, borderRadius: 12, padding: "12px 14px", marginTop: 14, border: `1.5px solid ${C.gold}`, boxShadow: "0 0 0 3px rgba(201,162,39,0.12)" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
-                  <span style={{ fontSize: 14 }}>⛳</span>
-                  <span style={{ color: "#F4E4B0", fontSize: 13, fontWeight: 800, letterSpacing: 0.3 }}>Partial round — counts toward your handicap</span>
-                </div>
-                <div style={{ color: "#CFE3D6", fontSize: 12, lineHeight: 1.55, marginTop: 6 }}>
-                  {info.played} holes scored · {where} counted as <b style={{ color: C.cream }}>net par</b>. Under WHS a 9–17-hole round still counts, with unplayed holes filled at net par.
-                </div>
-              </div>
-            );
-          })()}
+          <EndedEarlyCard round={round} onHow={() => setShowDiff(true)} />
           <RoundStats round={round} />
           <AiAnalysis round={round} priorRounds={priorRounds || []} userEmail={userEmail} onRoundUpdated={onRoundUpdated} />
           <div style={{ marginTop: 14 }}><ScoreViewCard round={round} /></div>
@@ -212,6 +195,7 @@ function StatsReminder({ round, onEdit }: { round: Round; onEdit: () => void }) 
 // Posting hole-by-hole lets GHIN apply net double bogey automatically; for a total-only round we
 // supply the already-adjusted total so the user doesn't have to do the math.
 function GhinPanel({ round, ghinNumber, playerName }: { round: Round; ghinNumber?: string | null; playerName?: string }) {
+  const hv = handicapView(round);   // 212.213: nine holes of an eighteen show the nine's rating and handicap
   const [copied, setCopied] = useState<string | null>(null);
   const detail = hasHoleDetail(round);
 
@@ -231,7 +215,7 @@ function GhinPanel({ round, ghinNumber, playerName }: { round: Round; ghinNumber
     playerName ? `Player: ${playerName}` : "",
     ghinNumber ? `GHIN #: ${ghinNumber}` : "",
     `Course: ${round.course}${round.tee_name ? ` (${round.tee_name})` : ""}`,
-    round.rating != null && round.slope != null ? `Rating/Slope: ${round.rating} / ${round.slope}` : "",
+    round.rating != null && round.slope != null ? `Rating/Slope: ${hv.rating} / ${hv.slope}` : "",
     `Date: ${fmtDate(round.played_at)}`,
     `Holes: ${detail ? holeRows.length : 18}`,
     detail ? `Hole-by-hole: ${holesLine}` : "",
@@ -270,7 +254,7 @@ function GhinPanel({ round, ghinNumber, playerName }: { round: Round; ghinNumber
         {playerName ? field("Player", playerName, "name") : null}
         {ghinNumber ? field("GHIN #", String(ghinNumber), "ghin") : null}
         {field("Course", `${round.course}${round.tee_name ? ` (${round.tee_name})` : ""}`, "course")}
-        {round.rating != null && round.slope != null ? field("Rating / Slope", `${round.rating} / ${round.slope}`, "rs") : null}
+        {round.rating != null && round.slope != null ? field("Rating / Slope", `${hv.rating} / ${hv.slope}`, "rs") : null}
         {field("Date", fmtDate(round.played_at), "date")}
         {detail ? field("Gross total", String(grossTotal), "gross") : null}
       </div>
@@ -312,8 +296,8 @@ function RoundStats({ round }: { round: Round }) {
   const fir = firStats([round]);
 
   // Round summary: differential + Out / In / Total for gross, net, and Stableford.
-  const holes = round.holes || [];
-  const alloc = allocateStrokes(holes, round.course_handicap ?? null);
+  const holes = round.holes || [], view = handicapView(round);   // 212.213: nine holes of an eighteen get the strokes of a nine
+  const alloc = allocateStrokes(view === round ? holes : played(round), view.course_handicap ?? null);
   const nine = (lo: number, hi: number) => {
     let g = 0, net = 0, pts = 0, played = false;
     for (const h of holes) {
@@ -389,7 +373,7 @@ function RoundStats({ round }: { round: Round }) {
               </tbody>
             </table>
             <div style={{ color: C.sage, fontSize: 11, marginTop: 10, lineHeight: 1.4 }}>
-              Differential uses adjusted gross (net double bogey cap) × 113 / slope{round.rating == null || round.slope == null ? " — needs rating + slope" : ""}. Net and Stableford use your full course handicap{round.course_handicap != null ? ` (${round.course_handicap})` : ""}, allocated by stroke index.
+              Differential uses adjusted gross (net double bogey cap) × 113 / slope{round.rating == null || round.slope == null ? " — needs rating + slope" : ""}. {roundHoleCount(round) < 18 ? "Holes not played are estimated; see How it’s calculated. " : ""}Net and Stableford use your {view === round ? "full" : "nine-hole"} course handicap{view.course_handicap != null ? ` (${view.course_handicap})` : ""}, allocated by stroke index.
             </div>
           </div>
           <div style={{ marginTop: 14 }} />
@@ -472,7 +456,7 @@ function AiAnalysis({ round, priorRounds, userEmail, onRoundUpdated }: { round: 
       setText(analysis); setState("done");
       // Persist on the round so it survives navigating away / reopening / other devices.
       if (analysis && round.id) {
-        supabase.from("rounds").update({ ai_analysis: analysis }).eq("id", round.id).then(() => {});
+        void write(hit(supabase.from("rounds").update({ ai_analysis: analysis }, { count: "exact" }).eq("id", round.id)), "This analysis couldn't be saved, so it won't be here next time");
         onRoundUpdated?.({ ...round, ai_analysis: analysis }); // immutable parent/session synchronization
       }
     } catch {
