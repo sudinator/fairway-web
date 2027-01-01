@@ -1,7 +1,7 @@
 -- 0213 (212.7): team rounds (scramble / alternate shot) count as played — Season Wrapped and the team-round email.
 begin;
 do $$
-declare yr int := extract(year from now())::int;
+declare yr int := extract(year from now() - interval '1 day')::int;   -- 212.218: the year the games below were played in (on Jan 1 that is last year)
         m1 uuid := '21300000-0000-0000-0000-000000000001'; m2 uuid := '21300000-0000-0000-0000-000000000002';
         m3 uuid := '21300000-0000-0000-0000-000000000003'; m4 uuid := '21300000-0000-0000-0000-000000000004';
         m5 uuid := '21300000-0000-0000-0000-000000000005';
@@ -20,7 +20,7 @@ begin
   insert into game_alt_shot_scores(game_id, foursome_id, side, hole_index, strokes) select gs, 't2', 'a', i, 4 from generate_series(0, 4) i;
   -- an older alternate-shot game: no side rows, the scores on the player's own card
   insert into games(id, code, name, course, holes_meta, game_type, status, created_by, played_at, foursomes)
-  values (ga, '213214', 'TR alt', 'Elm', (select jsonb_agg(jsonb_build_object('n', i, 'par', 4, 'si', i)) from generate_series(1, 18) i), 'alt_shot', 'ended', m5, now() - interval '30 days',
+  values (ga, '213214', 'TR alt', 'Elm', (select jsonb_agg(jsonb_build_object('n', i, 'par', 4, 'si', i)) from generate_series(1, 18) i), 'alt_shot', 'ended', m5, now() - interval '1 day',
           jsonb_build_array(jsonb_build_object('id', 'g1', 'name', 'G', 'a', jsonb_build_array(m5), 'b', '[]'::jsonb)));
   insert into game_players(game_id, user_id, display_name, scores) values (ga, m5, 'TR5', '[4,4,4,4,4,4,4,4,4,4,null,null,null,null,null,null,null,null]');
 

@@ -1,3 +1,8 @@
+## 212.218.261231 — the New Year's Eve CI failure (owner's log, Dec 31, 9 p.m.)
+**No migration. The app is the same as 212.217; only five tests changed.** CI ran at 00:42 on Jan 1, 2027, server time. The app was right (in January it opens the season just finished); the tests had their rounds in the wrong year.
+- season-entry-render: rounds in last year too. assert-team-rounds: the year the games were played in. club-activity-expansion: "Season" counts this year's rounds, not always 25. assert-test-club-island: the year and the games by one clock.
+- All app tests and database tests were run with the clock on eight dates, from Dec 31, 2026 to Feb 29, 2028, to find the others: CI stops at the first failure. One would have failed from Jan 16 on (team-tags-colosseum: a tee time fixed on Jan 15, 2027).
+
 ## 212.217.261231 — Ryder Cup tee times for players only, takeovers without leftovers, and one round reading the same everywhere (owner's list, Dec 31)
 **One migration: 0274_cup_tee_times_takeover_resets.sql**, before the app. Contains 212.205 to 212.216 (migrations 0267 to 0273). Staging first; production when the owner says.
 - **Ryder Cup tee times take players only.** No guest boxes in the RSVP, one line instead; the database refuses a guest too. A guest from before stays until the organizer removes him.

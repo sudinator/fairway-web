@@ -8,7 +8,8 @@ import { SeasonWrappedEntry } from "@/components/season-wrapped";
 import type { Round } from "@/lib/golf";
 
 const r = (d: string): Round => ({ id: d, course: "C", played_at: d, holes: [], status: "final" } as unknown as Round);
-const rounds = [r("2025-06-01"), r(`${new Date().getFullYear()}-05-01`)];
+// 212.218: all of January opens LAST year's season, so there must be rounds in that year too (this failed on Jan 1, 2027, the app was right)
+const rounds = [...new Set([2025, new Date().getFullYear() - 1, new Date().getFullYear()])].map((y) => r(y === 2025 ? "2025-06-01" : `${y}-05-01`));
 
 document.documentElement.setAttribute("data-env", "production");
 {

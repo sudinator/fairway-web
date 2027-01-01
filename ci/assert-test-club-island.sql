@@ -75,7 +75,7 @@ end $$;
 -- Everything a member or an admin can read ACROSS clubs, as one JSON document.
 create or replace function pg_temp.snapshot() returns jsonb language plpgsql as $$
 declare pl uuid := '25800000-0000-0000-0000-0000000000a1'; sa uuid := '25800000-0000-0000-0000-0000000000a2'; real_club uuid := '25800000-0000-0000-0000-00000000c1b0';
-  yr int := extract(year from now() at time zone 'America/New_York')::int; j jsonb := '{}'::jsonb; stat record;
+  yr int := extract(year from current_date)::int; /* 212.218: the year of the games above, which are dated current_date */ j jsonb := '{}'::jsonb; stat record;
 begin
   perform pg_temp.as_admin_identity(sa);
   j := j || jsonb_build_object(
