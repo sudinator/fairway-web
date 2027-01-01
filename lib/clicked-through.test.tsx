@@ -85,6 +85,34 @@ const row = (g: string, i: number, o: object = {}) => ({ id: `${g}-p${i}`, game_
   ok(["Vik", "Raj"].every((n) => !/No team/.test([...s.el.querySelectorAll("[data-scramble-player]")].find((x) => (x.textContent || "").includes(n))?.querySelector("select")?.selectedOptions[0]?.textContent || "")), "Vik and Raj still play along"); s.unmount();
   await resume(cupSeed([{ a: ["u1", "u3"], b: ["u4", "u6"] }], ["u2", "u5"])); ok(teams() === "Amit+Raj v Ken+Omar" && !!s.el.querySelector("[data-captains-reset]"), `the captains changed theirs meanwhile: theirs, and it says so (${teams()})`); s.unmount();
 
+  // 212.221: straight from Game to Review, without opening Teams; the members quick, slow, or only at the second try (cold review: on a slow signal the captains' matchups were lost)
+  const plan4 = { matches: [{ n: 1, a: ["u1", "u5"], b: ["u4", "u6"] }], play_along: [], absent: [], a_confirmed_at: day, b_confirmed_at: day } as any, plan1 = { ...plan4, matches: [{ n: 1, a: ["u1"], b: ["u4"] }, { n: 2, a: ["u5"], b: ["u6"] }] } as any;
+  const four = ["u1", "u5", "u4", "u6"], tail = (e: Element) => (e.textContent || "").slice(-420), madeOf = (x: any) => (x?.p_foursomes?.length ? x.p_foursomes.map((f: any) => `${[...f.a].sort().join("+")} v ${[...f.b].sort().join("+")}`) : (x?.p_game?.pairings ?? []).map((m: any) => `${m.a} v ${m.b}`)).join(" | ");
+  for (const [f, pl, want] of [["fourball", plan4, "u1+u5 v u4+u6"], ["match", plan1, "u1 v u4 | u5 v u6"]] as const) for (const how of ["quick", "slow", "second try"] as const) {
+    seed(); let sent: any = null; db.rpcs.create_game_complete = (a: any) => { sent = a; return { id: "new", code: "1" }; };
+    let late = how === "slow"; if (how === "slow") db.rpcs.group_roster = () => new Promise((r) => { const w = () => (late ? setTimeout(w, 0) : r(roster())); w(); }) as any;
+    if (how === "second try") db.fault = (q) => (/group_roster|group_members/.test(q.label) ? "refused" : null);
+    s = await cg({ ...cupSeed([]), memberIds: four, rosterIds: four, gameType: f, lineup: planToLineup(pl, f, ["u1", "u5"], ["u4", "u6"]), competitionSession: { sessionId: "s", competitionId: "c", name: "Day 1", sessionOrder: 1, format: f, playDate: day, pointsPerMatch: 1, plannedMatchCount: pl.matches.length } });
+    await tap(/Review$/, s.el); await settle(20); if (how !== "quick") ok(!sent, `${f}, ${how}: waiting`); late = false; if (how === "second try") { db.fault = null; await tap(/^(Retry|Try again)$/, s.el); } await settle(40);
+    ok(!/on a team yet|in a group yet|so far/.test(s.el.textContent || ""), `${f}, ${how}: Review has the captains' matchups (${tail(s.el)})`);
+    await tap(/^Create game$/, s.el); await answer(true); ok(madeOf(sent) === want, `${f}, ${how}: created as they set them (${madeOf(sent)} ${JSON.stringify(sent)?.slice(0, 200)})`); s.unmount();
+  }
+
+  // 212.221: what a list leaves out (owner, Jan 1: "it seems like the workflows are clicking through but not checking for logic"): with somebody who shouldn't be there, always
+  const opts = (sel: Element | null | undefined) => [...((sel as HTMLSelectElement | null)?.options ?? [])].map((o) => o.textContent).join(", ");
+  seed({ u2: "in", u3: "in", u5: "maybe", u6: "out" }); await fromTee(); s = await cg(made); await tap(/Players/, s.el); const hostSel = () => [...s.el.querySelectorAll("select")].find((x) => /Guest of/.test(opts(x)));
+  ok(opts(hostSel()) === "Guest of Raj, Guest of Vik", `a guest's host is one of the players, not the whole club, nor an organizer who isn't playing (${opts(hostSel())})`);
+  const put = async (ph: string, v: string) => { const i = [...s.el.querySelectorAll("input")].find((x) => x.placeholder === ph)!; await act(async () => { Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(i, v); i.dispatchEvent(new window.Event("input", { bubbles: true })); }); await settle(); };
+  await put("Guest name", "Gus"); await put("Handicap index", "12"); await tap(/^\+ Add guest$/, s.el); ok(/guest of Raj/.test(s.el.textContent || ""), "and the host shown is the host saved"); s.unmount();
+  const contest = async (extra: object[], me: object | null) => { seed(); Object.assign(db.tables, { games: [game("gq", "Pin game")], game_players: [...(me ? [row("gq", 1, me)] : []), row("gq", 2), row("gq", 3, { plays_along: true }), row("gq", 4, { no_show: true }), ...extra],
+    game_contests: [{ id: "c1", game_id: "gq", kind: "ctp", label: "Closest", holes: [3], unit: "ft_in", better: "low", created_at: day }], game_contest_entries: [{ id: "e1", contest_id: "c1", hole: 3, player_id: "u3", player_name: "Raj", value: 10, voided: false }, { id: "e2", contest_id: "c1", hole: 3, player_id: "u2", player_name: "Vik", value: 50, voided: false }] });
+    await act(async () => { await checkScoringDevice(require("@/lib/supabase").createClient(), "u1"); }); s = await open(room("gq")); };
+  await contest([{ ...row("gq", 9), user_id: null, is_guest: true, display_name: "Gus" }, { ...row("gq", 8), user_id: null, is_guest: true, display_name: "Gil", plays_along: true }], {});
+  ok(/— Vik/.test(s.el.textContent || "") && !/— Raj/.test(s.el.textContent || ""), "a closer ball by somebody who plays along doesn't lead the contest");
+  await tap(/^Log$/, s.el); const whoSel = () => [...document.querySelectorAll("select")].find((x) => /Vik/.test(opts(x)) && !/Guest of/.test(opts(x)));
+  ok(opts(whoSel()) === "Me (Amit), Vik, Gus (guest)", `a side contest result is for the players in the game (${opts(whoSel())})`); s.unmount();
+  await contest([], null); await tap(/^Log$/, s.el); ok(opts(whoSel()) === "Vik", `an organizer who isn't playing can't log one for himself (${opts(whoSel())})`); s.unmount();
+
   // 5. making new matchups in Manage Game asks before it replaces the ones there
   const fs = [{ id: "match-1", name: "Match 1", a: ["u1", "u3"], b: ["u2", "u4"] }];
   for (const f of ["scramble", "fourball", "match"]) {

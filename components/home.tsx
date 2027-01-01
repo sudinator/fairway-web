@@ -22,6 +22,7 @@ import { write } from "@/lib/db-write";
 import { Toaster, notifyInfo, notifyError } from "@/components/toast";
 import { signOutSafely } from "@/lib/sign-out";
 import { loadDraft, clearDraft, sameDraftRound, personalRoundFingerprint, personalDraftIsPending, draftHasScores, clearActiveGame, loadGameSnapshot, shouldResumeGame } from "@/lib/draft";
+import { STAY_HOME } from "@/components/crash-page";
 import { loadActiveGame, saveAppBootCache, loadAppBootCache, loadEditorDraft, loadActiveCourseEdit } from "@/lib/draft";
 import { btn, Wordmark, inputStyle, Eyebrow } from "@/components/ui";
 import { IsThisYou, WaitingForApproval, AccountUnavailable, type AccountGateState } from "@/components/account-gate";
@@ -162,7 +163,6 @@ function ViewportDiag() {
 }
 
 export function Home({ session }: { session: any }) {
-  const scoringDevice = usePrimaryScoringDevice(session.user.id);
   const [rounds, setRounds] = useState<Round[]>([]);
   const [badgeSync, setBadgeSync] = useState(0);
   const [dbInProgress, setDbInProgress] = useState<Round | null>(null);
@@ -177,6 +177,8 @@ export function Home({ session }: { session: any }) {
   const [profile, setProfile] = useState<any>(null);
   // 208.0: a new or held account sees a gate screen before anything loads (components/account-gate).
   const [accountGate, setAccountGate] = useState<AccountGateState | null>(null);
+  // 212.221: an account that can't come in (rejected, merged, suspended, waiting) doesn't ask to be the scoring phone; it asked every 20 seconds and was refused
+  const scoringDevice = usePrimaryScoringDevice(accountGate || profile?.banned ? "" : session.user.id);
   const [groups, setGroups] = useState<AppGroup[]>([]);
   const [activeGroupId, setActiveGroupId] = useState<string | null>(null);
   const [groupsLoading, setGroupsLoading] = useState(true);
@@ -392,6 +394,8 @@ export function Home({ session }: { session: any }) {
   // Priority: an active (still-being-played) game → this device's round draft → the server's in-progress round.
   useEffect(() => {
     if (resumeChecked || scoringDevice === "checking" || !activeGameChecked) return;
+    // 212.221: sent here by the page a broken screen shows: open on Home, don't go back into what broke. Nothing is forgotten
+    try { if (window.sessionStorage.getItem(STAY_HOME)) { window.sessionStorage.removeItem(STAY_HOME); setResumeChecked(true); return; } } catch { /* as usual */ }
     // A deep link (a game, a tee time, a Cup) takes priority over resuming a round/game.
     if (deepGameCode || openGameId || deepTeeId || deepCup || openCupId || parseScoreCorrection(window.location.search)) { setResumeChecked(true); return; }
     // If the user was in a game room, reopen the Games tab so it can restore the room.

@@ -1442,22 +1442,24 @@ function AdminCourseData({ onOpenCourses }: { onOpenCourses?: () => void }) {
     }
   };
   const openDetails = async (r: AdminCourseRow, keepOpen = false) => {
-    if (open[r.course_id] && !keepOpen) { setOpen((o) => { const n = { ...o }; delete n[r.course_id]; return n; }); return; }
+    if (open[r.course_id] && !keepOpen) { setOpen((o) => { const n = { ...o }; delete n[r.course_id]; return n; }); return false; }
     const got = await mustAll([
       supabase.from("course_freshness").select("diff, has_changes, status, revision").eq("course_id", r.course_id).maybeSingle(),
       // bounded: function returns at most 100 (latest checks)
       r.provider_id ? supabase.rpc("admin_course_check_log", { p_provider_id: r.provider_id, p_limit: 20 }) : Promise.resolve({ data: [] as CheckLogRow[], error: null }),
     ]).catch((e: Error) => { notifyError(failureMessage(`Couldn't load the details of "${r.course_name}"`, e)); return null; });
-    if (!got) return;
+    if (!got) return false;
     const [cf, log] = got;
     // The revision shown here is the one an approval applies (0183): what the admin saw, nothing newer.
     setOpen((o) => ({ ...o, [r.course_id]: { diff: cf?.has_changes && (cf?.diff as any)?.hasChanges ? (cf.diff as FreshnessDiff) : null, log: (log || []) as CheckLogRow[], revision: (cf as any)?.revision ?? null } }));
+    return true;
   };
   const apply = async (r: AdminCourseRow) => {
+    // 212.221: the changes first, then the question. It asked, and after the yes said to open the details
+    if ((open[r.course_id] as any)?.revision == null) { if (await openDetails(r, true)) say(r.course_id, "Look through the changes below, then tap Update stored course again."); return; }
     if (!(await askConfirm(`Update "${r.course_name}" with the GolfCourseAPI data for everyone?${r.corrected ? "\n\nThis course carries hand corrections; updating replaces the whole stored record with the provider's version." : ""}`))) return;
     setBusy(r.course_id);
     const revision = (open[r.course_id] as any)?.revision;
-    if (revision == null) { setBusy(null); say(r.course_id, "Open the details and review the changes before applying."); return; }
     const { error } = await supabase.rpc("apply_course_freshness", { p_course_id: r.course_id, p_revision: revision });
     say(r.course_id, error ? `Couldn't update: ${error.message}` : "Stored course now matches the provider.");
     setBusy(null); await load(); await openDetails(r, true);
@@ -1589,7 +1591,7 @@ function AdminPushDeliveries() {
 type SignupRow = { user_id: string; display_name: string | null; email: string | null; signed_up_at: string; last_sign_in: string | null; clubs: string | null; first_club_at: string | null };
 const fmtDay = (iso: string | null | undefined) => iso ? new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "—";
 
-function AdminPanel({ user, showAnalytics = true }: { user: any; showAnalytics?: boolean }) {
+function AdminPanel({ user, showAnalytics = true, onOpenGame }: { user: any; showAnalytics?: boolean; onOpenGame?: (gameId: string) => void }) {
   // When each member signed up for BNN (auth.users.created_at, via admin_member_signups 0165) and
   // when they joined each club. One call; keyed by user id for the player rows below.
   const [signups, setSignups] = useState<SignupRow[] | null>(null);
@@ -1732,7 +1734,7 @@ function AdminPanel({ user, showAnalytics = true }: { user: any; showAnalytics?:
   };
 
   if (scoringFor) {
-    return <AdminScoreEditor admin={user} player={scoringFor} onBack={() => setScoringFor(null)} />;
+    return <AdminScoreEditor admin={user} player={scoringFor} onBack={() => setScoringFor(null)} onOpenGame={onOpenGame} />;
   }
 
   return (
@@ -2122,7 +2124,7 @@ export function NotificationsScreen({ user, onNavigate }: { user: any; onNavigat
 // ================= Admin score editor =================
 // Lets an admin browse a player's rounds and edit hole scores/putts.
 // Saving notifies both the player and the admin.
-function AdminScoreEditor({ admin, player, onBack }: { admin: any; player: any; onBack: () => void }) {
+function AdminScoreEditor({ admin, player, onBack, onOpenGame }: { admin: any; player: any; onBack: () => void; onOpenGame?: (gameId: string) => void }) {
   const primary = useScoringDevice() === "primary";
   const [rounds, setRounds] = useState<Round[] | null>(null);
   const [editing, setEditing] = useState<Round | null>(null);
@@ -2171,7 +2173,7 @@ function AdminScoreEditor({ admin, player, onBack }: { admin: any; player: any; 
   const setHole = (i: number, patch: Partial<Hole>) => { if (isPrimaryScoringDevice()) setHoles((hs) => hs.map((h, j) => (j === i ? { ...h, ...patch } : h))); };
 
   const saveRound = async () => {
-    if (!editing || !isPrimaryScoringDevice()) return;
+    if (!editing || editing.game_id || !isPrimaryScoringDevice()) return;
     setSaving(true); setMsg(null);
     try {
       for (const h of holes) {
@@ -2211,9 +2213,18 @@ function AdminScoreEditor({ admin, player, onBack }: { admin: any; player: any; 
           <button style={btn(false)} onClick={() => setEditing(null)}>‹ Back</button>
           <div style={{ color: C.cream, fontFamily: "Georgia, serif", fontSize: 20 }}>Admin edit · {player.display_name}</div>
         </div>
+        {/* 212.221: a round from a game is corrected in the game, which keeps the result, the card and the round the same. Changed here, the round said 9 and the game still said 4 */}
+        {editing.game_id ? (
+          <div data-from-game style={{ background: C.greenLight, borderRadius: 12, padding: "13px 16px", marginTop: 10 }}>
+            <div style={{ color: C.cream, fontSize: 13, lineHeight: 1.5 }}>This round came from a game. Correct its scores in the game, so the result and the round stay the same.</div>
+            <div style={{ color: C.sage, fontSize: 12, lineHeight: 1.5, marginTop: 4 }}>In the game: Need to fix a score? → Correct scores. When you are done, post the corrected rounds.</div>
+            {onOpenGame ? <button type="button" style={{ ...btn(true), fontSize: 13, minHeight: 44, width: "100%", marginTop: 10 }} onClick={() => onOpenGame(editing.game_id!)}>Open the game</button> : null}
+          </div>
+        ) : (
         <div style={{ background: C.danger, color: "#F6DEDB", borderRadius: 10, padding: "8px 12px", marginTop: 10, fontSize: 12 }}>
           ⚠ Admin mode — you are editing another player's official scores. They will be notified.
         </div>
+        )}
         <div style={{ color: C.sage, fontSize: 13, marginTop: 10 }}>{editing.course}{editing.tee_name ? ` · ${editing.tee_name}` : ""} · {fmtDate(editing.played_at)}</div>
         {(() => {
           // Manual course handicap for a ROUND (0154). Labelled with the round's own hole count: the
@@ -2263,10 +2274,10 @@ function AdminScoreEditor({ admin, player, onBack }: { admin: any; player: any; 
                   <div style={{ color: C.ink, fontWeight: 800, fontSize: 15 }}>{h.hole_number}</div>
                   <div style={{ textAlign: "center", color: C.parBlue, fontWeight: 700 }}>{h.par}</div>
                   <div style={{ textAlign: "center" }}>
-                    <NumPicker value={h.strokes} from={1} to={maxHoleScore(h.par)} onChange={(v) => setHole(i, { strokes: v })} width={52} />
+                    {editing.game_id ? <span style={{ color: C.ink, fontWeight: 700, fontSize: 15 }}>{h.strokes ?? "–"}</span> : <NumPicker value={h.strokes} from={1} to={maxHoleScore(h.par)} onChange={(v) => setHole(i, { strokes: v })} width={52} />}
                   </div>
                   <div style={{ textAlign: "center" }}>
-                    <NumPicker value={h.putts} from={0} to={h.strokes && h.strokes > 0 ? Math.min(h.strokes, 6) : 6} onChange={(v) => setHole(i, { putts: v })} width={52} />
+                    {editing.game_id ? <span style={{ color: C.ink, fontSize: 15 }}>{h.putts ?? "–"}</span> : <NumPicker value={h.putts} from={0} to={h.strokes && h.strokes > 0 ? Math.min(h.strokes, 6) : 6} onChange={(v) => setHole(i, { putts: v })} width={52} />}
                   </div>
                 </div>
                 {subtotalAfter && (
@@ -2295,8 +2306,8 @@ function AdminScoreEditor({ admin, player, onBack }: { admin: any; player: any; 
         </div>
         {msg && <div style={{ color: C.gold, fontSize: 12, marginTop: 8 }}>{msg}</div>}
         <div style={{ display: "flex", gap: 10, marginTop: 14 }}>
-          <button style={btn(false)} onClick={() => setEditing(null)}>Cancel</button>
-          <button style={{ ...btn(true), opacity: saving ? 0.62 : 1 }} disabled={saving || !primary} onClick={saveRound}>{saving ? "Saving…" : "Save changes"}</button>
+          <button style={btn(false)} onClick={() => setEditing(null)}>{editing.game_id ? "Close" : "Cancel"}</button>
+          {editing.game_id ? null : <button style={{ ...btn(true), opacity: saving ? 0.62 : 1 }} disabled={saving || !primary} onClick={saveRound}>{saving ? "Saving…" : "Save changes"}</button>}
         </div>
       </div>
     );
@@ -2937,7 +2948,7 @@ export function AdminHome({ user, profile, activeGroupName, activeGroupRole, onG
       case "activity": title = "Activity log"; panel = <ActivityTab />; break;
       case "oversight": title = "Clubs oversight"; panel = <AdminGroupsTab user={user} onEnterGroup={onEnterGroup} onExitGroup={onExitGroup} onGroupsChanged={onGroupsChanged} />; break;
       case "users": title = "Users"; panel = <AdminUsersTab user={user} isOwner={!!profile?.is_owner} />; break;
-      case "players": title = "Player admin"; panel = <AdminPanel user={user} showAnalytics={false} />; break;
+      case "players": title = "Player admin"; panel = <AdminPanel user={user} showAnalytics={false} onOpenGame={onOpenGame} />; break;
       case "coursedata": title = "Course data"; panel = <AdminCourseData onOpenCourses={() => onGoto("courses")} />; break;
       case "feedback": title = "Feedback"; panel = <AdminFeedbackTab />; break;
       case "sandbaggers": title = "Sandbaggers & standout watch"; panel = <><AdminSandbaggers /><div style={{ marginTop: 22 }}><Eyebrow>STANDOUT WATCH</Eyebrow><div style={{ marginTop: 8 }}><AdminStandoutWatch /></div></div></>; break;
@@ -2964,7 +2975,7 @@ export function AdminHome({ user, profile, activeGroupName, activeGroupRole, onG
           {tierHead("Club admin", (activeGroupName || "This club").toUpperCase(), false, "Scoped to the club you're in. Any admin of this club sees this.")}
           {grid(<>
             <Card icon="👥" name="Members" cap="Handicaps, roles, add / remove players" onClick={() => onGoto("players")} />
-            <Card icon="⚙️" name="Club settings" cap="Name, default club, invite links" onClick={() => onGoto("groups")} />
+            <Card icon="⚙️" name="Club settings" cap="Name, invite links" onClick={() => onGoto("groups")} />
           </>)}
         </>
       )}
@@ -3121,17 +3132,6 @@ export function AdminGroupsTab({ user, onEnterGroup, onExitGroup, onGroupsChange
     } finally { setBusy(null); }
   };
 
-  const setDefault = async (g: any) => {
-    if (!(await askConfirm(`Make "${g.name}" the app's default club? New or stranded users (and their untagged rounds) will land here. This replaces any current default.`))) return;
-    setBusy(g.group_id);
-    try {
-      const { error } = await supabase.rpc("admin_set_default_group", { p_group: g.group_id });
-      if (error) { notifyError(failureMessage("Couldn't set default", error)); return; }
-      await logActivity(supabase, { actor_id: user.id, actor_name: user.email || "Master admin", action: "group_set_default", group_id: g.group_id, summary: `Set "${g.name}" as the default group` });
-      await load();
-    } finally { setBusy(null); }
-  };
-
   const wipeGroup = async (g: any) => {
     const typed = (await askText(`Wipe ALL data in test club "${g.name}"? This deletes its games, rounds and money ledger but KEEPS the club and its members. Type the club name to confirm:`));
     if (typed == null) return;
@@ -3142,7 +3142,7 @@ export function AdminGroupsTab({ user, onEnterGroup, onExitGroup, onGroupsChange
       if (error) { notifyError(failureMessage("Couldn't wipe", error)); return; }
       if (data === "wiped") {
         await logActivity(supabase, { actor_id: user.id, actor_name: user.email || "Master admin", action: "group_wiped", group_id: g.group_id, summary: `Wiped test club "${g.name}" data` });
-        notifyError(`Wiped all data in "${g.name}".`);
+        notifyInfo(`Wiped all data in "${g.name}".`);
         await load();
         if (onGroupsChanged) await onGroupsChanged();
       } else if (data === "not_test") notifyError("Refused — this isn't a test club.");
@@ -3157,13 +3157,14 @@ export function AdminGroupsTab({ user, onEnterGroup, onExitGroup, onGroupsChange
       const { error } = await supabase.rpc("admin_revoke_group_invites", { p_group: g.group_id });
       if (error) { notifyError(failureMessage("Couldn't revoke", error)); return; }
       await logActivity(supabase, { actor_id: user.id, actor_name: user.email || "Master admin", action: "group_invites_revoked", group_id: g.group_id, summary: `Revoked invite links for "${g.name}"` });
+      notifyInfo(`The invite links for "${g.name}" no longer work.`);
     } finally { setBusy(null); }
   };
 
   const doMerge = async (src: any) => {
     const target = (rows || []).find((r) => r.group_id === mergeTo);
     if (!target) return;
-    if (!(await askConfirm(`Merge "${src.name}" INTO "${target.name}"? All of "${src.name}"'s members, rounds and games move into "${target.name}", then "${src.name}" is deleted. This can't be undone.`))) return;
+    if (!(await askConfirm(`Merge "${src.name}" INTO "${target.name}"? "${src.name}"'s members, rounds, games and courses move into "${target.name}". Its tee times, Ryder Cups, Buckets, expenses and payments do NOT move: they are deleted with "${src.name}". This can't be undone.`))) return;
     setBusy(src.group_id);
     try {
       const { error } = await supabase.rpc("admin_merge_group", { p_source: src.group_id, p_target: mergeTo });
@@ -3179,7 +3180,7 @@ export function AdminGroupsTab({ user, onEnterGroup, onExitGroup, onGroupsChange
     <div>
       <Eyebrow>★ OVERSIGHT · ALL CLUBS</Eyebrow>
       <div style={{ color: C.sage, fontSize: 12, marginTop: 8 }}>
-        Every group in Birdie Num Num, most recent activity first. Archiving hides a stale or abusive group from members&apos; pickers — it&apos;s reversible and deletes nothing. Counts are read-only; deeper tools arrive in later phases.
+        Every group in Birdie Num Num, most recent activity first. Archiving hides a stale or abusive group from members&apos; pickers — it&apos;s reversible and deletes nothing.
       </div>
       <div style={{ display: "flex", gap: 6, marginTop: 12, flexWrap: "wrap" }}>
         {(["active", "archived", "all"] as const).map((f) => (
@@ -3200,7 +3201,6 @@ export function AdminGroupsTab({ user, onEnterGroup, onExitGroup, onGroupsChange
           <div key={g.group_id} style={{ background: C.greenLight, borderRadius: 12, padding: "12px 14px", marginTop: 8, opacity: archived ? 0.62 : 1 }}>
             <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
               <div style={{ color: C.cream, fontWeight: 800, fontSize: 15 }}>{g.name}</div>
-              {g.is_default && <span style={{ color: C.gold, fontSize: 11, fontWeight: 800, textTransform: "uppercase" }}>★ default</span>}
               {archived && <span style={{ color: C.sage, fontSize: 11, fontWeight: 700, textTransform: "uppercase" }}>· archived</span>}
               <div style={{ flex: 1 }} />
               {g.my_support ? (
@@ -3230,12 +3230,6 @@ export function AdminGroupsTab({ user, onEnterGroup, onExitGroup, onGroupsChange
                 style={{ background: "transparent", color: C.sage, border: `1px solid ${C.borderCard}`, borderRadius: 8, fontSize: 11, fontWeight: 700, padding: "9px 10px", cursor: "pointer", opacity: busy === g.group_id ? 0.62 : 1 }}>
                 Merge…
               </button>
-              {!g.is_default && (
-                <button disabled={busy === g.group_id} onClick={() => setDefault(g)}
-                  style={{ background: "transparent", color: C.sage, border: `1px solid ${C.borderCard}`, borderRadius: 8, fontSize: 11, fontWeight: 700, padding: "9px 10px", cursor: "pointer", opacity: busy === g.group_id ? 0.62 : 1 }}>
-                  Set as default
-                </button>
-              )}
               <button disabled={busy === g.group_id} onClick={() => delGroup(g)}
                 style={{ background: "transparent", color: C.overRedDark, border: `1px solid ${C.birdie}`, borderRadius: 8, fontSize: 11, fontWeight: 700, padding: "9px 10px", cursor: "pointer", opacity: busy === g.group_id ? 0.62 : 1 }}>
                 Delete group
@@ -3253,7 +3247,7 @@ export function AdminGroupsTab({ user, onEnterGroup, onExitGroup, onGroupsChange
                 <select value={mergeTo} onChange={(e) => setMergeTo(e.target.value)}
                   style={{ ...inputStyle, width: "auto", fontSize: 12, padding: "4px 10px" }}>
                   <option value="">Select target…</option>
-                  {(rows || []).filter((r) => r.group_id !== g.group_id).map((r) => (
+                  {(rows || []).filter((r) => r.group_id !== g.group_id && r.status === "active").map((r) => (
                     <option key={r.group_id} value={r.group_id}>{r.name}</option>
                   ))}
                 </select>

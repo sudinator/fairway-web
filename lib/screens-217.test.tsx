@@ -5,7 +5,7 @@ import { renderScreen, ok, report } from "./screen-harness";
 import * as React from "react"; import { act } from "react";
 import { TeeTimes } from "@/components/tee-times"; import { Competitions } from "@/components/competitions";
 import { ScoreHistory } from "@/components/game/scoring-views"; import { GameRow } from "@/components/game/game-list"; import { ConfirmHost } from "@/components/confirm";
-import { cupTeeTimeQuestion } from "@/lib/cup-tee-time"; import { gameRowSummary } from "@/lib/game-list-summary"; import { handOverBackup } from "@/lib/draft";
+import { cupTeeTimeQuestion, sessionTeeTimes } from "@/lib/cup-tee-time"; import { gameRowSummary } from "@/lib/game-list-summary"; import { handOverBackup } from "@/lib/draft";
 import type { Game, Player } from "@/lib/game-types";
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true; console.warn = () => {}; console.error = () => {};
 const settle = async (n = 10) => { for (let i = 0; i < n; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
@@ -59,16 +59,20 @@ const seed = () => {
   ok(body().includes("Make this a Ryder Cup tee time?") && body().includes("Raj Mehta, and Vik's guest Sam Lee, will be taken off. Vik and Raj will be told."), `asked first (${body().slice(-500)})`);
   await tap(document, /^Cancel$/); ok(db.tables.tee_times[0].competition_id === null, "No leaves it as it was");
   await tap(document, /^Save/); await tap(document, /^Make it a Ryder Cup tee time$/); ok(db.tables.tee_times[0].competition_id === "c", "Yes makes it the Cup's"); s.unmount();
-  // ── picked for a session ──
-  seed(); db.tables.competition_sessions = []; db.tables.tee_times[0].competition_id = null; db.tables.competition_players = db.tables.competition_players.filter((p: any) => p.user_id !== "u4");
-  db.tables.tee_time_rsvps.push({ id: "r9", tee_time_id: "tt", user_id: "u4", choice: "in", guest_names: [], signup_order: 9 });
+  // ── a session is made from this Cup's own tee times only (212.221) ──
+  const tt0 = (o: object) => ({ ...db.tables.tee_times[0], game_id: null, ...o }), far = "2099-06-01";
+  seed(); db.tables.competition_sessions = [];
+  db.tables.tee_times = [tt0({ id: "tt", seq: 2704, competition_id: "c", play_date: far }), tt0({ id: "club", seq: 2703, competition_id: null, play_date: far }), tt0({ id: "inv", seq: 2702, competition_id: null, invite_only: true, game_id: "gm", play_date: far }),
+    tt0({ id: "done", seq: 2701, competition_id: "c", game_id: "gm", play_date: far }), tt0({ id: "old", seq: 2699, competition_id: "c", play_date: "2020-06-01" }), tt0({ id: "other", seq: 2698, competition_id: "c2", play_date: far })];
   const c = renderScreen(<><Competitions activeGroupId="g" user={{ id: "u1" } as any} canManage isSystemAdmin={false} selectedId="c" onSelected={nop} onOpenGame={nop} onCreateGame={nop} /><ConfirmHost /></>); await settle(14);
   await tap(c.el, /Add session|Add a session|\+ Session/i); const sel = c.el.querySelector("[data-session-tee-time]") as HTMLSelectElement;
+  same([...sel.options].map((o) => o.value).join(","), ",tt");
   const choose = async (el: HTMLSelectElement, v: string) => { await act(async () => { Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value")!.set!.call(el, v); el.dispatchEvent(new Event("change", { bubbles: true })); }); await settle(); };
   await choose(sel, "tt"); await choose([...c.el.querySelectorAll("select")].find((x) => [...x.options].some((o) => o.value === "fourball"))!, "match");
-  const SAVE = /^Add to Ryder Cup schedule$/;
-  await tap(c.el, SAVE); ok(body().includes("Make this a Ryder Cup tee time?") && body().includes("Ken Cole will be taken off. Ken will be told."), `the same question there (${body().slice(-400)})`);
-  await tap(document, /^Cancel$/); ok(db.tables.competition_sessions.length === 0, "No adds nothing"); await tap(c.el, SAVE); await tap(document, /^Make it a Ryder Cup tee time$/); ok(db.tables.competition_sessions.length === 1 && db.tables.competition_sessions[0].tee_time_id === "tt", "Yes adds the session"); c.unmount();
+  await tap(c.el, /^Add to Ryder Cup schedule$/); ok(!body().includes("Make this a Ryder Cup tee time?") && db.tables.competition_sessions.length === 1 && db.tables.competition_sessions[0].tee_time_id === "tt", "it is the Cup's already: nothing to ask"); c.unmount();
+  const T = (id: string, competition_id: string | null, play_date = "2027-01-27", game_id: string | null = null) => ({ id, competition_id, play_date, game_id }), pick = (o: object) => sessionTeeTimes([T("a", "c"), T("b", null), T("d", "c", "2027-01-26"), T("e", "c", "2027-02-20", "g1"), T("f", "c")], { cupId: "c", taken: new Set(["f"]), today: "2027-01-27", ...o }).map((t) => t.id).join("");
+  same(pick({}), "a");   // e: its game is finished (or being played), though its date is weeks away (owner, Jan 1)
+  same(pick({ keep: "b" }), "ab"); same(pick({ keep: "e" }), "ae");   // editing a session keeps its own, whatever it is
   // ── the Games list, and a reset in the history ──
   const row = (o: object, me: string) => { seed(); const g = { ...db.tables.games[0], ...o } as Game; const x = renderScreen(<GameRow g={g} summary={gameRowSummary(g, db.tables.game_players as Player[], me, null, null)} onOpen={nop} />); const el = x.el.querySelector("[data-not-playing]") as HTMLElement | null, out = el ? [el.textContent, !!el.closest("[data-game-result]"), el.style.fontSize].join("|") : "-"; x.unmount(); return out; };
   same(row({ status: "ended" }, "u1"), "Didn't play|true|14px"); same(row({}, "u1"), "You're not playing|false|12px"); same(row({ status: "ended" }, "u2"), "-"); same(row({ status: "ended", game_type: "scramble" }, "u1"), "Didn't play|true|14px");

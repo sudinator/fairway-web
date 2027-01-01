@@ -1,5 +1,5 @@
 {
-  "total": 449040,
+  "total": 449073,
   "suites": {
     "(unnamed suites)": 522,
     "add player blocked": 4,
@@ -54,7 +54,8 @@
     "finish-gaps": 18,
     "format picker": 29,
     "format rules": 34,
-    "found by clicking through": 28,
+    "found by clicking": 12,
+    "found by clicking through": 49,
     "game comparison handicap": 90,
     "game list summary": 28,
     "game type coverage": 126,

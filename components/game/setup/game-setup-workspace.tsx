@@ -375,7 +375,7 @@ export function GameSetupWorkspace({
             onClearGroups={onClearGroups} clearGroupsBlocked={(() => { const d = decideSetupChange({ game, players, action: { type: "clear_groups" } } as never); return d.decision === "block" ? (d as { reason?: string }).reason ?? null : null; })()} onSetTeamGroupSlot={onSetTeamGroupSlot} onSetAltShotFirstDriver={onSetAltShotFirstDriver} onSetTrifectaPairing={onSetTrifectaPairing} getTeeGroupPolicy={getTeeGroupPolicy} onSaveScramble={onSetScrambleTeams} onRandomize={onRandomizeGroups} canRandomize={canRandomize} randomizeReason={randomizeReason} randomizing={randomizing} overflowIds={groupOverflow} />}
           {setupTab === "matchups" && (isScramble
             ? <div style={cardStyle}><ScrambleTeamsBuilder game={game} players={players} readOnly={anyScores || !onSetScrambleTeams} askFirst onSave={(g) => onSetScrambleTeams?.(g)} /></div>
-            : <div style={{ ...cardStyle, color: C.sage, fontSize: 12 }}>Build and review matchups below. The existing matchup editor is unchanged.</div>)}
+            : <div style={{ ...cardStyle, color: C.sage, fontSize: 12 }}>Build and review matchups below.</div>)}
         </>
       )}
 

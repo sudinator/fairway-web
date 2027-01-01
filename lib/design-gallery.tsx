@@ -167,7 +167,7 @@ add("11e-teams-groups-captains", <ScrambleTeamsBuilder game={capsGame} players={
   ];
   add("14c-create-review-ready", steps("review", <OneStepReview lines={lines} problem={null} busy={false} onCreate={noop} onCreateLater={noop} onCancel={noop} />));
   add("14d-create-review-blocked", steps("review", <OneStepReview lines={lines.map((l) => (l.label === "Teams" ? { ok: false, label: "Teams", value: "Karan Patel isn't on a team" } : l))}
-    problem="Put every player on a team before creating the game — or create now and finish later." busy={false} onCreate={noop} onCreateLater={noop} onCancel={noop} />, false));
+    problem="Put every player on a team before creating the game — or save it as a draft and finish later." busy={false} onCreate={noop} onCreateLater={noop} onCancel={noop} />, false));
 // 212.44 (owner, Oct 26): the four-ball Teams step TODAY (Manage Game's full team editor) v a COMPACT editor — the same
 // 8 players, teams and 2 v 2 groups, as whole screens.
 {

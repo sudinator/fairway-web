@@ -31,3 +31,10 @@ export async function readCupTeeTimeQuestion(supabase: ReturnType<typeof createC
   const names = new Map((members || []).map((m) => [m.id, m.display_name || "a member"]));
   return cupTeeTimeQuestion((rsvps || []) as FieldRsvp[], new Set(((roster || []) as { user_id: string }[]).map((r) => r.user_id)), (id) => names.get(id) || "a member", p.me);
 }
+
+/** 212.221 (owner, Jan 1: "I should only see #2704 since that is the eligible Ryder Cup matchup"): the tee times a Cup session can be made from. This
+ *  Cup's own, today or later, with no game yet, and not another session's. It listed the club's too, and ones already played. `keep` is the tee time of
+ *  the session being edited, always listed. A club tee time is made the Cup's on Tee Times (Edit, "A Cup"). */
+export function sessionTeeTimes<T extends { id: string; competition_id: string | null; play_date: string; game_id?: string | null }>(all: T[], o: { cupId: string; taken: ReadonlySet<string>; keep?: string | null; today: string }): T[] {
+  return all.filter((t) => t.id === o.keep || (t.competition_id === o.cupId && !t.game_id && t.play_date.slice(0, 10) >= o.today && !o.taken.has(t.id)));
+}

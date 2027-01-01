@@ -12,6 +12,7 @@ import React, { useEffect, useState, useCallback, useMemo, useRef } from "react"
 import { createClient } from "@/lib/supabase";
 import { gameRowSummary, type GameRowSummary } from "@/lib/game-list-summary";
 import { loadTeamRounds } from "@/lib/team-rounds";
+import { bringMyHandicap } from "@/lib/join-game";
 import { prepareRound } from "@/lib/round-prep";
 import { dedupeHoles, type Round } from "@/lib/golf";
 import { ContestsSection, ContestHoleChip } from "@/components/contests-view";
@@ -201,25 +202,6 @@ export function GameList({
         .eq("game_id", game.id)
         .eq("user_id", uid));
       if (!existing || !existing.length) {
-        // Borrow course rating/slope/tee from the ORGANIZER's row — they set the
-        // course and tee when creating the game, so their row always has these.
-        // Fall back to any player with a rating if the organizer row is missing.
-        const orgRow = await must(supabase
-          .from("game_players")
-          .select("rating,slope,tee_name")
-          .eq("game_id", game.id)
-          .eq("user_id", game.created_by)
-          .limit(1));
-        let ref: any = orgRow && orgRow[0] ? orgRow[0] : null;
-        if (!ref || ref.rating == null) {
-          const others = await must(supabase
-            .from("game_players")
-            .select("rating,slope,tee_name")
-            .eq("game_id", game.id)
-            .not("rating", "is", null)
-            .limit(1));
-          ref = others && others[0] ? others[0] : (ref || {});
-        }
         const n = game.holes_meta.length;
         const myAvatar: string | null = (await quiet(supabase.from("profiles").select("avatar_url").eq("id", uid).maybeSingle(), "a photo; initials show instead"))?.data?.avatar_url || null;
         const { error: e2 } = await supabase.from("game_players").insert({
@@ -230,14 +212,12 @@ export function GameList({
           ...GP_STATE_DEFAULTS,
           display_name: displayName,
           avatar_url: myAvatar,
-          rating: (ref as any).rating ?? null,
-          slope: (ref as any).slope ?? null,
-          tee_name: (ref as any).tee_name ?? null,
           scores: Array(n).fill(null),
           putts: Array(n).fill(null),
           fairways: Array(n).fill(null),
         });
         if (e2) throw e2;
+        await bringMyHandicap(supabase, game, uid);
       }
       onOpen(game.id);
     } catch (e: any) {

@@ -1,3 +1,26 @@
+## 212.221.270101 — what clicking through the rest of the app found (owner, Jan 1: "lets focus on all the others and fix them")
+**Two migrations: 0275_friction_rounds_open.sql, then 0276_side_contest_entries_in_the_game.sql**, before the app. Stacks on 212.220. Money and betting errors are not in it: they are on the Money list (owner: "we will address those later").
+- **Ryder Cup, Add session lists only this Cup's own tee times that are still to be played** (owner, Jan 1). It offered every club tee time from two days ago on, invite-only and finished ones too. A tee time whose game exists is never offered, even with a date in the future. To use a club tee time, make it the Cup's first: Tee Times, Edit, "A Cup".
+- **Every list BNN asks somebody to choose from was read for what it leaves out** (owner, Jan 1). Three more offered too much:
+  - Side contests: a result could be logged for somebody who plays along or didn't turn up, or by an organizer not playing for himself. Not offered, refused by the server (0276), and one logged earlier doesn't count: in the game, the recap, the e-mail or the season.
+  - Create a game and Manage Game, a guest's host: the whole club was offered, and an organizer who wasn't playing was the host unless changed. Now the players in the game.
+  - Admin, Clubs oversight, Merge into: archived clubs were offered. The question also said only that members, rounds and games move; it now says that tee times, Ryder Cups and Money do not, and are deleted.
+- **Save draft waits for the club's members to load.** On a slow signal it saved a game with nobody in it.
+- **Joining a game with a code** brings the member's own handicap and the game's tee. He had to type a handicap BNN knew, and if he skipped it he scored off zero. Somebody with no handicap in BNN is still asked.
+- **Ryder Cup game, straight to Review**: the Cup's teams and the captains' matchups are there without opening Teams first, and also when the members load slowly or at the second try. It said "8 players aren't on a team yet".
+- **Create a game, Review** says "or save it as a draft and finish later"; it said "create now" with that button greyed out.
+- **Admin, Player admin, Edit scores**: a round that came from a game shows its scores and opens the game, where Correct scores keeps the result and the round the same. Before, the round changed and the game didn't. A round the member logged himself is edited here as before.
+- **Admin, Friction review**: a duplicate or doubled-draft flag opens and can be cleared (0275). It had failed every time since 0092.
+- **Admin, Course data**: Update stored course shows the changes first, then asks.
+- **Admin, Clubs oversight**: Revoke invites says it is done; a wiped test club is no longer reported in red. "Set as default" and its tag are gone: since 208.0 nobody lands in a default club.
+- **A rejected sign-up** isn't told that his rounds and clubs are waiting under another account.
+- **When a screen breaks completely** there is a BNN page with Reload, Go to Home, the version and the reason, instead of a white browser page. The public pages have it too, without Go to Home.
+- **Go to Home on that page opens Home**, not the game or round that broke; nothing is lost.
+- An account that can't come in (rejected, merged, suspended, waiting) doesn't ask to be the scoring phone every 20 seconds.
+- "The existing matchup editor is unchanged", a note to a developer, is off the Teams & groups screen.
+- **Not changed: a new name stays off games already made.** It was logged as an error; it is the rule since 212.77 (0233), and its test says so.
+- Click paths for what had never been pressed (ci/clicks: organizer, money, bets, admin, admin-more, members). flow-money and flow-bets fail on the errors left on the Money list, on purpose.
+
 ## 212.220.270101 — "Couldn't load tee times" (owner, Dec 31, 11 p.m.)
 **No migration.** Use instead of 212.217 to 212.219.
 - **An invite-only tee time took down the whole Tee Times screen.** The list of invited members was sorted by a column it hasn't got, so the database refused it every time and Try again couldn't help. In the app since 212.179 (until 212.207 it failed without a word: nobody shown as invited).

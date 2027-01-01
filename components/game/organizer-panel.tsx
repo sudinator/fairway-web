@@ -250,7 +250,8 @@ export function OrganizerPanel({
   // that player appear to jump in the UI after a tee/handicap/team edit.
   const orderedPlayers = useMemo(() => [...players].sort((a, b) => byName(a, b) || a.id.localeCompare(b.id)), [players]);   // 212.48: the shared name rule
   // Members already in this game can sponsor a walk-up guest (keeps them together when grouping).
-  const gameMembers = orderedPlayers.filter((p) => !p.is_guest && p.user_id).map((p) => ({ id: p.user_id as string, name: p.display_name }));
+  const gameMembers = orderedPlayers.filter((p) => !p.is_guest && p.user_id && !p.no_show).map((p) => ({ id: p.user_id as string, name: p.display_name }));
+  const guestHost = gameMembers.some((m) => m.id === addGuestSponsor) ? addGuestSponsor : gameMembers.some((m) => m.id === user.id) || !gameMembers.length ? user.id : gameMembers[0].id;   // 212.221: an organizer who isn't playing isn't the host
 
 
   // 212.209: under each name, what the club has now — or that this one was set for this game
@@ -642,7 +643,7 @@ export function OrganizerPanel({
                     <input value={addGuestName} onChange={(e) => setAddGuestName(e.target.value)} placeholder="Guest name" style={{ ...inputStyle, padding: "8px 10px", flex: 1, minWidth: 140 }} />
                     <input value={addGuestHcp} onChange={(e) => { const v = e.target.value; if (v === "" || /^-?\d*\.?\d*$/.test(v)) setAddGuestHcp(v); }} inputMode="decimal" placeholder="Handicap index" style={{ ...inputStyle, padding: "8px 10px", width: 120 }} />
                     {gameMembers.length > 0 && (
-                      <select value={addGuestSponsor || user.id} onChange={(e) => setAddGuestSponsor(e.target.value)}
+                      <select value={guestHost} onChange={(e) => setAddGuestSponsor(e.target.value)}
                         title="Which member is this guest playing with? They'll share a group." style={{ ...inputStyle, padding: "8px 10px", minWidth: 140 }}>
                         {gameMembers.map((m) => <option key={m.id} value={m.id}>Guest of {m.id === user.id ? "me" : m.name}</option>)}
                       </select>
@@ -651,7 +652,7 @@ export function OrganizerPanel({
                       disabled={!addGuestName.trim() || addGuestHcp === "" || blocked({ type: "add_player", guest: true })}
                       title={reasonFor({ type: "add_player", guest: true })}
                       onClick={async () => {
-                        if (onAddGuest) { await onAddGuest(addGuestName, parseFloat(addGuestHcp), addGuestSponsor || user.id); setAddGuestName(""); setAddGuestHcp(""); setAddGuestSponsor(""); }
+                        if (onAddGuest) { await onAddGuest(addGuestName, parseFloat(addGuestHcp), guestHost); setAddGuestName(""); setAddGuestHcp(""); setAddGuestSponsor(""); }
                       }}
                       style={{ ...btn(false), fontSize: 13, padding: "8px 14px", opacity: addGuestName.trim() && addGuestHcp !== "" && !blocked({ type: "add_player", guest: true }) ? 1 : 0.5 }}
                     >+ Add guest</button>

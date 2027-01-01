@@ -479,8 +479,12 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
   // re-render can fire the save effect above.
   const doneRef = React.useRef(false);
   const seededFor = React.useRef<GameSeed | null>(null);   // 212.207: the tee time's players are ticked once
+  const [tickedFor, setTickedFor] = useState<GameSeed | null>(null);   // 212.221: the same, as state: set together with the ticks
   const resumedRef = React.useRef(false);  // when true, skip the tee-time seed prefill (the draft already captured it)
 
+  // 212.221: a guest's host is somebody playing in this game (it offered the whole club); unless chosen, whoever is adding them, if they play
+  const hosts = groupRoster.filter((m) => (m.id === user.id ? (seed?.competitionSession || seed?.teeTimeId ? selectedPlayers[m.id] && (!seed.competitionSession || seed.memberIds.includes(m.id)) : true) && !(seed?.outIds ?? []).includes(m.id) : selectedPlayers[m.id]));
+  const guestHost = hosts.some((m) => m.id === guestSponsor) ? guestSponsor : hosts.some((m) => m.id === user.id) || !hosts.length ? user.id : hosts[0].id;
   const addGuestPlayer = () => {
     const guestIndex = parseFloat(guestHcp);
     if (!guestName.trim() || Number.isNaN(guestIndex)) {
@@ -493,7 +497,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
         id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
         display_name: guestName.trim(),
         handicap_index: guestIndex,
-        guest_of: guestSponsor || user.id, // default: the person adding sponsors the guest
+        guest_of: guestHost,
       },
     ]);
     setGuestName("");
@@ -580,7 +584,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
   useEffect(() => {
     if (resumedRef.current) return;
     if (!seed || groupRoster.length === 0 || seededFor.current === seed) return;   // once: a second read of the members keeps the organizer's own ticks
-    seededFor.current = seed;
+    seededFor.current = seed; setTickedFor(seed);
     if (seed.competitionSession?.format === "trifecta") {
       setTeamScoreMode("best_ball");
     }
@@ -871,6 +875,9 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
   const draftAlongRows = draft ? draft.players.filter((p: any) => p.plays_along).map((p: any) => ({ key: pkey(p), name: p.display_name as string, along: true })) : [];
   // 212.207 (cold review): a resumed setup's teams or matchups may still hold somebody who has since gone Out (or been unticked)
   const ghosts = !draft ? false : [...((draft.game.foursomes ?? []) as { a?: string[]; b?: string[] }[]).flatMap((f) => [...(f.a ?? []), ...(f.b ?? [])]), ...((draft.game.pairings ?? []) as { a?: string; b?: string }[]).flatMap((m) => [m.a, m.b])].some((k) => !!k && !draftKeys.includes(k));
+  // 212.221 (cold review): the line-up waits for the members and the Cup's ticks. On a slow signal it was built from whoever was there first: the captains'
+  // matchups were then never used, and a resumed setup lost its groups
+  const playersReady = groupRoster.length > 0 && (!seed || resumedRef.current || tickedFor === seed);
   const draftProblem: string | null = !oneStep ? null : !draft ? "Pick a course first."
     : ghosts ? "Somebody in the teams or matchups isn't playing any more."
     : teamGroupOneStep ? teamGroupLineupProblem(lineupKind, draft.players as never, (draft.game.foursomes ?? []) as never)
@@ -903,7 +910,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
     // 212.64 (owner, Oct 27, staging game 411862): SCRAMBLE only — this suggests scramble teams; when match play, skins,
     // Stableford and stroke play joined the one-step flow it ran for them too, and the save stored its "teams" as
     // foursomes, which the game room then drew as 2 v 2 match boxes on top of the real singles matchups.
-    if ((createSection !== "teams" && !ghosts && !(captainsMatches && !draftGroups)) || !oneStep || teamGroupOneStep || matchOneStep || !draft) return;
+    if ((createSection !== "teams" && !ghosts && !(captainsMatches && !draftGroups)) || !oneStep || teamGroupOneStep || matchOneStep || !draft || !playersReady) return;
     const keys = draftFieldKeys, placed = new Set((draftGroups ?? []).flatMap((g) => [...g.a, ...g.b]));   // 212.186: the field — plays-along players are placed nowhere
     const unplaced = keys.some((k) => !placed.has(k));
     // 212.211 (found by clicking a whole Cup through, Dec 30): a Cup session's teams are the captains' matchups. This suggested its own,
@@ -936,7 +943,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
     } else if ([...placed].some((k) => !keys.includes(k))) {
       setDraftGroups(draftGroups.map((g) => ({ ...g, a: g.a.filter((k) => keys.includes(k)), b: g.b.filter((k) => keys.includes(k)) })).filter((g) => g.a.length + g.b.length > 0));
     }
-  }, [createSection, ghosts, oneStep, draftFieldKeys.join("|"), scrambleTeamSize, scrambleModeNow, gameType === "lowdown" ? lowdownTeamSize : 0]);
+  }, [createSection, ghosts, playersReady, oneStep, draftFieldKeys.join("|"), scrambleTeamSize, scrambleModeNow, gameType === "lowdown" ? lowdownTeamSize : 0]);
   // 212.142: a new size or scoring (one leaderboard ↔ team v team) chosen on Format re-suggests the scramble's teams
   const chooseScrambleSize = (n: 2 | 3 | 4) => { setScrambleSize(n); if (!session) setDraftGroups(null); };
   // 212.142 (cold review): a scramble's drafted teams must match how it's scored — match-shaped teams under one
@@ -1092,7 +1099,9 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
   // handicap"), then builds the groups (or taps "Build balanced matchups" / "Build even groups"). Choices already made
   // are kept when players are added or removed; a new player simply has no team yet.
   useEffect(() => {
-    if ((createSection !== "teams" && !ghosts) || !(teamGroupOneStep || matchOneStep) || !draft) return;
+    // 212.221: a Cup session's teams and matchups come from the Cup, so Review has them too. Going there without opening Teams said "8 players aren't on a team yet"
+    const here = createSection === "teams" || (!!session && createSection === "review");
+    if ((!here && !ghosts) || !(teamGroupOneStep || matchOneStep) || !draft || !playersReady) return;
     const ids = draft.players.map((x: any) => x.id);
     const known = draftLineup ? Object.keys(draftLineup.team) : [];
     const cupSide = (x: any): string | null => (session && x.user_id ? (seed?.participantTeams?.[x.user_id] ?? null) : null);   // 212.68: the Cup set the sides
@@ -1107,7 +1116,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
       const pairings = planned.pairs.map((p) => ({ a: rowOf.get(p.a), b: rowOf.get(p.b) })).filter((p): p is { a: string; b: string } => !!p.a && !!p.b);
       if (pairings.length) setDraftLineup((l) => ({ team: l?.team ?? {}, group: l?.group ?? {}, foursomes: l?.foursomes ?? [], pairings }));
     }
-  }, [createSection, ghosts, teamGroupOneStep, draftKeys.join("|")]);
+  }, [createSection, ghosts, playersReady, teamGroupOneStep, draftKeys.join("|")]);
   // 212.184/185/186: the matches the line-up makes for a Cup session — one rule for Review and for Create (which sets the
   // session to this when it's short). Singles: filled pairings. Colosseum: every player on one side v every player on
   // the other (A × B). Scramble / Lowdown: team-v-team groups. Four-ball family: every group with players on both
@@ -1185,6 +1194,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
   const linkTeeTime = (teeTimeId: string, gameId: string) => write(supabase.rpc("link_tee_time_game", { p_tee_time_id: teeTimeId, p_game_id: gameId }), "The game was created, but its tee time doesn't show it");
   const createOneStep = async (announce: boolean) => {
     if (!pickedFav || !tee || !draft) { setErr("Pick a course (from your favorites)."); return; }
+    if (!playersReady) { setErr(rosterLs.failed ? "Your club's members didn't load, so the game would have no players. Tap Retry first." : "Your club's members are still loading. Try again in a moment."); return; }   // 212.221: a draft saved then had nobody in it
     if (announce && draftProblem) { setErr(draftProblem); return; }
     if (flightBlocked) { setErr("Some players need a handicap index before this event can be flighted — set them under Flights, or turn flights off."); return; }
     // 212.66 (the v1.0 parity check): v1.0's Create refused split skins above four players — the one-step save must too
@@ -1666,12 +1676,12 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
               style={{ ...inputStyle, width: 130 }}
             />
             <select
-              value={guestSponsor || user.id}
+              value={guestHost}
               onChange={(e) => setGuestSponsor(e.target.value)}
               title="Which member is this guest playing with? They'll share a group."
               style={{ ...inputStyle, padding: "8px 10px", minWidth: 150 }}
             >
-              {groupRoster.map((m) => (
+              {hosts.map((m) => (
                 <option key={m.id} value={m.id}>Guest of {m.id === user.id ? "me" : m.display_name}</option>
               ))}
             </select>
@@ -2141,7 +2151,7 @@ export function CreateGame({   // 212.41: exported for the one-step walkthrough 
           </div>
         )}
         {createSection === "review" && oneStep && (
-          <OneStepReview busy={busy} problem={draftProblem ? `${draftProblem} Fix it on the ${teamsStepLabel(gameType as GC.GameTypeOpt, teamMode)} step — or create now and finish later.` : null}
+          <OneStepReview busy={busy} problem={draftProblem ? `${draftProblem} Fix it on the ${teamsStepLabel(gameType as GC.GameTypeOpt, teamMode)} step — or save it as a draft and finish later.` : null}
             lines={oneStepReviewLines()} onCancel={onCancel}
             onCreate={() => void createOneStep(true)} onCreateLater={() => void createOneStep(false)} />
         )}
@@ -4615,7 +4625,7 @@ function GameRoom({
             <select value={reassignTo} onChange={(e) => setReassignTo(e.target.value)}
               style={{ ...inputStyle, width: "auto", fontSize: 12, padding: "4px 10px" }}>
               <option value="">Select player…</option>
-              {players.filter((p) => p.user_id).map((p) => (
+              {players.filter((p) => p.user_id && !p.no_show && p.user_id !== game.created_by).map((p) => (
                 <option key={p.user_id} value={p.user_id as string}>{p.display_name}</option>
               ))}
             </select>

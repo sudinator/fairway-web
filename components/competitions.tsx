@@ -2,7 +2,8 @@
 import { notifyError } from "@/components/toast";
 import { hit, must, mustAll, quiet, readOr } from "@/lib/db-read";
 import { announce } from "@/lib/announce";
-import { readCupTeeTimeQuestion } from "@/lib/cup-tee-time";
+import { readCupTeeTimeQuestion, sessionTeeTimes } from "@/lib/cup-tee-time";
+import { todayLocalStr } from "@/lib/game-utils";
 import { UnsentNotice } from "@/components/unsent-notice";
 import { LoadNotice, useLoad } from "@/components/load-notice";
 import { teeField, waitingInMatches, waitingSentence, type FieldRsvp } from "@/lib/tee-field";
@@ -92,8 +93,8 @@ export function CupRosterRow({ p, t, playing, teamA, teamB, onIn, onOut, onAssig
   </div>;
 }
 
-/** 212.177: a club tee time a session can be made from */
-type TeeTimeLite = { id: string; seq: number | null; title: string | null; course: string | null; play_date: string; tee_off_times: string[] | null; competition_id: string | null; status: string; max_spots?: number | null };
+/** 212.177: a tee time a session can be made from */
+type TeeTimeLite = { id: string; seq: number | null; title: string | null; course: string | null; play_date: string; tee_off_times: string[] | null; competition_id: string | null; status: string; max_spots?: number | null; game_id?: string | null };
 /** 212.177: a session's field from its tee time's sign-ups, by team; out = roster members not in */
 export type SessionField = { inA: CompetitionPlayer[]; inB: CompetitionPlayer[]; maybe: CompetitionPlayer[]; out: CompetitionPlayer[]; teeTime: TeeTimeLite | null; /** 212.206: In, but no spot yet, in waitlist order (the Cup's players only); place = their number on the tee time's waitlist */ waiting: CompetitionPlayer[]; place: Map<string, number>; spots: number; /** 212.207: answered Out (out also holds whoever hasn't answered) */ saidOut: string[] };
 export function sessionField(roster: CompetitionPlayer[], rsvps: FieldRsvp[], teeTime: TeeTimeLite | null): SessionField {
@@ -349,12 +350,12 @@ function CompetitionDetail({ competitionId, user, canManage, isSystemAdmin, onBa
       ]);
       if (!comp) return () => { setCompetition(null); setRoster([]); setSessions([]); setErr("This Ryder Cup no longer exists."); };
       const rawSessions = (sRows || []) as CompetitionSession[], cupRoster = (rosterRows || []) as CompetitionPlayer[];
-      // 212.177: this club's upcoming tee times (to make a session from) and each linked session's field; 212.178: the captains' plans
+      // 212.221: this Cup's upcoming tee times (to make a session from) and each linked session's field; 212.178: the captains' plans
       const linkedIds = rawSessions.map((x) => x.tee_time_id).filter((x): x is string => !!x), planIds = rawSessions.filter((x) => !x.game_id).map((x) => x.id), ids = rawSessions.map((s) => s.game_id).filter((x): x is string => !!x);
-      const TT = "id, seq, title, course, play_date, tee_off_times, competition_id, status, max_spots";
+      const TT = "id, seq, title, course, play_date, tee_off_times, competition_id, status, max_spots, game_id";
       const none = Promise.resolve({ data: [] as any[], error: null });
       const [coming, linkedTts, rs, pl, ev, games, players, altScores, postedAll] = await Promise.all([
-        must(supabase.from("tee_times").select(TT).eq("group_id", (comp as Competition).group_id).neq("status", "cancelled").gte("play_date", new Date(Date.now() - 86400000 * 2).toISOString().slice(0, 10)).order("play_date")),   // bounded: a club's upcoming tee times
+        must(supabase.from("tee_times").select(TT).eq("competition_id", competitionId).neq("status", "cancelled").gte("play_date", new Date(Date.now() - 86400000 * 2).toISOString().slice(0, 10)).order("play_date")),   // bounded: a Cup's upcoming tee times
         must(linkedIds.length ? supabase.from("tee_times").select(TT).in("id", linkedIds) : none),   // the sessions' own tee times, whatever their date
         must(linkedIds.length ? supabase.from("tee_time_rsvps").select("id, tee_time_id, user_id, choice, guest_names, signup_order").in("tee_time_id", linkedIds) : none),   // bounded: a Cup's sessions' RSVPs
         must(planIds.length ? supabase.from("competition_session_pairings").select("session_id, matches, play_along, absent, a_confirmed_at, b_confirmed_at, row_count").in("session_id", planIds) : none),   // bounded: a Cup's sessions
@@ -708,15 +709,15 @@ function CompetitionDetail({ competitionId, user, canManage, isSystemAdmin, onBa
       </div>
       {adding ? <div style={{ background: C.greenLight, borderRadius: 14, padding: 14, marginBottom: 12 }}>
         {(() => {
-          // 212.177: a session from a tee time — this Cup's own trip tee times, or the club's, not yet taken by another session
-          const taken = new Set((sessions || []).filter((x) => x.id !== editingSessionId).map((x) => x.tee_time_id).filter(Boolean));
-          const choices = teeTimes.filter((t) => !taken.has(t.id) && (!t.competition_id || t.competition_id === competition.id));
+          // 212.221: this Cup's own tee times only, still to be played (lib/cup-tee-time)
+          const taken = new Set((sessions || []).filter((x) => x.id !== editingSessionId).map((x) => x.tee_time_id).filter((x): x is string => !!x));
+          const choices = sessionTeeTimes(teeTimes, { cupId: competition.id, taken, keep: editingSession?.tee_time_id, today: todayLocalStr() });
           if (!choices.length) return null;
           return <div style={{ marginBottom: 12 }}>
             <label style={{ color: C.sage, fontSize: 11, fontWeight: 800 }}>FROM A TEE TIME</label>
             <select data-session-tee-time disabled={!!editingSession?.game_id} value={teeTimeId} onChange={(e) => { const id = e.target.value; setTeeTimeId(id); const t = choices.find((x) => x.id === id); if (t) { setPlayDate(t.play_date); if (!editingSessionId) setSessionName(t.title?.trim() || `${t.course || "Round"} · ${formatDate(t.play_date)}`); } }} style={{ ...inputStyle, marginTop: 6, width: "100%" }}>
               <option value="">— not from a tee time: the whole roster plays —</option>
-              {choices.map((t) => <option key={t.id} value={t.id}>#{t.seq ?? "—"} · {formatDate(t.play_date)}{t.course ? ` · ${t.course}` : ""}{t.title ? ` · ${t.title}` : ""}{t.competition_id ? " · trip" : ""}</option>)}
+              {choices.map((t) => <option key={t.id} value={t.id}>#{t.seq ?? "—"} · {formatDate(t.play_date)}{t.course ? ` · ${t.course}` : ""}{t.title ? ` · ${t.title}` : ""}</option>)}
             </select>
             <div style={{ color: C.sage, fontSize: 11, lineHeight: 1.45, marginTop: 5 }}>The session&apos;s field is whoever signs up on the tee time; the game is set up with them, not the whole roster.</div>
           </div>;
