@@ -23,6 +23,12 @@ psql "$ADMIN_URL" -X -q -c "select pg_terminate_backend(pid) from pg_stat_activi
 psql "$ADMIN_URL" -X -q -v ON_ERROR_STOP=1 -c "drop database if exists $DB with (force)" -c "create database $DB"
 DB_URL="${ADMIN_URL%/*}/$DB"
 psql "$DB_URL" -X -q -v ON_ERROR_STOP=1 -f "$ROOT/ci/local_supabase_shim.sql" >/dev/null
+# 212.219: the way Supabase (and so GitHub's rebuild) is set up: migrations and tests run as "postgres", which owns the schema but is NOT a superuser.
+# Used when the scratch server's superuser is called supabase_admin (initdb -U supabase_admin). A test that only a superuser can run fails here too.
+if [ "$(psql "$ADMIN_URL" -X -Atc 'select current_user')" = "supabase_admin" ]; then
+  psql "$DB_URL" -X -q -v ON_ERROR_STOP=1 -f "$ROOT/ci/local_supabase_owner.sql" >/dev/null
+  DB_URL="${DB_URL/supabase_admin/postgres}"; echo "running as postgres, not a superuser (as on Supabase)"
+fi
 psql "$DB_URL" -X -q -v ON_ERROR_STOP=1 -f "$ROOT/ci/fresh_db_bootstrap.sql" >/dev/null
 n=0
 for m in $(python3 "$ROOT/ci/list_ordered_migrations.py" "$ROOT"); do

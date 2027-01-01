@@ -34,7 +34,7 @@ begin
   perform public.upsert_tee_time_rsvp(tt, pg_temp.u(1), 'in', '{}'); perform pg_temp.want('straight to the table', pg_temp.said(format('update public.tee_time_rsvps set guest_names = %L where tee_time_id = %L', '{Sam}', tt)), 'Ryder Cup tee time: players only%');
   perform pg_temp.as_user(0); perform pg_temp.want('by the organizer', pg_temp.said(format(rsvp, tt, pg_temp.u(2), 'in', '{Sam}')), 'Ryder Cup tee time: players only%');
   -- one from before 0274 stays until it is taken off, and the organizer's change to that sign-up goes through
-  perform pg_temp.as_maintenance(); perform set_config('session_replication_role', 'replica', true); update public.tee_time_rsvps set guest_names = '{Sam,Joe}' where tee_time_id = tt; perform set_config('session_replication_role', 'origin', true);
+  perform pg_temp.as_maintenance(); alter table public.tee_time_rsvps disable trigger cup_tee_time_guests; update public.tee_time_rsvps set guest_names = '{Sam,Joe}' where tee_time_id = tt; alter table public.tee_time_rsvps enable trigger cup_tee_time_guests;
   perform pg_temp.as_user(0); perform public.upsert_tee_time_rsvp(tt, pg_temp.u(1), 'in', '{Sam,Joe}'); perform public.upsert_tee_time_rsvp(tt, pg_temp.u(1), 'in', '{Sam}');
   perform pg_temp.want('one more', pg_temp.said(format(rsvp, tt, pg_temp.u(1), 'in', '{Sam,Joe}')), 'Ryder Cup tee time: players only%');
   perform pg_temp.as_user(1); perform public.upsert_tee_time_rsvp(tt2, pg_temp.u(1), 'in', '{Sam,Joe}'); perform pg_temp.as_user(2); perform public.upsert_tee_time_rsvp(tt2, pg_temp.u(2), 'maybe', '{}');
@@ -52,7 +52,7 @@ begin
   if x is null or x not like '3 Tee time #% at Pine, %, is now for the players in Trip Cup only, so you''re no longer signed up.' or x like '%|%' then raise exception 'FAIL: who was told: %', x; end if;
   perform pg_temp.as_user(3); perform pg_temp.want('not in the Cup', pg_temp.said(format(rsvp, tt2, pg_temp.u(3), 'in', '{}')), 'active group member required');
   -- a session given a club tee time before 0274: converted when it is next saved
-  perform pg_temp.as_maintenance(); perform set_config('session_replication_role', 'replica', true); update public.tee_times set competition_id = null where id = tt2; perform set_config('session_replication_role', 'origin', true);
+  perform pg_temp.as_maintenance(); alter table public.tee_times disable trigger user; update public.tee_times set competition_id = null where id = tt2; alter table public.tee_times enable trigger user;
   perform pg_temp.as_user(0); update public.competition_sessions set name = 'S1b', tee_time_id = tt2 where id = s;
   if (select competition_id from public.tee_times where id = tt2) is distinct from cup then raise exception 'FAIL: one picked before 0274 is converted when the session is saved'; end if;
   perform pg_temp.as_user(1); perform pg_temp.want('a guest there', pg_temp.said(format(rsvp, tt2, pg_temp.u(1), 'in', '{Sam}')), 'Ryder Cup tee time: players only%');

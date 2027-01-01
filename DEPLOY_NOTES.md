@@ -1,3 +1,9 @@
+## 212.219.270101 — CI, second try (owner's logs, Dec 31, 10 p.m.)
+**No migration. The app is the same as 212.217 and 212.218; only tests changed.**
+- assert-cup-tee-times-takeover-resets used a setting only a superuser may change; GitHub's database user isn't one. It switches the one trigger off and on instead.
+- club-activity-expansion: "this year" is the Eastern year, as in the app, not the year of the machine's clock.
+- Why the run here missed both: it ran as a superuser and on New York time. ci/test_fresh_db_local.sh can now run as Supabase's "postgres" (ci/local_supabase_owner.sql), and everything was run on UTC.
+
 ## 212.218.261231 — the New Year's Eve CI failure (owner's log, Dec 31, 9 p.m.)
 **No migration. The app is the same as 212.217; only five tests changed.** CI ran at 00:42 on Jan 1, 2027, server time. The app was right (in January it opens the season just finished); the tests had their rounds in the wrong year.
 - season-entry-render: rounds in last year too. assert-team-rounds: the year the games were played in. club-activity-expansion: "Season" counts this year's rounds, not always 25. assert-test-club-island: the year and the games by one clock.
