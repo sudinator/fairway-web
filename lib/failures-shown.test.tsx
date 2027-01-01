@@ -7,7 +7,7 @@ import * as React from "react"; import { act } from "react";
 import { Toaster } from "@/components/toast"; import { ConfirmHost } from "@/components/confirm";
 import { must, hit, readOr, quiet } from "@/lib/db-read"; import { write } from "@/lib/db-write";
 import { announce } from "@/lib/announce"; import { UnsentNotice } from "@/components/unsent-notice";
-import { LoadNotice, useLoad } from "@/components/load-notice";
+import { LoadNotice, useLoad } from "@/components/load-notice"; import { fetchAll } from "@/lib/fetch-all";
 import { TeeTimes } from "@/components/tee-times"; import { Competitions } from "@/components/competitions"; import { GameList } from "@/components/game/game-list";
 import { NotificationBell, NotificationsScreen, ActivityTab, AdminGroupsTab } from "@/components/manage"; import { TeeKindsEditor } from "@/components/tee-kinds-editor";
 import { AdminFeedbackTab } from "@/components/feedback"; import { AdminPlayers } from "@/components/admin-players"; import { OrganizerConsole } from "@/components/organizer";
@@ -104,6 +104,12 @@ const SCREENS: [string, () => React.ReactElement, Set<string>?, ((s: HTMLElement
   const inBtn = [...s.el.querySelectorAll("button")].filter((b) => /^(Mark (in|out)|In)$/.test(b.textContent || "")); for (const b of inBtn) await act(async () => { b.click(); }); await settle();
   ok(inBtn.length > 0 && db.log.filter((x) => x.kind === "write").length === n && /couldn't be refreshed/.test(said()), "no answer can be changed on an old copy"); ok(db.tables.tee_time_rsvps[0].guest_names.join() === "Bob", "and Bob is still Vik's guest");
   db.fault = null; await tap("Try again", s.el); ok(!s.el.querySelector("[data-refresh-failed]") && /Changed/.test(s.el.textContent || ""), "Try again brings the list back"); s.unmount();
+  // 212.220: the notice says which of the three it is; a fault of BNN's own never blames the signal
+  for (const [why, want, not] of [[new TypeError("Load failed"), "Check your signal and try again.", "error code"], [undefined, "Check your signal and try again.", "error code"],
+    [{ code: "42703", message: "column tee_time_invites.id does not exist" }, "This is a fault in BNN, not your signal, and trying again won't fix it. Please report it with this: column tee_time_invites.id does not exist (error code 42703)", "Check your signal"],
+    [{ code: "42501", message: "permission denied for table x" }, "You may not have permission for this. Ask a group admin. (error code 42501)", "signal"], [{ code: "57014", message: "canceling statement" }, "The server had a problem. Try again in a minute. (error code 57014)", "signal"]] as const)
+    for (const at of [null, new Date()]) { const n = renderScreen(<LoadNotice state={{ failed: true, at, why }} what="tee times" onRetry={() => {}} />), t = n.el.textContent || ""; ok(t.includes(want) && !t.includes(not) && t.includes("Try again"), `${want} — ${t}`); n.unmount(); }
+  { let e: any; try { await fetchAll(async () => ({ data: null, error: { code: "42703", message: "no such column" } })); } catch (x) { e = x; } ok(e?.code === "42703", "the paged reader keeps the code"); }
   seed(); db.fault = (q) => (q.label === "tee_times" ? "dropped" : null); s = await open(SCREENS[0][1]()); ok(/Couldn.t load tee times.*Check your signal and try again/.test(s.el.textContent || "") && !/Nothing here yet/.test(s.el.textContent || ""), "mockup 13, and never “Nothing here yet”"); s.unmount();
 
   // ---- the Cup: its game can't be made from an old field ----

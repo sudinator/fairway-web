@@ -45,6 +45,7 @@ for f in assert-historical-baseline-columns assert-core-rls-live assert-core-rls
 done
 BNN_DISPOSABLE_DATABASE=1 bash "$ROOT/ci/test_daily_stale_concurrency.sh" "$DB_URL"
 # 211.2: THE SECURITY CONTRACT — every table, rule, permission and privileged function, against the snapshot.
+node "$ROOT/ci/check_db_columns.cjs" "$DB_URL"   # 212.220: every table and column the app reads, filters or sorts by is there
 python3 "$ROOT/ci/check_security_contract.py" "$DB_URL" || { echo "FAILED security contract"; exit 1; }
 for mode_and_exit in ok:0 midquota:2 drift:1 ledgerdown:2 freshness:0; do
   HARNESS_DB_URL="$DB_URL" HARNESS_MODE="${mode_and_exit%%:*}" HARNESS_EXPECT_EXIT="${mode_and_exit##*:}" COURSE_CHECK_BUDGET=5 \

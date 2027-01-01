@@ -1,5 +1,5 @@
 {
-  "total": 449029,
+  "total": 449040,
   "suites": {
     "(unnamed suites)": 522,
     "add player blocked": 4,
@@ -50,7 +50,7 @@
     "ended early": 30,
     "explicit update banner and status": 76,
     "failure messages": 29,
-    "failures shown": 364,
+    "failures shown": 375,
     "finish-gaps": 18,
     "format picker": 29,
     "format rules": 34,

@@ -22,5 +22,6 @@ if [ -z "${SKIP_BUILD:-}" ]; then
   (cd "$W/app" && npm run build > "$W/build.log" 2>&1) || { tail -20 "$W/build.log"; exit 1; }
 fi
 stop next; (cd "$W/app"; setsid nohup node node_modules/next/dist/bin/next start -p 3996 > "$W/next.log" 2>&1 & echo $! > "$W/next.pid"); sleep 5; trap 'stop next; stop rest' EXIT
+[ "${1:-}" != crawl ] || { shift; node "$HERE/crawl.cjs" "$@"; exit; }   # crawl <member> <minutes>: press everything, report what breaks
 [ $# -gt 0 ] || set -- $(ls "$HERE"/flow-*.cjs | sed 's/.*flow-\(.*\)\.cjs/\1/')
 bad=0; for f in "$@"; do node "$HERE/flow-$f.cjs" > "$W/$f.log" 2>&1 || bad=1; echo "$f: $(grep '^PATHS' "$W/$f.log" || echo 'did not finish')"; grep '✗' "$W/$f.log" || true; done; exit $bad

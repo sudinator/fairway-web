@@ -305,6 +305,7 @@ BNN_DISPOSABLE_DATABASE=1 bash "$ROOT/ci/test_daily_stale_concurrency.sh" "$DB_U
 
 # 211.2: THE SECURITY CONTRACT — every table, rule, permission and privileged function, against the snapshot
 # (ci/security_contract.json). A difference fails the build; recording it is a deliberate --update.
+node "$ROOT/ci/check_db_columns.cjs" "$DB_URL"   # 212.220: every table and column the app reads, filters or sorts by is there
 python3 "$ROOT/ci/check_security_contract.py" "$DB_URL"
 
 # 0164: the WHOLE monitor script against a PostgREST-shaped ledger stub backed by this database and

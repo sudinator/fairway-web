@@ -1,3 +1,10 @@
+## 212.220.270101 — "Couldn't load tee times" (owner, Dec 31, 11 p.m.)
+**No migration.** Use instead of 212.217 to 212.219.
+- **An invite-only tee time took down the whole Tee Times screen.** The list of invited members was sorted by a column it hasn't got, so the database refused it every time and Try again couldn't help. In the app since 212.179 (until 212.207 it failed without a word: nobody shown as invited).
+- **A list that can't be read says why**: the signal, the server, or a fault in BNN with its code. It always said "Check your signal".
+- **New check in CI** (ci/check_db_columns.cjs): every table and column the app reads, writes, filters or sorts by, and every function it calls with its arguments, must exist in the real database. 1,600 uses and 219 calls; this was the only one wrong.
+- **New tool** (ci/clicks/crawl.cjs): opens every screen and presses every control it finds, on a real database, and reports refusals, error messages and crashes. Two click paths for invite-only tee times.
+
 ## 212.219.270101 — CI, second try (owner's logs, Dec 31, 10 p.m.)
 **No migration. The app is the same as 212.217 and 212.218; only tests changed.**
 - assert-cup-tee-times-takeover-resets used a setting only a superuser may change; GitHub's database user isn't one. It switches the one trigger off and on instead.

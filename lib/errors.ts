@@ -107,6 +107,19 @@ export function adviceFor(error: SupabaseishError): FailureAdvice {
   return { action: "Try again.", code: code || "BNN-UNK" };
 }
 
+/** Why a list couldn't be read (212.220, owner, Dec 31: "it doesnt say why it couldnt load them, no matter how many times i click try again nothing happens").
+ *  Three different things, which used to be called the signal alike: the connection, the server having a bad moment, and a fault of BNN's own,
+ *  where trying again can't help: a table, column or function that isn't there, or a request the database can't read. */
+export function loadFailureReason(error: SupabaseishError): { text: string; fault: boolean } {
+  const { action, code } = adviceFor(error);
+  if (!error || code === "NET" || (typeof navigator !== "undefined" && navigator.onLine === false)) return { text: "Check your signal and try again.", fault: false };
+  if (/^(42(?!501)|22|PGRST[12])/.test(code) && code !== "PGRST116") {
+    const said = (error.message || "").replace(/\s+/g, " ").trim().slice(0, 140);
+    return { text: `This is a fault in BNN, not your signal, and trying again won't fix it. Please report it with this: ${said ? `${said} ` : ""}(error code ${code})`, fault: true };
+  }
+  return { text: action === "Try again." ? `The server had a problem. Try again in a minute. (error code ${code})` : `${action} (error code ${code})`, fault: false };
+}
+
 // The single string shown in a toast. Deliberately: what failed, what to do, then the code last
 // so it does not lead. "error code" rather than "code" because that is the phrasing
 // people already use when reporting a problem — "it says error code 42501".
