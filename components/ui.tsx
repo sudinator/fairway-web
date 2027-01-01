@@ -338,7 +338,7 @@ export function DifferentialSheet({ round: saved, onClose }: { round: Round; onC
             <div style={{ color: C.sage, fontSize: 11, fontFamily: "system-ui, sans-serif", letterSpacing: 0.4, textTransform: "uppercase", marginBottom: 2 }}>Step by step</div>
             <div>= (113 ÷ {sl}) × ({ag} − {cr})</div>
             <div>= {(113 / (sl as number)).toFixed(4)} × {((ag as number) - (cr as number)).toFixed(1)}</div>
-            <div>= {((113 / (sl as number)) * ((ag as number) - (cr as number))).toFixed(2)}</div>
+            <div>= {((113 / (sl as number)) * ((ag as number) - (cr as number))).toFixed(3)}</div>
             <div style={{ color: C.gold, fontWeight: 800 }}>= {diff.toFixed(1)} <span style={{ color: C.sage, fontSize: 11, fontWeight: 500, fontFamily: "system-ui, sans-serif" }}>(rounded to one decimal)</span></div>
           </div>
 

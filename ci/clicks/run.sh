@@ -7,7 +7,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; ROOT="$(cd "$HERE/../.." && pwd)"; export CLICKS_DIR="${CLICKS_DIR:-/tmp/bnn-clicks}"; W="$CLICKS_DIR"; mkdir -p "$W/shots" "$W/app"
 ADMIN="${BNN_SCRATCH_DATABASE_URL:?a superuser connection on a scratch server that has bnn_local_chain (ci/test_fresh_db_local.sh)}"; BIN="${POSTGREST_BIN:?a postgrest binary}"
 case "$ADMIN" in *@127.0.0.1:*|*@localhost:*) ;; *) echo "refusing: only a local scratch server"; exit 1;; esac
-BASE="${ADMIN%/*}"; HOSTPORT="${BASE##*@}"; stop() { [ -f "$W/$1.pid" ] && kill "$(cat "$W/$1.pid")" 2>/dev/null; rm -f "$W/$1.pid"; return 0; }
+BASE="${ADMIN%/*}"; HOSTPORT="${BASE##*@}"; stop() { [ -f "$W/$1.pid" ] && { kill "$(cat "$W/$1.pid")" 2>/dev/null || true; }; rm -f "$W/$1.pid"; return 0; }
 db() {   # a fresh database for each flow
   stop rest; psql "$ADMIN" -Xqc "select pg_terminate_backend(pid) from pg_stat_activity where datname in ('bnn_flow','bnn_local_chain') and pid <> pg_backend_pid()" >/dev/null
   psql "$ADMIN" -Xq -v ON_ERROR_STOP=1 -c "drop database if exists bnn_flow with (force)" -c "create database bnn_flow template bnn_local_chain" -c "alter role authenticator login noinherit" -c "grant anon, authenticated, service_role to authenticator" 2>/dev/null

@@ -1,4 +1,5 @@
 "use client";
+import { inferTerms, readTerms, sameNets, type BetTerms, type MemberNets } from "@/lib/bet-terms";
 import { TeeOutLine } from "@/components/game/group-times";
 import { LoadNotice, useLoad } from "@/components/load-notice";
 import { must, mustAll, quiet } from "@/lib/db-read";
@@ -896,8 +897,10 @@ export function BettingPanel({ players, playerPoints, playerHoles, ended, game, 
 
   // Betting -> Money posting (TGC phase 1).
   const [memberIds, setMemberIds] = useState<Set<string> | null>(null);
-  const betLs = useLoad(), [betAsk, setBetAsk] = useState(0);
+  const betLs = useLoad(), [betAsk, setBetAsk] = useState(0), [readAt, setReadAt] = useState(0);
   const [postedExpense, setPostedExpense] = useState<{ id: string; created_at: string } | null>(null);
+  const lastPost = React.useRef<string | null>(null);   // an amount worked out for this posting stays when it is read again
+  const [postedTerms, setPostedTerms] = useState<BetTerms | null>(null); // the bet and split it was posted at
   const [postedNets, setPostedNets] = useState<Record<string, number> | null>(null); // user_id -> cents (+win/-loss) as posted
   const [confirming, setConfirming] = useState(false);
   const [reposting, setReposting] = useState(false);
@@ -920,7 +923,7 @@ export function BettingPanel({ players, playerPoints, playerHoles, ended, game, 
         ids = (mem || []).map((m: any) => m.user_id).filter(Boolean);
       }
       const exp = await must(supabase
-        .from("expenses").select("id, created_at")
+        .from("expenses").select("id, created_at, bet_terms")
         .eq("source_game_id", game.id).eq("source_kind", "tgc_bet").maybeSingle());
       const nets: Record<string, number> = {};
       if (exp) {
@@ -933,7 +936,7 @@ export function BettingPanel({ players, playerPoints, playerHoles, ended, game, 
         (pys || []).forEach((p: any) => { const mid = p.user_id || p.sponsor_user_id; if (mid) nets[mid] = (nets[mid] || 0) + p.paid_cents; });
         (shs || []).forEach((s: any) => { const mid = s.user_id || s.sponsor_user_id; if (mid) nets[mid] = (nets[mid] || 0) - s.share_cents; });
       }
-      return () => { if (!alive) return; setMemberIds(new Set(ids)); if (exp) { setPostedExpense({ id: exp.id, created_at: exp.created_at }); setPostedNets(nets); } };
+      return () => { if (!alive) return; setMemberIds(new Set(ids)); setReadAt((n) => n + 1); setPostedExpense(exp ? { id: exp.id, created_at: exp.created_at } : null); setPostedNets(exp ? nets : null); setPostedTerms((cur) => (exp ? readTerms(exp.bet_terms) ?? (lastPost.current === exp.id ? cur : null) : null)); lastPost.current = exp?.id ?? null; };
     });
     return () => { alive = false; };
   }, [ended, game.group_id, game.id, betAsk]);
@@ -1035,12 +1038,12 @@ export function BettingPanel({ players, playerPoints, playerHoles, ended, game, 
       // bounded: returns the one expense it saved
       const { data, error } = await supabase.rpc("save_bet_expense_atomic", {
         p_replace_expense: null, p_group: game.group_id, p_game: game.id, p_event: betEventId ?? null,
-        p_description: desc, p_amount_cents: post.amount_cents, ...rows,
+        p_description: desc, p_amount_cents: post.amount_cents, ...rows, p_terms: { bet, split },
       });
       const exp = Array.isArray(data) ? data[0] : data;
       if (error || !exp?.id) { console.error("[bet post] atomic save failed", error); setPostMsg("Couldn't post — nothing was changed. Please try again."); setBusy(false); return; }
       await quiet(supabase.from("group_activity").insert({ group_id: game.group_id, actor_user_id: user.id, action: "bet_posted", summary: `posted bet winnings — pot $${(post.amount_cents / 100).toFixed(0)}`, meta: { game_id: game.id, expense_id: exp.id, amount_cents: post.amount_cents } }), "the club's activity list; the bet is posted");
-      setPostedExpense({ id: exp.id, created_at: exp.created_at }); setConfirming(false);
+      setPostedExpense({ id: exp.id, created_at: exp.created_at }); setPostedNets(liveNetsCents); setPostedTerms({ bet, split }); setConfirming(false);
       setPostMsg("Posted to Money.");
     } catch { setPostMsg("Something went wrong posting to Money — nothing was partially saved."); }
     setBusy(false);
@@ -1064,7 +1067,7 @@ export function BettingPanel({ players, playerPoints, playerHoles, ended, game, 
         summary: relevant.length ? `un-posted bet — reverse these recorded payments: ${reversals.join("; ")}` : "un-posted bet winnings",
         meta: { game_id: game.id, expense_id: postedExpense.id, reversals },
       });
-      setPostedExpense(null); setConfirming(false);
+      setPostedExpense(null); setPostedNets(null); setPostedTerms(null); setConfirming(false); setReposting(false);
       setPostMsg(!relevant.length ? "Un-posted from Money." : logErr ? `Un-posted, but the payments to reverse couldn't be logged. Note them now: ${reversals.join("; ")}` : `Un-posted. ${relevant.length} recorded payment(s) logged in group activity for reversal.`);
     } catch { setPostMsg("Couldn't un-post — nothing was changed. Please try again."); }
     setBusy(false);
@@ -1074,7 +1077,7 @@ export function BettingPanel({ players, playerPoints, playerHoles, ended, game, 
 
   // Raw per-bettor nets, tagging guests with their sponsor (guest_id filled in only at
   // post time). Members carry user_id; guests carry sponsor_user_id = their guest_of.
-  const rawNets = (): BetNet[] => result.perPlayer.map((pp) => {
+  const rawNets = (r: typeof result): BetNet[] => r.perPlayer.map((pp) => {
     const uid = idToUser[pp.id];
     return uid
       ? { user_id: uid, name: pp.name, net: pp.net }
@@ -1082,35 +1085,43 @@ export function BettingPanel({ players, playerPoints, playerHoles, ended, game, 
   });
 
   // ---- Phase 2: detect that scores changed after posting, and re-post to correct.
-  // Live nets in cents at MEMBER level (guests fold to their sponsor), same shape as postedNets.
-  const liveNetsCents: Record<string, number> = (() => {
-    const post = betResultToPost(rawNets());
-    const m: Record<string, number> = {};
+  // Nets in cents at MEMBER level (guests fold to their sponsor), same shape as postedNets.
+  const centsByMember = (nets: BetNet[]): MemberNets => {
+    const post = betResultToPost(nets), m: MemberNets = {};
     if (post.ok) {
       post.payers.forEach((p) => { const mid = p.user_id || p.sponsor_user_id; if (mid) m[mid] = (m[mid] || 0) + p.paid_cents; });
       post.shares.forEach((s) => { const mid = s.user_id || s.sponsor_user_id; if (mid) m[mid] = (m[mid] || 0) - s.share_cents; });
     }
     return m;
-  })();
-  const needsUpdate = (() => {
-    if (!postedExpense || !postedNets || Object.keys(liveNetsCents).length === 0) return false;
-    const keys = new Set([...Object.keys(postedNets), ...Object.keys(liveNetsCents)]);
-    for (const k of keys) { if ((postedNets[k] || 0) !== (liveNetsCents[k] || 0)) return true; }
-    return false;
-  })();
+  };
+  const netsAt = (t: BetTerms) => centsByMember(rawNets(computeBetting(betPlayers, t.bet, t.split)));
+  const liveNetsCents = centsByMember(rawNets(result));
+  // 212.222: scores are compared at the bet they were posted at; changing the amount on this screen isn't a score change
+  const posted = !!postedExpense && !!postedNets && Object.keys(liveNetsCents).length > 0;
+  const terms = posted ? postedTerms ?? inferTerms(postedNets!, netsAt) : null;
+  const netsNow = posted ? (terms ? netsAt(terms) : netsAt({ bet: 75, split: DEFAULT_BET_SPLIT })) : {};
+  const scoresMoved = posted && !sameNets(postedNets!, netsNow);
+  const needsUpdate = posted && !sameNets(postedNets!, liveNetsCents);
+  const termsKey = terms ? JSON.stringify(terms) : "";
+  useEffect(() => { if (!terms) return; setPostedTerms(terms); setBet(terms.bet); setSplit(terms.split); }, [postedExpense?.id, termsKey]);   // the screen opens at the bet that was posted
   const nameOfUid = (uid: string) => players.find((p) => p.user_id === uid)?.display_name || "someone";
   // What the organizer needs to know is how the money moved: per member, posted vs live. The
   // scoring change itself is not an event we hold; the result of it is (0166).
   const staleDetail = (() => {
-    if (!needsUpdate || !postedNets) return "";
+    if (!scoresMoved || !postedNets) return "";
     const fmt = (c: number) => `${c < 0 ? "-" : "+"}$${(Math.abs(c) / 100).toFixed(2)}`;
-    const keys = new Set([...Object.keys(postedNets), ...Object.keys(liveNetsCents)]);
+    const keys = new Set([...Object.keys(postedNets), ...Object.keys(netsNow)]);
     return Array.from(keys)
-      .filter((k) => (postedNets[k] || 0) !== (liveNetsCents[k] || 0))
-      .map((k) => `${nameOfUid(k)}: posted ${fmt(postedNets[k] || 0)}, now ${fmt(liveNetsCents[k] || 0)}`)
+      .filter((k) => (postedNets[k] || 0) !== (netsNow[k] || 0))
+      .map((k) => `${nameOfUid(k)}: posted ${fmt(postedNets[k] || 0)}, now ${fmt(netsNow[k] || 0)}`)
       .join("; ");
   })();
-  useEffect(() => { onBetStale?.(needsUpdate, staleDetail); }, [needsUpdate, staleDetail]);
+  // A phone left open holds the posting it read: the organizer may have posted again since. Read it once more before telling anybody
+  const movedKey = scoresMoved ? `${postedExpense!.id} ${staleDetail}` : "", askedFor = React.useRef({ key: "", at: 0 });
+  useEffect(() => { if (movedKey && askedFor.current.key !== movedKey) { askedFor.current = { key: movedKey, at: readAt }; setBetAsk((n) => n + 1); } }, [movedKey]);
+  const wasSure = React.useRef(false), sureMoved = scoresMoved && (wasSure.current || (askedFor.current.key === movedKey && readAt > askedFor.current.at));
+  useEffect(() => { wasSure.current = sureMoved; }, [sureMoved]);   // one more correction is the same episode: the organizer is told once
+  useEffect(() => { onBetStale?.(sureMoved, sureMoved ? staleDetail : ""); }, [sureMoved, staleDetail]);
   // Per-bettor old -> new change, for the re-post preview.
   const repostDeltas = (() => {
     if (!postedNets) return [] as { uid: string; name: string; oldC: number; newC: number }[];
@@ -1137,7 +1148,7 @@ export function BettingPanel({ players, playerPoints, playerHoles, ended, game, 
       // bounded: returns the one expense it saved
       const { data, error } = await supabase.rpc("save_bet_expense_atomic", {
         p_replace_expense: postedExpense.id, p_group: game.group_id, p_game: game.id, p_event: betEventId2 ?? null,
-        p_description: desc, p_amount_cents: post.amount_cents, ...rows,
+        p_description: desc, p_amount_cents: post.amount_cents, ...rows, p_terms: { bet, split },
       });
       const exp = Array.isArray(data) ? data[0] : data;
       if (error || !exp?.id) { console.error("[bet re-post] atomic save failed", error); setPostMsg("Couldn't update the winnings — the original posting is unchanged."); setBusy(false); return; }
@@ -1147,8 +1158,8 @@ export function BettingPanel({ players, playerPoints, playerHoles, ended, game, 
         meta: { game_id: game.id, expense_id: exp.id, old_nets: oldSnapshot, new_amount_cents: post.amount_cents },
       }), "the club's activity list; the bet is re-posted");
       setPostedExpense({ id: exp.id, created_at: exp.created_at });
-      setPostedNets(liveNetsCents);
-      setConfirming(false);
+      setPostedNets(liveNetsCents); setPostedTerms({ bet, split });
+      setConfirming(false); setReposting(false);
       setPostMsg("Winnings corrected in Money.");
     } catch { setPostMsg("Something went wrong re-posting — the original posting is unchanged."); }
     setBusy(false);
@@ -1343,12 +1354,13 @@ export function BettingPanel({ players, playerPoints, playerHoles, ended, game, 
             <div style={{ marginTop: 14, borderTop: `1px solid ${C.borderGreen}`, paddingTop: 14 }}>
               {postedExpense ? (
                 <div>
-                  <div style={{ color: C.sage, fontSize: 13, fontWeight: 800 }}>Posted to Money ✓</div>
+                  <div style={{ color: C.sage, fontSize: 13, fontWeight: 800 }}>Posted to Money ✓{terms ? ` · $${terms.bet} each` : ""}</div>
                   <div style={{ color: C.sage, fontSize: 11, marginTop: 2 }}>Losers owe winners in the Money tab. Un-posting removes that expense.</div>
                   {needsUpdate ? (
                     <div style={{ marginTop: 10, background: "#5a3a10", color: "#f6d98a", borderRadius: 10, padding: "10px 12px" }}>
-                      <div style={{ fontWeight: 800, fontSize: 13 }}>⚠️ Scores changed since posting</div>
+                      <div style={{ fontWeight: 800, fontSize: 13 }}>⚠️ {scoresMoved ? "Scores changed since posting" : "The bet changed since posting"}</div>
                       <div style={{ fontSize: 12, marginTop: 3, lineHeight: 1.4 }}>The posted winnings are out of date. Re-posting corrects the amounts; recorded payments stay in place, so anyone who overpaid shows as owed back in the Money tab.</div>
+                      {!terms ? <div data-bet-unknown style={{ fontSize: 12, marginTop: 6, lineHeight: 1.4, fontWeight: 800 }}>BNN didn&apos;t keep the bet this was posted at. Check the bet and the split above first: re-posting uses ${bet} each.</div> : null}
                       {!reposting ? (
                         <button onClick={() => { setReposting(true); setPostMsg(null); }} disabled={busy} style={{ ...btn(true), fontSize: 12, marginTop: 8 }}>Review &amp; re-post</button>
                       ) : (
@@ -1373,9 +1385,8 @@ export function BettingPanel({ players, playerPoints, playerHoles, ended, game, 
                         </div>
                       )}
                     </div>
-                  ) : (
-                    <button onClick={doUnpost} disabled={busy} style={{ ...btn(false), fontSize: 12, marginTop: 8 }}>{busy ? "Working…" : "Un-post"}</button>
-                  )}
+                  ) : null}
+                  {reposting && needsUpdate ? null : <button onClick={doUnpost} disabled={busy} style={{ ...btn(false), fontSize: 12, marginTop: 8 }}>{busy ? "Working…" : "Un-post"}</button>}
                 </div>
               ) : nonMembers.length ? (
                 <div style={{ color: C.overRedDark, fontSize: 12 }}>

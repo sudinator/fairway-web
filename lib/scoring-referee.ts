@@ -193,10 +193,12 @@ export function stretches(g: G, ps: RP[], size: number, stroke: boolean): { won:
     return { won: lo == null ? [] : on.filter((p) => over(p) === lo).map((p) => p.key), done: on.length > 0 && on.every((p) => idx.every((i) => has(p.scores[i]))) };
   });
 }
-/** Handicap index from score differentials, newest first (Rule 5.2a): the best of the last 20, by how many there are; a tenth, a half going up. In millionths. */
+/** A score differential to a tenth, a half going up, so a minus one goes towards 0 (Rule 5.1a, 5.1c). Millionths in, tenths out. */
+export const diff10 = (millionths: number): number => nearest(fr(millionths, 100000));
+/** Handicap index from score differentials, newest first (Rule 5.2a): each to a tenth, the best of the last 20, by how many there are; a tenth, a half going up. Millionths in. */
 export const BEST_OF: [number, number, number][] = [[3, 1, 20], [4, 1, 10], [5, 1, 0], [6, 2, 10], [8, 2, 0], [11, 3, 0], [14, 4, 0], [16, 5, 0], [18, 6, 0], [19, 7, 0], [20, 8, 0]];
 export function indexFrom(millionths: number[]): { index10: number; best: number } | null {
-  const last = millionths.slice(0, 20); if (last.length < 3) return null;
+  const last = millionths.slice(0, 20).map(diff10); if (last.length < 3) return null;
   const [, best, off] = BEST_OF.find(([upTo]) => last.length <= upTo)!, low = [...last].sort((x, y) => x - y).slice(0, best);
-  return { index10: nearest(plus(fr(low.reduce((s, x) => s + x, 0), best * 100000), fr(-off))), best };
+  return { index10: nearest(plus(fr(low.reduce((s, x) => s + x, 0), best), fr(-off))), best };
 }
