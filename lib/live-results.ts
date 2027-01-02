@@ -118,7 +118,7 @@ export function liveResults(feed: LiveFeed): LiveResults {
     const s = altShotSides(game as never, players as never, f as never);
     for (const side of ["a", "b"] as const) sides.push({ key: `${f.id}:${side}`, title: f[side].map(name).join(" & "), team: byId.get(f[side][0])?.team ?? null, handicap: side === "a" ? s.aCh : s.bCh, card: sideCard(game, inp[side].gross, s.receiving === side ? s.strokes : 0) });
   }
-  if (scramble) for (const t of scramble.teams) sides.push({ key: t.key, title: `${t.name} · ${t.memberNames.join(", ")}`, team: null, handicap: t.handicap, card: sideCard(game, t.scores, t.handicap) });
+  if (scramble) for (const t of scramble.teams) sides.push({ key: t.key, title: `${t.name} · ${t.memberNames.join(", ")}`, team: null, handicap: t.handicap, card: sideCard(game, t.scores, t.strokes) });
 
   // 212.36: ties carry across the whole field ONLY in individual skins with ties carried
   let carry: LiveResults["carry"] = null;

@@ -3164,7 +3164,7 @@ export function AdminGroupsTab({ user, onEnterGroup, onExitGroup, onGroupsChange
   const doMerge = async (src: any) => {
     const target = (rows || []).find((r) => r.group_id === mergeTo);
     if (!target) return;
-    if (!(await askConfirm(`Merge "${src.name}" INTO "${target.name}"? "${src.name}"'s members, rounds, games and courses move into "${target.name}". Its tee times, Ryder Cups, Buckets, expenses and payments do NOT move: they are deleted with "${src.name}". This can't be undone.`))) return;
+    if (!(await askConfirm(`Merge "${src.name}" INTO "${target.name}"? Everything of "${src.name}" moves into "${target.name}": members, games, rounds, tee times, Ryder Cups, courses and Money. Its admins become admins there, unless they are already members. If both have a course of the same name or a report for the same months, "${target.name}" keeps its own. Then "${src.name}" is deleted. This can't be undone.`))) return;
     setBusy(src.group_id);
     try {
       const { error } = await supabase.rpc("admin_merge_group", { p_source: src.group_id, p_target: mergeTo });

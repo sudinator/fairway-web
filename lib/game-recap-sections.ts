@@ -6,7 +6,7 @@ import { scoreDescription } from "./recorded-stats";
 // splits last; equal margins keep tee order.
 import { unplayedLabel, matchStatus, fourballStatus, altShotStatus, computeTrifecta, computeSkins, computeHeadToHeadSkins, computeTeamBestBallSkins, type SkinPlayer, resultHoles, playOrder, skinHoles } from "@/lib/golf";
 import { fmtSkins } from "@/lib/skins-format";
-import { pkey, chBasis, shapeOf, skinsTieOf } from "@/lib/game-shape";
+import { pkey, chBasis, shapeOf, skinsTieOf, altShotSides } from "@/lib/game-shape";
 import * as PS from "@/lib/player-scoring";
 import { membersOf, altShotInputsFor, playerLookup } from "@/lib/game-results";
 import { rankTies, type Ranked, type Highlights } from "@/lib/game-highlights";
@@ -29,7 +29,7 @@ export type RecapSections = {
   skinMatches?: { title: string; rows: SkinMatchRow[] };
   leaderboard?: { basis: "net" | "gross" | "points"; rows: Ranked<{ name: string; score: number; gross: number }> };
   flights?: { name: string; players: number; rows: Ranked<{ name: string; score: number }> }[];
-  pairs?: { gross: Ranked<{ names: string[]; score: number }>; net: Ranked<{ names: string[]; score: number }> };
+  pairs?: { /** several matches: net is off each pair's full handicap */ full?: boolean; gross: Ranked<{ names: string[]; score: number }>; net: Ranked<{ names: string[]; score: number }> };
   individualStats: boolean;      // false for alternate shot (one ball per pair) and scramble (one per team)
   /** 211.1: a scramble's final leaderboard, or its matches. */
   scramble?: { mode: "field" | "match"; gross: boolean; rows: { pos: string; name: string; members: string; gross: number; handicap: number; net: number; toPar: number; thru: number; holes?: number }[]; matches: { name: string; line: string; a: string; b: string }[] };
@@ -206,9 +206,13 @@ export function buildRecapSections(game: Game, players: Player[], altShotScores:
         const res = st.result;
         rows.push(toRow(aN, bN, teamA, st.lead, st.thru, res));
         const g = (x: (number | null)[]) => isFullCard(x, x.length) ? (x as number[]).reduce((s, v) => s + v, 0) : null;
+        // 212.223 (owner): one match reads as its card does — the strokes given in the match. Several matches are ranked against each
+        // other, where each pair's match strokes come off a different opponent: there the pair's full handicap is the fair basis, and it's labelled.
+        const sd = altShotSides(game as never, players as never, f), one = (game.foursomes || []).length === 1;
+        const netOff = (s: "a" | "b") => one ? (sd.receiving === s ? sd.strokes : 0) : Math.round(alt[s].chs[0] as number);
         const ag = g(alt.a.gross as never), bg = g(alt.b.gross as never);
-        if (ag != null) pairScores.push({ names: aN, gross: ag, net: ag - Math.round(alt.a.chs[0] as number) });
-        if (bg != null) pairScores.push({ names: bN, gross: bg, net: bg - Math.round(alt.b.chs[0] as number) });
+        if (ag != null) pairScores.push({ names: aN, gross: ag, net: ag - netOff("a") });
+        if (bg != null) pairScores.push({ names: bN, gross: bg, net: bg - netOff("b") });
       } else {
         const mode = game.team_score_mode === "aggregate" ? "aggregate" : "best_ball";
         const rh = resultHoles(game, [...f.a, ...f.b].map(playerOf)), rk = rankOf(rh);   // 212.149
@@ -231,7 +235,7 @@ export function buildRecapSections(game: Game, players: Player[], altShotScores:
     if (isAlt) {
       out.individualStats = false;
       const gross = [...pairScores].sort((a, b) => a.gross - b.gross), net = [...pairScores].sort((a, b) => a.net - b.net);
-      out.pairs = { gross: rankTies(gross.map((p) => ({ names: p.names, score: p.gross })), (x) => x.score, 3), net: rankTies(net.map((p) => ({ names: p.names, score: p.net })), (x) => x.score, 3) };
+      out.pairs = { full: (game.foursomes || []).length > 1, gross: rankTies(gross.map((p) => ({ names: p.names, score: p.gross })), (x) => x.score, 3), net: rankTies(net.map((p) => ({ names: p.names, score: p.net })), (x) => x.score, 3) };
     }
   }
   // ---- Trifecta (team): the singles count; tiles from the singles ----

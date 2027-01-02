@@ -315,7 +315,7 @@ export function clubStoryRows(published: number[], thisYear: number, staging: bo
 }
 
 export function ClubStoryEntry({ groupId, openYear, onOpened, today, staging }: { groupId: string; openYear?: number | null; onOpened?: () => void; today?: Date; staging?: boolean }) {
-  const thisYear = (today ?? new Date()).getFullYear();
+  const thisYear = (today ?? new Date()).getFullYear(), december = (today ?? new Date()).getMonth() === 11;   // 212.223 (owner, Jan 1): staging's preview is for the weeks before it is published; on Jan 1 it offered a year with no rounds
   const supabase = useMemo(() => createClient(), []);
   const [years, setYears] = useState<number[]>([]);
   const [open, setOpen] = useState<number | null>(null);
@@ -330,7 +330,7 @@ export function ClubStoryEntry({ groupId, openYear, onOpened, today, staging }: 
   }, [supabase, groupId]);
   useEffect(() => { if (openYear) { setOpen(openYear); onOpened?.(); } }, [openYear, onOpened]);
   const published = new Set(years);
-  const { shown, earlier } = clubStoryRows(years, thisYear, staging ?? isStagingClient());
+  const { shown, earlier } = clubStoryRows(years, thisYear, december && (staging ?? isStagingClient()));
   const modal = open != null ? <ClubStoryModal groupId={groupId} year={open} livePreview={!published.has(open)} onClose={() => setOpen(null)} /> : null;
   const row = (y: number) => (
     <button key={y} type="button" data-club-story-entry={y} data-club-story-live={published.has(y) ? undefined : "1"} onClick={() => setOpen(y)} style={{ ...btn(true), width: "100%", marginTop: 12, padding: "13px 16px", fontSize: 15, textAlign: "left", display: "flex", alignItems: "center", gap: 10 }}>

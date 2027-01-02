@@ -868,7 +868,9 @@ export const signed = (x: number, places = 1): string => { const v = Number(Math
 export const overPar = (x: number): string => { const v = Number(Math.abs(x).toFixed(1)); return v === 0 ? "level par" : `${v} ${x < 0 ? "under" : "over"} par`; };
 
 /** A round's Score Differential in the parts it is made of (every screen that explains it shows exactly these). `finish`: 10 to 17 holes. `expected`: a
- *  nine, whose other nine is half of a typical round (expectedNineDifferential). */
+ *  nine, whose other nine is half of a typical round (expectedNineDifferential).
+ *  `total` is to a tenth, a half going up (so -1.55 is -1.5), as GHIN has it BEFORE the best ones are averaged (Rules of Handicapping 5.1; owner, Dec 31: "match
+ *  GHIN"). A nine is rounded once, after its other nine is added (5.1b). Every screen, the index and the trends use this one number. */
 export type DifferentialParts = { adjusted: number; rating: number; slope: number; played: number; finish: TypicalFinish | null; score: number; raw: number; expected: number; index: number | null; total: number };
 export function differentialParts(round: Round): DifferentialParts | null {
   const r = handicapView(round), adjusted = adjustedGross(r), n = roundHoleCount(r), index = r.handicap_index ?? null;   // 212.213: nine holes of an eighteen are read on the nine's rating
@@ -878,7 +880,7 @@ export function differentialParts(round: Round): DifferentialParts | null {
   if ((short && !finish) || expected == null) return null;
   // The stored rating ALREADY matches the holes played: never halved here (migration 0139 halves at write time).
   const score = adjusted + (finish ? finish.par + finish.over : 0), raw = (113 / r.slope) * (score - r.rating);
-  return { adjusted, rating: Number(r.rating), slope: r.slope, played: n, finish, score, raw, expected, index, total: raw + expected };
+  return { adjusted, rating: Number(r.rating), slope: r.slope, played: n, finish, score, raw, expected, index, total: toTenth(raw + expected) };
 }
 export const roundDifferential = (round: Round): number | null => differentialParts(round)?.total ?? null;
 

@@ -200,7 +200,7 @@ Object.assign(FORMATS, {
     const w = { gross: least(full, (x) => sum(x.s)), net: least(full, (x) => sum(x.s) - x.ch), points: most(full, (x) => x.s.reduce((t, v, i) => t + Math.max(0, x.hs[i].par + 2 - (v - R.shots(x.hs, x.ch)[i])), 0), 1), birdies: most(full, (x) => x.s.filter((v, i) => v < x.hs[i].par).length, 1),
       nine: least(cards.flatMap((x) => (x.s.length === 18 ? [sum(x.s.slice(0, 9)), sum(x.s.slice(9))] : [sum(x.s)])), (x) => x), putts: least(full.filter((x) => x.putts && sum(x.putts) > 0), (x) => sum(x.putts!)), streak: most(full, (x) => Math.max(...x.s.map((v, i) => v <= x.hs[i].par ? 1 : 0).join("").split("0").map((q) => q.length)), 3) };
     same(c, "personal bests", Object.fromEntries(Object.keys(w).map((k) => [k, pb[k] ?? null])), w);
-    const order = [...cards].sort((a, b) => b.day - a.day), near = (x: number) => Math.round(x * 1e6); same(c, "differentials", order.filter((x) => !(Math.abs((roundDifferential(rs.find((r) => r.id === x.id)!) ?? NaN) - x.diff) < 1e-6)).length, 0);
+    const order = [...cards].sort((a, b) => b.day - a.day), near = (x: number) => Math.round(x * 1e6); same(c, "differentials", order.filter((x) => !(Math.abs((roundDifferential(rs.find((r) => r.id === x.id)!) ?? NaN) * 10 - R.diff10(near(x.diff))) < 1e-6)).length, 0);
     const app = runningHandicap(rs), ref = R.indexFrom(order.map((x) => near(x.diff))); same(c, "the index", app.index == null ? null : [Math.round(app.index * 10), app.used], ref && [ref.index10, ref.best]);
   },
 });

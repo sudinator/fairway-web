@@ -55,7 +55,9 @@ import {
   markerOwnsMyRow,
   mergeBackupRow, playedThrough, sharedStartHole } from "@/lib/golf";
 import { lowdownSitOuts, lowdownCards, lowdownTeamsOf } from "@/lib/lowdown";
-import { pkey, chBasis, shapeOf, dotStrokes, fullStrokes, strokeSets, opponentsOf, altShotSides, scrambleTeamHandicapFor } from "@/lib/game-shape";
+import { CardKey } from "@/components/game/card-key";
+import { scrambleLineupTeams, scrambleLineupMethod } from "@/components/game/scramble-lineup";
+import { pkey, chBasis, shapeOf, dotStrokes, fullStrokes, strokeSets, strokeKeyLabel, opponentsOf, altShotSides, scrambleTeamHandicapFor } from "@/lib/game-shape";
 import { randomTeeGroups, teamGroupSlotChoices, type GPlayer, groupShapeOk, allowsOneShortGroup } from "@/lib/grouping";
 import { notifyError } from "@/components/toast";
 import { buildLegs, legResult, teamTally, fmtPt, legPoints, DEFAULT_LEG_CONFIG } from "@/lib/legs";
@@ -448,6 +450,8 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
       const who = key ? strokePool.find((x) => pkey(x) === key) : null;
       return who ? shortOf(who.display_name) : null;
     };
+    const working = scrambleLineupTeams(game, strokePool).filter((w) => teams.some((c) => w.key === `${c.altSide!.foursomeId}:${c.altSide!.side}`));
+    const captainsOnly = game.scramble_team_size === 1, vsMatch = game.scramble_mode === "match" && game.scramble_handicap !== "gross";   // by the game, not by how many teams are on this card: two matches can share a tee group
     const grid = `40px 32px 32px repeat(${teams.length}, minmax(0, 1fr))`;
     const subRow = (label: string, from: number, to: number) => (
       <div key={label} style={{ display: "grid", gridTemplateColumns: grid, gap: 6, alignItems: "center", marginTop: 6, marginBottom: 6 }}>
@@ -463,6 +467,7 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
     return (
       <div data-scramble-card>
         {missingBanner}
+        {game.scramble_handicap === "gross" && !captainsOnly ? null : <div data-scramble-method style={{ color: C.sage, fontSize: 12, lineHeight: 1.45, marginBottom: 8 }}>{scrambleLineupMethod(game, working)}</div>}
         {/* one header per team */}
         <div style={{ display: "grid", gridTemplateColumns: teams.length > 1 ? "1fr 1fr" : "1fr", gap: 8, marginBottom: 10 }}>
           {teams.map((c) => {
@@ -473,15 +478,17 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
                   <span style={{ color: C.cream, fontSize: 16, fontWeight: 800 }}>{c.altSide!.name}</span>
                   <span style={{ color: C.gold, fontSize: 12, fontWeight: 800, whiteSpace: "nowrap" }}>{game.scramble_handicap === "gross" ? "gross" : `Team hcp ${c.altSide!.sideCh ?? "–"}`}</span>
                 </div>
-                {c.altSide!.memberIds.map((id, mi) => {
-                  const m = strokePool.find((x) => x.id === id);
-                  return (
-                    <div key={id} style={{ display: "flex", justifyContent: "space-between", gap: 8, marginTop: 4, fontSize: 13 }}>
-                      <span style={{ color: C.cream }}>{c.altSide!.memberNames[mi]}</span>
-                      {m ? <span style={{ color: C.sage }}>{Number(chBasis(m, game.course_par, meta.length) ?? 0).toFixed(1)}</span> : null}
-                    </div>
-                  );
-                })}
+                {/* 212.223 (owner: "hard for me to determine if the handicaps were calculated correctly"): the working, lowest first */}
+                {(() => {
+                  const w = working.find((x) => x.key === `${c.altSide!.foursomeId}:${c.altSide!.side}`);
+                  const row = (k: string, l: React.ReactNode, r: React.ReactNode) => <div key={k} style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", columnGap: 8, marginTop: 4, fontSize: 13 }}><span style={{ color: C.cream }}>{l}</span><span style={{ color: C.sage, whiteSpace: "nowrap", marginLeft: "auto" }}>{r}</span></div>;
+                  const num = (x: string) => <b style={{ color: C.cream, display: "inline-block", minWidth: 24, textAlign: "right" }}>{x}</b>;
+                  return <div data-scramble-working>
+                    {(w?.lines ?? []).map((l, k) => row(`${l.name}${k}`, l.name, l.pct != null && l.counts != null ? <><span style={{ fontSize: 12 }}>{l.ch.toFixed(1)} × {Math.round(l.pct * 1000) / 10}%</span> {num(l.counts.toFixed(1))}</> : l.ch.toFixed(1)))}
+                    {w?.raw != null ? row("total", "Total", <b style={{ color: C.cream }}>{w.raw.toFixed(1)} → {w.handicap}</b>) : null}
+                    {vsMatch ? row("match", "In the match", <b style={{ color: C.cream }}>{(w?.strokes ?? 0) > 0 ? `gets ${w!.strokes}` : "plays off 0"}</b>) : null}
+                  </div>;
+                })()}
                 <div style={{ color: C.sage, fontSize: 12, marginTop: 6, borderTop: `1px solid ${C.borderGreen}`, paddingTop: 6 }}>
                   {/* 212.16: two deliberate lines (one wrapped awkwardly at phone width) */}
                   {split && groupNo(c) != null ? <div data-team-group>Group {groupNo(c)}{t.thru ? ` · thru ${t.thru}` : ""}</div> : null}{t.thru ? <>{split && groupNo(c) != null ? null : <div>Thru {t.thru}</div>}<div><b style={{ color: C.cream }}>{t.g}</b> gross · <b style={{ color: C.cream }}>{t.net}</b> net ({toPar(t.toPar)})</div></> : "Not started"}
@@ -491,11 +498,10 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
           })}
         </div>
         {/* 212.16: team v team — the match status first (the leaderboard's own calculation) */}
-        {game.scramble_mode === "match" && teams.length === 2 ? (() => {
-          const m = scrambleResults(game, strokePool as never, altShotScores as never).matches.find((x) => x.groupId === teams[0].altSide!.foursomeId);
-          return m ? <div data-scramble-match-status style={{ background: C.greenLight, borderRadius: 10, padding: "8px 12px", marginBottom: 10, color: C.cream, fontSize: 16, fontWeight: 800, textAlign: "center" }}>{noSplit(m.line)}{m.split && m.status.thru > 0 && !m.status.decided ? <div data-common-holes style={{ color: C.sage, fontSize: 12, fontWeight: 500, marginTop: 4 }}>Counts the {m.status.thru === 1 ? "hole" : `${m.status.thru} holes`} both teams have played</div> : null}</div> : null;
-        })() : null}
-        <div style={{ color: C.sage, fontSize: 11, marginBottom: 6 }}>dots = team strokes · colour = net v par{game.scramble_min_drives ? " · initials = whose drive" : ""}</div>
+        {game.scramble_mode === "match" ? scrambleResults(game, strokePool as never, altShotScores as never).matches.filter((x) => teams.some((c) => c.altSide!.foursomeId === x.groupId)).map((m, _i, all) => {
+          return <div key={m.groupId} data-scramble-match-status style={{ background: C.greenLight, borderRadius: 10, padding: "8px 12px", marginBottom: 10, color: C.cream, fontSize: 16, fontWeight: 800, textAlign: "center" }}>{all.length > 1 ? <span style={{ fontSize: 12, fontWeight: 700 }}>{m.name}: </span> : null}{noSplit(m.line)}{m.split && m.status.thru > 0 && !m.status.decided ? <div data-common-holes style={{ color: C.sage, fontSize: 12, fontWeight: 500, marginTop: 4 }}>Counts the {m.status.thru === 1 ? "hole" : `${m.status.thru} holes`} both teams have played</div> : null}</div>;
+        }) : null}
+        <CardKey sets={game.scramble_handicap === "gross" ? [] : ["team"]} teamMatch={vsMatch} allowance={allowance} initials={!!game.scramble_min_drives} />
         {/* the table */}
         <div style={{ display: "grid", gridTemplateColumns: grid, gap: 6, color: C.sage, fontSize: 11, fontWeight: 700, marginBottom: 4 }}>
           <span>Hole</span><span>Par</span><span>SI</span>
@@ -665,7 +671,7 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
         groupLocked ? (
           <div style={{ display: "flex", alignItems: "center", gap: 8, background: "#2A2A2A", border: `0.5px solid ${C.gold}`, borderRadius: 10, padding: "8px 12px", marginBottom: 8 }}>
             <span style={{ color: C.gold, fontSize: 14 }}>🔒</span>
-            <span style={{ color: "#E4CF86", fontSize: 12, flex: 1 }}>{groupLabel} · final — scores locked{game.game_type === "alt_shot" ? ". Alternate Shot does not post individual handicap rounds." : " and posted to each player’s Rounds tab."}</span>
+            <span style={{ color: "#E4CF86", fontSize: 12, flex: 1 }}>{groupLabel} · final — scores locked{game.game_type === "alt_shot" || game.game_type === "scramble" ? `. ${game.game_type === "scramble" ? "A Scramble" : "Alternate Shot"} does not post individual handicap rounds.` : " and posted to each player’s Rounds tab."}</span>
           </div>
         ) : isMarker ? (
           <div style={{ display: "flex", alignItems: "center", gap: 8, background: "#3F3414", border: `0.5px solid ${C.gold}`, borderRadius: 10, padding: "8px 12px", marginBottom: 8 }}>
@@ -707,36 +713,16 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
       )}
       {scrambleTeams ? scrambleBody() : null}
       {!ownCols.length ? null : (<>
-      <div style={{ display: "flex", gap: 12, marginBottom: 8, flexWrap: "wrap" }}>
-        <span style={{ color: "#7FD0A0", fontSize: 11 }}>● under</span>
-        <span style={{ color: "#6FA8DC", fontSize: 11 }}>● par</span>
-        <span style={{ color: "#E0796B", fontSize: 11 }}>● over (net)</span>
-        {(() => {
-          // Name every basis the cells actually draw. "match hcp" said neither WHOSE strokes nor off
-          // WHOM — one label for two different rules (off your opponent vs off the foursome low), and
-          // a Trifecta has both at once. This legend sits on the dark green header, so it uses the
-          // *Dark* colour variants of the same three bases (185.0).
-          const DARK: Record<string, string> = {
-            course: C.basisCourseDark, opponent: C.basisOpponentDark, group_low: C.basisGroupLowDark, alt_side: C.basisOpponentDark,
-          };
-          // The legend is CARD-WIDE, so its labels must be generic. Building them from strokeSets took
-          // the first player's label and printed one player's opponent as everyone's key — on a
-          // four-player card that is wrong for three of them (641032 read "v Michael"). The per-player
-          // header lines below name each player's own opponent; those stay specific.
-          const GENERIC: Record<string, string> = {
-            opponent: "v opponent", group_low: "off the low", course: "course hcp", alt_side: "your side", team: "team hcp",
-          };
-          const seen = new Map<string, string>();
-          for (const p of players) for (const m of meta) for (const r of strokeSets(game, p, m.si, strokePool)) if (!seen.has(r.key)) seen.set(r.key, GENERIC[r.key] ?? r.label);
-          if (!seen.size) return null;
-          return <>
-            {Array.from(seen.entries()).map(([key, label]) => (
-              <span key={key} style={{ color: DARK[key], fontSize: 11, display: "inline-flex", alignItems: "center", gap: 4 }}>{strokeGlyph(key, DARK[key], false, key)} {label}</span>
-            ))}
-            <span style={{ color: C.faint, fontSize: 11 }}>dots = strokes &middot; box = {isStrokePlay ? "net score" : "net Stableford"}{twoCols ? " · green box = net v that opponent" : ""}</span>
-          </>;
-        })()}
-      </div>
+      <CardKey sets={(() => {
+        // Every basis the cells actually draw, once; the key is card-wide, so it never names one player's opponent (641032)
+        const seen = new Set<string>();
+        for (const p of scrambleTeams ? players.filter((x) => x.plays_along) : players) for (const m of meta) for (const r of strokeSets(game, p, m.si, strokePool)) seen.add(r.key);
+        return [...seen];
+      })()} allowance={allowance} box={(() => {
+        const own = ownCols.some((c) => c.type === "player" && !c.altSide && !c.vs), vs = ownCols.some((c) => c.type === "player" && !!c.vs);
+        const first = !own ? null : isStrokePlay ? `net score${game.game_type === "lowdown" ? "; light green = counted" : ""}` : `points${relBasis ? `, off ${strokeKeyLabel("course", allowance)}` : ""}`;
+        return [first, vs ? "green = net score v that opponent" : null].filter(Boolean).join("; ") || null;
+      })()} />
       <div id="scorecard-sticky" style={{ position: "sticky", top: 0, zIndex: 5, background: C.green, paddingTop: 8, paddingBottom: 10, marginBottom: 4, boxShadow: "0 6px 10px -8px rgba(0,0,0,0.55)" }}>
         {(() => {
           const starts = players.map((p) => p.clock_start).filter(Boolean) as string[];
@@ -909,6 +895,7 @@ export function GroupScorecard({ readOnly = false, game, players, allPlayers, us
             penalties={penN}
             sand={sandOn}
             recv={recv}
+            sets={cellSets(displayP, m.si, edit.vs)}
             showFairway={!sideCol?.altSide}
             showPutts={!sideCol?.altSide}
             showPenalties={!sideCol?.altSide}

@@ -2,7 +2,7 @@
 import { noSplit } from "@/lib/no-split";
 import { holeSkip } from "@/lib/hole-skip";
 
-import type { StrokeBasisKey } from "@/lib/game-shape";
+import { strokeKeyLabel, type StrokeBasisKey } from "@/lib/game-shape";
 import React, { useState } from "react";
 import {
   C, Hole, Round, stablefordPts, ptsColor, adjustedGross, roundDifferential, differentialParts, handicapView, isGrossOnly, played, fmtDate, roundHoleCount, maxHoleScore, holePenalties } from "@/lib/golf";
@@ -338,7 +338,7 @@ export function DifferentialSheet({ round: saved, onClose }: { round: Round; onC
             <div style={{ color: C.sage, fontSize: 11, fontFamily: "system-ui, sans-serif", letterSpacing: 0.4, textTransform: "uppercase", marginBottom: 2 }}>Step by step</div>
             <div>= (113 ÷ {sl}) × ({ag} − {cr})</div>
             <div>= {(113 / (sl as number)).toFixed(4)} × {((ag as number) - (cr as number)).toFixed(1)}</div>
-            <div>= {((113 / (sl as number)) * ((ag as number) - (cr as number))).toFixed(2)}</div>
+            <div>= {((113 / (sl as number)) * ((ag as number) - (cr as number))).toFixed(3)}</div>
             <div style={{ color: C.gold, fontWeight: 800 }}>= {diff.toFixed(1)} <span style={{ color: C.sage, fontSize: 11, fontWeight: 500, fontFamily: "system-ui, sans-serif" }}>(rounded to one decimal)</span></div>
           </div>
 
@@ -503,7 +503,9 @@ export type EntryHole = {
 // Reused by the group scorecard, the personal score-entry card, the solo round
 // editor and the match card. Writes each change live via onPatch; the optional
 // onNext advances (next player on the group card, next hole on a personal card).
-export function HoleScoreModal({ title, par, si, yardage, strokes, putts, fairway, penalties, sand, recv, showFairway = true, showPutts = true, showPenalties = true, scoreLocked = false, lockedByName, onPatch, onNext, onClose, belowPicker }: {
+export function HoleScoreModal({ title, par, si, yardage, strokes, putts, fairway, penalties, sand, recv, showFairway = true, showPutts = true, showPenalties = true, scoreLocked = false, lockedByName, onPatch, onNext, onClose, belowPicker, sets }: {
+  /** 212.223: every stroke mark the card shows on this hole; without it, the plain course-handicap dot */
+  sets?: MarkSet[];
   title: string;
   par: number;
   si: number | null;
@@ -538,8 +540,8 @@ export function HoleScoreModal({ title, par, si, yardage, strokes, putts, fairwa
         <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between" }}>
           <div style={{ color: C.ink, fontWeight: 800, fontSize: 15 }}>{title}</div>
           {recv > 0 && (
-            <div style={{ color: "#E8730C", fontSize: 11, fontWeight: 700, display: "flex", alignItems: "center", gap: 4 }}>
-              {Array.from({ length: Math.min(recv, 3) }).map((_, d) => <span key={d} style={{ width: 6, height: 6, borderRadius: 999, background: "#E8730C", display: "inline-block" }} />)}
+            <div style={{ color: C.faint, fontSize: 11, fontWeight: 700, display: "flex", alignItems: "center", gap: 4 }}>
+              <StrokeMarks sets={sets?.length ? sets : [{ key: "course", strokes: recv, gives: 0 }]} max={3} style={{ width: 28, height: 30 }} />
               gets {recv} stroke{recv === 1 ? "" : "s"}
             </div>
           )}
@@ -627,6 +629,32 @@ export function HoleScoreModal({ title, par, si, yardage, strokes, putts, fairwa
  *   circle = course handicap   triangle = off your opponent   square = off the foursome low
  * `gives` outlines the SAME shape instead of filling it: a hollow triangle is "you give a stroke".
  */
+export type MarkSet = { key: string; strokes: number; gives: number };
+export const MARK_COLOR: Record<string, string> = {
+  course: C.basisCourse, opponent: C.basisOpponent, group_low: C.basisGroupLow, alt_side: C.basisOpponent, team: C.basisOpponent,
+  opponent2: "#7B4FA3", opponent3: "#7B4FA3",   // a second match's strokes, told apart from the first's
+};
+/**
+ * 212.223 (owner, Jan 1): on EVERY card the triangle is top left, the square middle left and the dot bottom left. A mark that isn't there
+ * leaves its place empty; the others never move up. The one place that lays marks out: no card stacks or centres its own.
+ */
+export function StrokeMarks({ sets, max = 2, gap = 2, style }: { sets: MarkSet[]; max?: number; gap?: number; style?: React.CSSProperties }) {
+  const slot = (k: string) => (k === "course" ? 2 : k === "group_low" ? 1 : 0);
+  return (
+    <span data-stroke-marks style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", alignItems: "flex-start", lineHeight: 0, flex: "none", ...style }}>
+      {[0, 1, 2].map((n) => (
+        <span key={n} data-slot={["top", "middle", "bottom"][n]} style={{ display: "flex", flexDirection: "column", minHeight: 8 }}>
+          {sets.filter((r) => slot(r.key) === n && (r.strokes > 0 || r.gives > 0)).map((r) => (
+            <span key={r.key} data-mark={r.key} style={{ display: "flex", gap }}>
+              {Array.from({ length: Math.min(Math.max(r.strokes, r.gives), max) }).map((_, d) => strokeGlyph(r.key.startsWith("opponent") ? "opponent" : r.key, MARK_COLOR[r.key], r.strokes === 0, d))}
+            </span>
+          ))}
+        </span>
+      ))}
+    </span>
+  );
+}
+
 export function strokeGlyph(key: string, color: string, gives = false, i: number | string = 0) {
   // EVERY glyph occupies the same 8x8 box and centres inside it. The shapes have different natural
   // heights — a 7px triangle against a 6px circle and square — so drawing them bare left the rows
@@ -652,7 +680,9 @@ export function strokeGlyph(key: string, color: string, gives = false, i: number
   );
 }
 
-export function ScoreEntryCard({ readOnly = false, holes, hasHandicap, onSet, savingHole, showFairway = true, showPutts = true, showPenalties = true, opp, oppLabel, matchRun, matchMode = false, showSixes = false, strokeSixes = false, uncap = false, showIndivDots = false, matchStrokeLabel, scoreLocked = false, lockedByName, onActiveHole, resumeHole, opponents }: {
+export function ScoreEntryCard({ readOnly = false, holes, hasHandicap, onSet, savingHole, showFairway = true, showPutts = true, showPenalties = true, opp, oppLabel, matchRun, matchMode = false, showSixes = false, strokeSixes = false, uncap = false, showIndivDots = false, matchStrokeLabel, scoreLocked = false, lockedByName, onActiveHole, resumeHole, opponents, allowancePct }: {
+  /** 212.223: the game's allowance, for the key */
+  allowancePct?: number | null;
   readOnly?: boolean;
   /** 212.202: one per opponent when the player has two — strokes, net and running score against each, under every hole */
   opponents?: { key: string; name: string; strokes: number[]; gives: number[]; run: string[] }[];
@@ -763,8 +793,8 @@ export function ScoreEntryCard({ readOnly = false, holes, hasHandicap, onSet, sa
         const run = o.run.slice(from, to).filter(Boolean).pop() ?? "", col = !run || run === "AS" ? C.ink : run.includes("UP") ? C.greenMid : C.birdie;
         return (
           <div key={o.key} data-vs={o.name} style={{ background: C.cell, border: `1px solid ${C.borderCard}`, borderRadius: 8, padding: "4px 10px", minWidth: 0 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 4, color: C.ink, fontSize: 11, fontWeight: 700, minWidth: 0 }}><span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>v {o.name}</span>
-              {one ? Array.from({ length: Math.min(Math.max(n, g), 3) }).map((_, d) => strokeGlyph("opponent", BASIS_COLOR.opponent, n === 0 && g > 0, d)) : null}</div>
+            <div style={{ display: "flex", alignItems: "center", gap: 4, color: C.ink, fontSize: 11, fontWeight: 700, minWidth: 0 }}>{/* 212.223: the mark first, top left, as on every card */}{one ? Array.from({ length: Math.min(Math.max(n, g), 3) }).map((_, d) => strokeGlyph("opponent", BASIS_COLOR.opponent, n === 0 && g > 0, d)) : null}
+              <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>v {o.name}</span></div>
             <div style={{ display: "flex", justifyContent: "space-between", gap: 6, fontSize: 13, fontWeight: 800, color: C.ink, whiteSpace: "nowrap" }}><span>net {played ? net : "–"}</span><span style={{ color: col }}>{run || "·"}</span></div>
           </div>
         );
@@ -846,19 +876,7 @@ export function ScoreEntryCard({ readOnly = false, holes, hasHandicap, onSet, sa
                   // Filled = strokes received; hollow = strokes GIVEN (pair bases, lower plays scratch).
                   const rows = setsOf(h);
                   if (!rows.length) return <div key="d" />;
-                  // Three bases (a Trifecta) in a column sized for one or two bunched the glyphs
-                  // together. Give each glyph row its own breathing space instead of stacking tight;
-                  // one- and two-basis holes keep their current height so nothing else grows.
-                  const roomy = rows.length > 2;
-                  return <div key="d" style={{ textAlign: "center", lineHeight: 1.04, display: "flex", flexDirection: "column", gap: roomy ? 4 : 1, justifyContent: "center", minHeight: roomy ? 34 : undefined }}>
-                    {rows.map((r) => (
-                      <div key={r.key} style={{ display: "flex", gap: 3, justifyContent: "center" }}>
-                        {Array.from({ length: Math.min(Math.max(r.strokes, r.gives), 3) }).map((_, d) =>
-                          strokeGlyph(r.key, BASIS_COLOR[r.key], r.strokes === 0 && r.gives > 0, d),
-                        )}
-                      </div>
-                    ))}
-                  </div>;
+                  return <div key="d" style={{ display: "flex", justifyContent: "center" }}><StrokeMarks sets={rows} max={3} style={{ width: 30, height: 32 }} /></div>;
                 })()] : []),
                 <div key="sc" style={{ textAlign: "center" }}>
                   {h.strokes
@@ -962,10 +980,11 @@ export function ScoreEntryCard({ readOnly = false, holes, hasHandicap, onSet, sa
           <span style={{ fontSize: 16, fontWeight: 800 }}>{h.n}</span>
           <span style={{ fontSize: 12, color: C.sage, fontWeight: 500, flex: 1, marginLeft: 10 }}>Par <b style={{ color: "#EDE7D4" }}>{h.par}</b>{yds ? <> · <b style={{ color: "#EDE7D4" }}>{yds}</b> yds</> : null} · S.I. <b style={{ color: "#EDE7D4" }}>{h.si ?? "–"}</b></span>
           <span style={{ fontSize: 11, color: "#EDE7D4", fontWeight: 700, whiteSpace: "nowrap" }}>
-            {two ? null : h.recv > 0 ? <>you <span style={{ color: C.basisOpponent, fontSize: 13, letterSpacing: 1 }}>{"•".repeat(Math.min(h.recv, 3))}</span></> : <span style={{ color: C.sage }}>—</span>}
+            {two ? null : h.recv > 0 ? `you get ${h.recv}` : (h.gives || 0) > 0 ? `you give ${h.gives}` : <span style={{ color: C.sage }}>—</span>}
           </span>
         </div>
         <div style={{ display: "flex", alignItems: "flex-end", padding: "5px 4px 6px", gap: 3 }}>
+          <div style={{ flex: "none", alignSelf: "flex-end", paddingLeft: 4 }}><StrokeMarks sets={two ? setsOf(h).filter((r) => r.key === "course") : setsOf(h)} max={2} gap={1} style={{ width: 18, height: 32, marginBottom: 1 }} /></div>
           {mCell("Score", h.strokes ? <div style={{ height: 34, display: "flex", alignItems: "center", justifyContent: "center" }}><ScoreMark hole={h as any} /></div> : <div style={{ height: 34, display: "flex", alignItems: "center", justifyContent: "center" }}><span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", minWidth: 34, height: 30, border: `1px dashed ${C.borderCard}`, borderRadius: 8, color: "#C7C2B0", fontWeight: 700, fontSize: 16, lineHeight: 1 }}>{h.par}</span></div>)}
           {mCell("FW", valBox(h.par < 4 ? "—" : h.fairway === "hit" ? "✓" : h.fairway === "left" ? "L" : h.fairway === "right" ? "R" : h.fairway === "miss" ? "✗" : "·", h.fairway === "hit" ? "#0F7A45" : (h.fairway === "left" || h.fairway === "right" || h.fairway === "miss") ? C.birdie : C.faint, 14))}
           {mCell("GIR", valBox(h.putts == null ? "·" : ((h.strokes != null && (h.strokes - h.putts) <= (h.par - 2)) ? "✓" : "✗"), h.putts == null ? C.faint : ((h.strokes != null && (h.strokes - h.putts) <= (h.par - 2)) ? C.greenMid : C.birdie), 14))}
@@ -974,7 +993,7 @@ export function ScoreEntryCard({ readOnly = false, holes, hasHandicap, onSet, sa
           {two ? null : <div style={{ display: "flex", alignItems: "flex-end", gap: 3, background: "#F3EFE2", borderRadius: 8, borderLeft: `1px solid ${C.borderCard}`, marginLeft: 3, paddingLeft: 2 }}>
             {mCell("Match", valBox(run || "·", runCol, 13))}
             {mCell("Opp", valBox(ov ?? "·", ov == null ? C.faint : C.ink))}
-            {mCell("Opp str", valBox((h.gives || 0) > 0 ? "•".repeat(Math.min(h.gives || 0, 3)) : "–", C.sage, 13))}
+            {mCell("Gets", valBox((h.gives || 0) > 0 ? <span style={{ display: "inline-flex", gap: 1 }}>{Array.from({ length: Math.min(h.gives || 0, 3) }).map((_, d) => strokeGlyph("opponent", C.basisOpponent, false, d))}</span> : "–", C.sage, 13))}
           </div>}
         </div>
         {two ? <div style={{ margin: "0 4px 6px" }}>{twoStrip(i, i + 1)}</div> : null}
@@ -1056,7 +1075,7 @@ export function ScoreEntryCard({ readOnly = false, holes, hasHandicap, onSet, sa
         return (
           <div style={{ color: C.gold, fontSize: 12, marginTop: 8, display: "flex", gap: 10, flexWrap: "wrap" }}>
             {Array.from(seen.entries()).map(([key, label]) => (
-              <span key={key} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>{strokeGlyph(key, BASIS_COLOR[key], false, key)} {label}</span>
+              <span key={key} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>{strokeGlyph(key, BASIS_COLOR[key], false, key)} {strokeKeyLabel(key, allowancePct, label)}</span>
             ))}
             {givesOnly ? <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>{strokeGlyph("opponent", BASIS_COLOR.opponent, true, "g")} you give a stroke</span> : null}
           </div>
@@ -1069,7 +1088,7 @@ export function ScoreEntryCard({ readOnly = false, holes, hasHandicap, onSet, sa
         const totRecv = holes.reduce((sum, h) => sum + (h.recv || 0), 0);
         const totGives = holes.reduce((sum, h) => sum + (h.gives || 0), 0);
         let body: React.ReactNode;
-        if (totRecv > 0) body = <>You get <b style={{ color: "#fff" }}>{totRecv}</b> <span style={{ color: C.basisOpponentDark, letterSpacing: 1 }}>{"●".repeat(Math.min(totRecv, 6))}</span> · opponent plays scratch</>;
+        if (totRecv > 0) body = <>You get <b style={{ color: "#fff" }}>{totRecv}</b> <span style={{ display: "inline-flex", gap: 2 }}>{Array.from({ length: Math.min(totRecv, 6) }).map((_, d) => strokeGlyph("opponent", C.basisOpponentDark, false, d))}</span> · opponent plays scratch</>;
         else if (totGives > 0) body = <>Opponent gets <b style={{ color: "#fff" }}>{totGives}</b> · you play scratch</>;
         else body = <>Level match — no strokes given</>;
         return (
@@ -1121,6 +1140,7 @@ export function ScoreEntryCard({ readOnly = false, holes, hasHandicap, onSet, sa
             penalties={h.penalties ?? null}
             sand={!!h.sand}
             recv={h.recv || 0}
+            sets={setsOf(h)}
             showFairway={showFairway}
             showPutts={showPutts}
             showPenalties={showPenalties}
@@ -1195,7 +1215,7 @@ export function ScoreViewCard({ round }: { round: Round }) {
                 <div key="p" style={{ textAlign: "center", color: C.parBlue, fontWeight: 700, fontSize: 14 }}>{h.par}</div>,
                 // Solo round: one basis only (your course handicap), so orange is correct here under
                 // the 185.0 scheme and there is no second set to show.
-                ...(hasDots ? [<div key="d" style={{ textAlign: "center", color: C.basisCourse, fontWeight: 800, fontSize: 15, letterSpacing: 1 }}>{recv > 0 ? "•".repeat(Math.min(recv, 3)) : ""}</div>] : []),
+                ...(hasDots ? [<div key="d" style={{ display: "flex", justifyContent: "center" }}><StrokeMarks sets={recv > 0 ? [{ key: "course", strokes: recv, gives: 0 }] : []} max={3} style={{ width: 30, height: 32 }} /></div>] : []),
                 <div key="sc" style={{ textAlign: "center" }}><ScoreMark hole={h} /></div>,
                 ...(hasFw ? [<div key="fw" style={{ textAlign: "center", fontWeight: 800, fontSize: 13, color: h.fairway === "hit" ? C.greenMid : h.fairway === "miss" ? C.birdie : C.faint }}>{h.par < 4 ? "—" : h.fairway === "hit" ? "✓" : h.fairway === "left" ? "L" : h.fairway === "right" ? "R" : h.fairway === "miss" ? "✗" : "·"}</div>] : []),
                 ...(hasPutts ? [(() => { const girHit = h.putts != null && h.strokes != null && (h.strokes - h.putts) <= (h.par - 2); return <div key="gir" style={{ textAlign: "center", fontWeight: 800, fontSize: 13, color: h.putts == null ? C.faint : girHit ? C.greenMid : C.birdie }}>{h.putts == null ? "·" : girHit ? "✓" : "✗"}</div>; })()] : []),

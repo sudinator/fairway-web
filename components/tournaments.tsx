@@ -5106,7 +5106,7 @@ function GameRoom({
           {/* 204.0: this group's Results card, directly under the scorecard — same component as the
               Results tab, header and pair boxes suppressed (the scorecard already names the group). */}
           {/* 212.2: a scramble's leaderboard (or matches) under the card, as the other team formats show theirs */}
-          {game.game_type === "scramble" && <ScrambleView game={game} players={players} altShotScores={altShotScores} />}
+          {game.game_type === "scramble" && <ScrambleView game={game} players={players} altShotScores={altShotScores} meKey={user.id} />}
           {/* 212.137 (owner): everyone's card under the scorecard, with "v you" and the head-to-head card a tap away */}
           {game.game_type === "colosseum" && <IndividualLeaderboard game={game} players={players} user={user} />}
           {/* 212.141: the Lowdown's team board under the card (the whole field), as the Colosseum shows its leaderboard */}
@@ -5137,7 +5137,7 @@ function GameRoom({
           onChanged={load}
         />
       ) : game.game_type === "scramble" && roomTab === "play" ? (
-        <ScrambleView game={game} players={players} altShotScores={altShotScores} />
+        <ScrambleView game={game} players={players} altShotScores={altShotScores} meKey={user.id} />
       ) : game.game_type === "colosseum" && roomTab === "play" ? (
         <ColosseumResults game={game} players={players} user={user} />
       ) : game.game_type === "lowdown" && roomTab === "play" ? (
@@ -5343,6 +5343,7 @@ function GameRoom({
                 : "Tap a hole and pick your strokes — it saves instantly. Others' scores update automatically; ⟳ Refresh forces it."}
           </div>
           <ScoreEntryCard
+            allowancePct={game.allowance_pct}
             readOnly={!primary}
             holes={(() => {
               // In match play, dots reflect the RELATIVE allowance (strokes given/received

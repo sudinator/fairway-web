@@ -302,6 +302,8 @@ psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$ROOT/ci/assert-club-admins-fix-scores.
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$ROOT/ci/assert-cup-tee-times-takeover-resets.sql"   # 0274: no guests on a Cup tee time, a club one becomes the Cup's, takeovers are told, resets are logged
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$ROOT/ci/assert-friction-rounds.sql"   # 0275: a duplicate or doubled-draft flag opens, and can be cleared
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$ROOT/ci/assert-side-contest-field.sql"   # 0276: a side contest result is for somebody in the game
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$ROOT/ci/assert-bet-terms.sql"   # 0277: the bet and split a game was posted at are kept
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$ROOT/ci/assert-club-merge.sql"   # 0278: merging clubs loses nothing
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$ROOT/ci/assert-scores-in-order.sql"   # 0268: a late save changes nothing; a club admin changes a handicap
 BNN_DISPOSABLE_DATABASE=1 bash "$ROOT/ci/test_daily_stale_concurrency.sh" "$DB_URL"
 

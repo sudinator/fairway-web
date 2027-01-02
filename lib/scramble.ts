@@ -112,11 +112,17 @@ export function scrambleMatchHoles<H extends { n: number; par: number; si?: numb
 }
 
 /**
+ * 212.223 (owner, Jan 1; USGA Appendix C): in a MATCH the lower team handicap plays off zero and the other team gets the
+ * difference, so the strokes fall on the hardest holes. A leaderboard keeps every team's full handicap. Safe to apply twice.
+ */
+export function scrambleMatchStrokes(a: number, b: number): { a: number; b: number } { const low = Math.min(a, b); return { a: a - low, b: b - low }; }
+
+/**
  * Team v team, hole by hole on net scores (each team's strokes allotted by stroke index — the owner's choice,
  * so the match can swing on stroke holes). lead > 0 = team A up. Decided when the lead can't be caught.
  */
 export function scrambleMatch(holesMeta: Hole[], a: { scores: unknown[]; handicap: number }, b: { scores: unknown[]; handicap: number }): ScrambleMatch {
-  const ca = scrambleCard(holesMeta, a.scores, a.handicap), cb = scrambleCard(holesMeta, b.scores, b.handicap);
+  const st = scrambleMatchStrokes(a.handicap, b.handicap), ca = scrambleCard(holesMeta, a.scores, st.a), cb = scrambleCard(holesMeta, b.scores, st.b);
   let lead = 0, thru = 0;
   const closed = closedMask(holesMeta as { closed?: boolean }[], [a.scores as (number | null)[]], [b.scores as (number | null)[]]);
   for (const i of playOrder(holesMeta as { pos?: number }[])) {   // 212.149: holes in play order
@@ -165,10 +171,10 @@ export function customAllowanceFor(allowance: unknown, n: number): number[] | nu
 /**
  * 212.3: team v team as a hole-by-hole running lead (team A's view; null where either team hasn't scored) — the shape
  * the Ryder Cup's shared closeout (lib/golf matchCloseoutStatus) reads for every format, so a scramble session's
- * results ("2&1", "AS") read exactly like the others'. Each team's strokes from its own handicap, by stroke index.
+ * results ("2&1", "AS") read exactly like the others'. The lower team plays off zero (scrambleMatchStrokes), by stroke index.
  */
 export function scrambleMatchProgress(holesMeta: Hole[], a: { scores: unknown[]; handicap: number }, b: { scores: unknown[]; handicap: number }): (number | null)[] {
-  const ca = scrambleCard(holesMeta, a.scores, a.handicap), cb = scrambleCard(holesMeta, b.scores, b.handicap);
+  const st = scrambleMatchStrokes(a.handicap, b.handicap), ca = scrambleCard(holesMeta, a.scores, st.a), cb = scrambleCard(holesMeta, b.scores, st.b);
   let lead = 0;
   const closed = closedMask(holesMeta as { closed?: boolean }[], [a.scores as (number | null)[]], [b.scores as (number | null)[]]);
   return mapInPlayOrder(holesMeta as (Hole & { pos?: number })[], (_h, i) => {   // 212.149: play order

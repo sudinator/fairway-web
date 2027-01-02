@@ -1,3 +1,34 @@
+## 212.224.270101 — tee time answers: colour only once chosen (owner, Jan 1; mockup A approved)
+**No migration.** Stacks on 212.223.
+- **Tee Times list**: In, Out and Maybe look the same until you answer; then yours is green, red or amber with its mark. The gold In read as already answered.
+- **The RSVP sheet opens with nothing picked**, and Confirm waits for a choice. It opened with In picked, so a tap on Confirm signed you up.
+- **Scramble, team v team: tap a match to see it hole by hole** (owner, Jan 1): both teams' gross and net, the strokes, who won each hole and the match after it, in the card singles use. Your own team comes first. A two-team scramble also shows the running team score, as the other team formats do.
+- **Ryder Cup, Add session: the tee times are a list** (mockup B approved) with the day, first tee time, course, how many are playing, your title and the number, in order of play. The phone's dropdown cut the line off. New rule in DISPLAY_RULES (pick controls, 4) and a shared `PickRows`.
+
+## 212.223.270101 — scramble matches off the lower team, one key and one place for stroke marks (owner, Jan 1, from opening four example games)
+**No migration.** Stacks on 212.222 (0277 and 0278 first if they haven't run).
+- **Scramble, team v team: the lower team plays off 0 and the other gets the difference**, on the hardest holes (USGA Rules of Handicapping, Appendix C). Both teams got their full handicap, so the same extra strokes could fall on easier holes. In a Ryder Cup each match is worked out on its own. A scramble on one leaderboard keeps every team's full handicap. Past scramble matches are worked out again when opened; production had none finished on Jan 1.
+- **The scramble card shows the handicap method and the working**: "14.3 × 35% 5.0", the total, the team handicap, and who gets what in the match.
+- **The key above a card** (mockup approved): Net score, in words in the scores' own colours; Strokes, each mark by name; Box. The three colour dots are gone. The triangle is "vs opponent" in every match, "team strokes" only in a scramble on one leaderboard.
+- **Every card puts the marks in the same place**: triangle top left, square middle left, dot bottom left; a missing one leaves its place empty. Your own card, a solo or finished round, head-to-head, the two-opponent boxes, the score entry pop-up and the public page did it their own way.
+- **Strokes panel**: four-ball and alternate shot with two named teams said "Set the matchups to see strokes" with them set.
+- A scramble's locked card no longer says the scores were posted to Rounds. Alternate shot no longer says "best net ball".
+- **Alternate shot's summary** shows the card's net score. With several matches it ranks the pairs off their full team handicap, and says so.
+- Staging's preview of the club's year ("so far") shows only in December. Production never shows it.
+- New: docs/sql/staging_scoring_check_games.sql, the four example games.
+
+## 212.222.270101 — the bet that was posted, GHIN's rounding, merging clubs (owner, Jan 1: "yes start on it")
+**Two migrations: 0277_bet_terms.sql, then 0278_club_merge_moves_everything.sql**, before the app. Stacks on 212.221.
+- **Betting: a game posted at any amount but $75 no longer says "Scores changed since posting".** The bet and split are kept with the posted winnings and the panel opens at them ("Posted to Money ✓ · $150 each"). Before, it went back to $75, told the organizer that a score had changed and offered to re-post at half. Winnings posted before this: the amount is worked out from them when it can be; if a score has changed too, it says to check the bet first.
+  - Changing the amount on the screen says "The bet changed since posting", and nobody is told that a score changed. Un-post is always there. A phone left open reads the posting again before it warns.
+- **Tee Times list** (owner, Jan 1; mockups approved with his change): in order of date, then first tee-off time; the times and the course large on every card; In, Out and Maybe answered on the card with one tap, then "You're in" with + Guest and Change. Giving up a guest's spot asks first. Full: the button says Join waitlist. Each tee time shows once (an unanswered one was there twice), with a gold border until answered.
+  - A Ryder Cup with two or more tee times keeps them together under its name; with one, it's in the list by date. An admin who isn't in the Cup, or not invited, isn't asked for an answer.
+- **Each score differential is rounded to a tenth before the best ones are averaged**, as GHIN (Rule 5.1). On production's rounds of Jan 1 one index moves: A Masud, 11.7 to 11.8. Games don't change.
+- **Merging two clubs moves everything**: tee times, Ryder Cups, Money, guests, reports, course corrections and history too. They were deleted with the old club, and a club with a played Ryder Cup session couldn't be merged at all. No balance changes; the old club's General Bucket becomes "General (its name)"; a tee time number already used gets the next one. Nobody is told that somebody "joined".
+- **Tee time numbers** go on after 99 in a year (27100); the hundredth was refused. The next number also counts tee times the poster can't see (a Ryder Cup's, an invite-only one), so it can't be one already used.
+- A test club and a real one can't be merged.
+- New: docs/sql/before_merge_check_212221.sql and scripts/compare-before-merge.cjs, what a release moves on production's games and indexes, read only.
+
 ## 212.221.270101 — what clicking through the rest of the app found (owner, Jan 1: "lets focus on all the others and fix them")
 **Two migrations: 0275_friction_rounds_open.sql, then 0276_side_contest_entries_in_the_game.sql**, before the app. Stacks on 212.220. Money and betting errors are not in it: they are on the Money list (owner: "we will address those later").
 - **Ryder Cup, Add session lists only this Cup's own tee times that are still to be played** (owner, Jan 1). It offered every club tee time from two days ago on, invite-only and finished ones too. A tee time whose game exists is never offered, even with a date in the future. To use a club tee time, make it the Cup's first: Tee Times, Edit, "A Cup".

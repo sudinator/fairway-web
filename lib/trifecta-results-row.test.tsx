@@ -89,15 +89,14 @@ eq(r4.styleOf("Chris & Amit"), `800/${GOLD}`, "team leg highlights the winning p
   const s = renderScreen(<GroupScorecard game={game} players={players} allPlayers={players} user={{ id: "Amit" }} isMarker={false} markerName={null} onTakeOver={() => {}} onRelease={() => {}} onSetHole={() => {}} />);
   // Scope to the LEGEND element itself. A text slice also catches the per-player header lines, which
   // legitimately name each player's own opponent — those must stay specific.
-  const legendTail = Array.from(s.el.querySelectorAll("span")).find((e) => (e.textContent || "").includes("dots = strokes"));
-  const legend = legendTail?.parentElement;
+  const legend = s.el.querySelector("[data-card-key]");
   eq(!!legend, true, "legend element found");
   const legendZone = legend?.textContent || "";
-  eq(legendZone.includes("v opponent"), true, "legend says 'v opponent', not a player's name");
+  eq(legendZone.includes("vs opponent"), true, "legend says 'vs opponent', not a player's name");
   for (const name of ["v Michael", "v Christopher", "v Chris", "v Amit"]) {
     eq(legendZone.includes(name), false, `legend does not name a specific opponent (${name})`);
   }
-  eq(legendZone.includes("off the low"), true, "legend names the four-ball basis generically");
+  eq(legendZone.includes("off the low handicap") && legendZone.includes("course handicap (85%)") && legendZone.includes("under parparover par"), true, "legend names the four-ball basis generically");
 
   // Every stroke glyph must occupy an IDENTICAL box. The shapes have different natural heights
   // (7px triangle vs 6px circle/square), so without a fixed box the rows sit fractionally out of

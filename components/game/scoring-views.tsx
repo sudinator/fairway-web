@@ -1329,7 +1329,7 @@ export function FourballView({
           <div style={{ color: C.sage, fontSize: 11, textAlign: "center", marginTop: 6 }}>
             {isTrifecta
               ? `Three points per hole · ${teamScoreMode === "aggregate" ? "team point on aggregate net (both balls)" : "team point on best net ball"}`
-              : (teamScoreMode === "aggregate" ? "Team point on aggregate net (both balls)" : "Team point on best net ball")}
+              : game.game_type === "alt_shot" ? "One ball a side, net" : (teamScoreMode === "aggregate" ? "Team point on aggregate net (both balls)" : "Team point on best net ball")}
           </div>
           {isTrifecta && trifectaOutlook && teams && (trifectaOutlook.nowA + trifectaOutlook.nowB > 0) && trifectaOutlook.open > 0 && (
             <div data-points-outlook style={{ color: C.cream, fontSize: 12, textAlign: "center", marginTop: 8, lineHeight: 1.5 }}>
@@ -1490,7 +1490,9 @@ export function StrokesSummary({ game, players, collapsible = false, meKey }: { 
     return `strokes on ${ones.join(", ")}`;
   };
 
-  const hasStructure = shapeOf(game).usesMatchups;
+  // 212.223: with two named teams a four-ball's and an alternate shot's matches are in the foursomes, and usesMatchups is false —
+  // the panel said "Set the matchups" with them set
+  const hasStructure = shapeOf(game).usesMatchups || ((game.game_type === "fourball" || game.game_type === "alt_shot") && foursomes.some((f) => f.a?.length && f.b?.length));
   // Only show the strokes/matchups panel for formats that actually use 1:1
   // pairings or team foursomes. Stableford never does — and must ignore any stale
   // pairings left over from a format the game was previously set to.
@@ -1531,9 +1533,10 @@ export function StrokesSummary({ game, players, collapsible = false, meKey }: { 
     const holesWith = meta.filter((m) => (alloc[m.n] ?? 0) > 0).map((m) => m.n);
     const num = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(1));
 
+    const sideName = (rows: Player[], other: string) => teams?.find((t) => t.key === rows[0]?.team)?.name ?? other;
     const sideLine = (label: string, rows: Player[], ch: number) => (
       <div style={{ display: "flex", alignItems: "baseline", gap: 8, padding: "3px 0" }}>
-        <span style={{ color: C.sage, fontSize: 11, width: 44, flex: "none" }}>{label}</span>
+        <span style={{ color: C.sage, fontSize: 11, minWidth: 44, maxWidth: 96, flex: "none" }}>{label}</span>
         <span style={{ flex: 1, color: C.cream, fontSize: 13, minWidth: 0 }}>
           {rows.map((p) => `${shortOf(p)} ${num(chOf(p))}`).join("  +  ")}
         </span>
@@ -1544,8 +1547,8 @@ export function StrokesSummary({ game, players, collapsible = false, meKey }: { 
     return (
       <div key={fr.id} style={{ borderTop: "1px solid rgba(255,255,255,0.10)", padding: "10px 0" }}>
         {fr.name ? <div style={{ color: C.sage, fontSize: 11, letterSpacing: 1.2, marginBottom: 4 }}>{fr.name.toUpperCase()}</div> : null}
-        {sideLine("Side 1", aRows, aCh)}
-        {sideLine("Side 2", bRows, bCh)}
+        {sideLine(sideName(aRows, "Side 1"), aRows, aCh)}
+        {sideLine(sideName(bRows, "Side 2"), bRows, bCh)}
         <div style={{ color: C.sage, fontSize: 11.5, marginTop: 6, lineHeight: 1.5 }}>
           {allowance !== 100 ? <>Each handicap at <b style={{ color: C.cream }}>{allowance}%</b>, then added for the side. </> : null}
           Difference <b style={{ color: C.cream }}>{num(Math.abs(diff))}</b>
@@ -1591,12 +1594,14 @@ export function StrokesSummary({ game, players, collapsible = false, meKey }: { 
   const teamStrip = (f: { a: string[]; b: string[] }, key: string) => {
     const members = [...f.a, ...f.b].map(byKey).filter((p): p is Player => !!p);
     if (members.length < 2) return null;
-    const low = Math.min(...members.map((m) => applyAllowance(chBasis(m, game.course_par, game.holes_meta?.length), allowance)));
+    const playing = members.filter((m) => !m.no_show && !m.plays_along);   // 212.223: as the scoring has it (dotStrokes) — a no-show isn't the one the others play off
+    const low = Math.min(...(playing.length ? playing : members).map((m) => applyAllowance(chBasis(m, game.course_par, game.holes_meta?.length), allowance)));
     const col = (side: string[], teamKey: string | null) => (
       <div style={{ flex: 1, minWidth: 0, borderTop: `2px solid ${teamColOf(teamKey)}`, paddingTop: 8 }}>
         {teams && teamKey && <div style={{ color: teamColOf(teamKey), fontSize: 11, fontWeight: 500, marginBottom: 6 }}>{teams.find((t) => t.key === teamKey)?.name?.toUpperCase()}</div>}
         {side.map(byKey).filter((p): p is Player => !!p).map((p) => {
           const recv = applyAllowance(chBasis(p, game.course_par, game.holes_meta?.length), allowance) - low;
+          if (p.no_show) return <div key={p.id} style={{ margin: "4px 0", color: C.sage, fontSize: 13 }}>{p.display_name} (out)</div>;
           return (
             <div key={p.id} style={{ padding: "4px 0" }}>
               <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto", alignItems: "start", gap: 7, color: C.cream, fontSize: 14 }}><span style={{ display: "grid", gridTemplateColumns: "auto minmax(0, 1fr)", alignItems: "center", gap: 7, minWidth: 0 }}><Avatar src={p.avatar_url} name={p.display_name} size={24} /><span style={{ overflowWrap: "anywhere", lineHeight: 1.25 }}>{p.display_name}</span></span><span style={{ color: C.sage, whiteSpace: "nowrap" }}>ph {phStr(p)}</span></div>

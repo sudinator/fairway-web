@@ -75,6 +75,12 @@ Cream marks *tappable*. Colour marks *chosen*.
 > lands on the option the user did not pick. This was tested against three alternatives; the
 > cream-fill version inverted the hierarchy on every screen it appeared on.
 
+**4 · The phone's own dropdown, or our rows** (owner, Jan 1 2027, 212.224).
+The phone draws a native dropdown itself: one line a choice, cut off in the closed box, and no layout of ours. Use one for
+short names and numbers (a format, a player, a group, a tee, 2 v 2) and for long lists, where its scrolling and search by
+letter help. When a choice needs two or more facts to tell it from the next (a tee time, a game, a round), use `PickRows`
+(components/pick-rows.tsx): title, line, note; the chosen row has a gold border and a check.
+
 ### Green — everything else
 
 Lists (rounds, games, courses, players), Money, Insights, Contests, Skins, nav, panels, sheets,

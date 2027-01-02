@@ -37,10 +37,10 @@ ok(maxHoleScore(3) === 11 && maxHoleScore(4) === 12 && maxHoleScore(5) === 13, "
   const scored = [P("Amit", "Blue"), P("Raj", "White")].map((p, k) => ({ ...p, scores: [5, 4, ...Array(16).fill(null)] })) as Player[];
   const st = renderScreen(<GroupScorecard game={game} players={scored} allPlayers={scored} user={{ id: "Amit" } as never} isMarker markerName={null} onTakeOver={() => {}} onRelease={() => {}} onSetHole={() => {}} courseTees={tees} />);
   const badges = Array.from(st.el.querySelectorAll("[data-net-badge]")).map((b) => b.textContent);
-  ok(badges.length === 4 && badges.every((b) => /^net \d+$/.test(b || "")) && (st.el.textContent || "").includes("box = net score"), `stroke play: net score badges and legend (got ${badges})`);
+  ok(badges.length === 4 && badges.every((b) => /^net \d+$/.test(b || "")) && (st.el.textContent || "").includes("Boxnet score"), `stroke play: net score badges and legend (got ${badges})`);
   st.unmount();
   const sf = renderScreen(<GroupScorecard game={{ ...game, game_type: "stableford" } as Game} players={scored} allPlayers={scored} user={{ id: "Amit" } as never} isMarker markerName={null} onTakeOver={() => {}} onRelease={() => {}} onSetHole={() => {}} courseTees={tees} />);
-  ok(!sf.el.querySelector("[data-net-badge]") && (sf.el.textContent || "").includes("box = net Stableford"), "Stableford: points, as before");
+  ok(!sf.el.querySelector("[data-net-badge]") && (sf.el.textContent || "").includes("Boxpoints"), "Stableford: points, as before");
   sf.unmount();
 }
 report("tee yardage");

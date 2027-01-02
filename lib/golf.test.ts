@@ -139,7 +139,7 @@ const P = (id: string, total: number, seg: [number, number, number]): BetPlayer 
   } as unknown as Round;
   const d = roundDifferential(r)!;
   // 73 + par 12 + 3 x (16 + 3) / 18 = 88.17, against 72.9 / 137 (net par gave 12.5)
-  ok(`FB 15-hole differential ≈ 12.59 (got ${d.toFixed(4)})`, Math.abs(d - 12.5921) < 0.001);
+  ok(`FB 15-hole differential: 12.5921, kept to a tenth (got ${d.toFixed(4)})`, d === 12.6);
   ok(`FB posted differential = 12.6 (got ${Math.round(d * 10) / 10})`, Math.round(d * 10) / 10 === 12.6);
   const info = partialHandicapInfo(r)!;
   check("FB partial played", info.played, 15);
