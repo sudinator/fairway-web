@@ -49,6 +49,8 @@ const CHOICE: Record<string, { c: string; onLight: string; label: string; icon: 
   maybe: { c: "#FFC866", onLight: "#7A4A08", label: "Maybe", icon: "?" },
   out: { c: "#FFA98A", onLight: "#8F2A20", label: "Out", icon: "✕" },
 };
+/** 212.224: the answer given — its own colour, dark text (#0E241B on all three is 8:1 or better) */
+const chosenStyle = (c: string): React.CSSProperties => ({ background: CHOICE[c].c, border: `1.5px solid ${CHOICE[c].c}`, color: "#0E241B" });
 
 const fmtFull = (d: string) => new Date(d + "T12:00:00").toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" });
 const dow = (d: string) => new Date(d + "T12:00:00").toLocaleDateString("en-US", { weekday: "short" }).toUpperCase();
@@ -742,10 +744,11 @@ export function TeeTimes({ user, activeGroupId, activeGroupName, canManage, init
                     {mayAnswer ? null : mine ? <span style={{ fontSize: 11, fontWeight: 800, color: CHOICE[mine.choice].c }}>{CHOICE[mine.choice].label.toUpperCase()}</span> : <span style={{ color: C.sage, fontSize: 18 }}>›</span>}
                   </div>
                   {asking ? (
+                    // 212.224 (owner, Jan 1; mockup A): an outline is a choice, colour is the one chosen (DISPLAY_RULES, pick controls). A gold In read as already answered
                     <div data-tee-answer style={{ display: "flex", gap: 8, marginTop: 10 }}>
                       {([["in", joins ? "Join waitlist" : "In"], ["out", "Out"], ["maybe", "Maybe"]] as const).map(([c, label]) => (
                         <button key={c} type="button" data-answer={c} aria-pressed={mine?.choice === c} disabled={busy} onClick={(e) => tap(e, () => void answerHere(t, c))}
-                          style={{ ...btn(c === "in"), ...(c === "in" ? {} : { background: C.greenMid, border: `1px solid ${C.sage}`, color: c === "maybe" ? C.sage : C.cream }), flex: c === "maybe" ? "0 0 84px" : 1, minHeight: 44, fontSize: 14, padding: "6px 8px", ...(mine?.choice === c ? { outline: `2px solid ${CHOICE[c].c}`, outlineOffset: 1 } : {}) }}>{label}</button>
+                          style={{ ...btn(false), flex: 1, minHeight: 44, fontSize: 14, padding: "6px 8px", ...(mine?.choice === c ? chosenStyle(c) : { background: "transparent", border: `1.5px solid ${C.cream}`, color: C.cream }) }}>{mine?.choice === c ? `${CHOICE[c].icon} ${c === "in" && wait ? "On waitlist" : CHOICE[c].label}` : label}</button>
                       ))}
                     </div>
                   ) : mayAnswer && mine ? (
@@ -786,7 +789,7 @@ function RsvpSheet({ tt, cup = false, mine, spotsLeft, warn, busy, onClose, onSu
   tt: TeeTime; /** 212.217: a Ryder Cup tee time takes no guests */ cup?: boolean; mine: Rsvp | undefined; spotsLeft: number | null; warn?: boolean; busy: boolean;
   onClose: () => void; onSubmit: (choice: "in" | "out" | "maybe", guests: string[]) => void;
 }) {
-  const [choice, setChoice] = useState<"in" | "out" | "maybe">(mine?.choice || "in");
+  const [choice, setChoice] = useState<"in" | "out" | "maybe" | null>(mine?.choice ?? null);   // 212.224 (owner): nothing is picked until he picks it
   const [gCount, setGCount] = useState<number>(mine?.guest_names?.length || 0);
   const [gNames, setGNames] = useState<string[]>(mine?.guest_names || []);
   const setName = (i: number, v: string) => setGNames((p) => { const n = [...p]; n[i] = v; return n; });
@@ -800,7 +803,7 @@ function RsvpSheet({ tt, cup = false, mine, spotsLeft, warn, busy, onClose, onSu
         </div>
         {warn && <div style={{ margin: "4px 16px 8px", background: "#5a3a10", color: "#f6d98a", borderRadius: 10, padding: "9px 12px", fontSize: 12, lineHeight: 1.4 }}>Signup deadline has passed — you can still respond, but a spot isn't guaranteed.</div>}
         {(["in", "maybe", "out"] as const).map((c) => (
-          <div key={c} onClick={() => setChoice(c)} style={{ display: "flex", alignItems: "center", gap: 12, padding: "13px 16px", cursor: "pointer", background: choice === c ? CHOICE[c].c + "1A" : "none", borderBottom: `1px solid ${C.borderGreen}` }}>
+          <div key={c} data-rsvp-choice={c} role="button" aria-pressed={choice === c} onClick={() => setChoice(c)} style={{ display: "flex", alignItems: "center", gap: 12, padding: "13px 16px", cursor: "pointer", background: choice === c ? CHOICE[c].c + "1A" : "none", borderBottom: `1px solid ${C.borderGreen}` }}>
             <div style={{ width: 40, height: 40, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 20, fontWeight: 800, flex: "none", background: CHOICE[c].c + "2E", color: CHOICE[c].c }}>{CHOICE[c].icon}</div>
             <div style={{ flex: 1 }}>
               <div style={{ fontWeight: 700, color: C.cream }}>{CHOICE[c].label}</div>
@@ -825,7 +828,7 @@ function RsvpSheet({ tt, cup = false, mine, spotsLeft, warn, busy, onClose, onSu
         )}
         <div style={{ display: "flex", gap: 10, padding: 16 }}>
           <button onClick={onClose} disabled={busy} style={{ ...btn(false), flex: 1, fontSize: 13 }}>Cancel</button>
-          <button onClick={() => onSubmit(choice, cup ? [] : gNames.slice(0, gCount).filter(Boolean))} disabled={busy} style={{ ...btn(true), flex: 1, fontSize: 13 }}>{busy ? "Saving…" : "Confirm"}</button>
+          <button data-rsvp-confirm onClick={() => { if (choice) onSubmit(choice, cup ? [] : gNames.slice(0, gCount).filter(Boolean)); }} disabled={busy || !choice} style={{ ...btn(!!choice), flex: 1, fontSize: 13, opacity: choice ? 1 : 0.6 }}>{busy ? "Saving…" : choice ? "Confirm" : "Choose one above"}</button>
         </div>
     </BottomSheet>
   );

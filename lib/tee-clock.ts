@@ -10,6 +10,11 @@ export function minutesOf(text: string | null | undefined): number | null {
   return h * 60 + min;
 }
 const first = (t: Timed) => (t.tee_off_times || []).map(minutesOf).find((x) => x != null) ?? null;
+/** "Thu Jan 28 · 8:10 AM": the day and the first tee-off time (212.224). */
+export function dayAndFirst(t: Timed): string {
+  const day = new Date(`${t.play_date.slice(0, 10)}T12:00:00`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }).replace(",", ""), times = (t.tee_off_times || []).map((x) => x.trim()).filter(Boolean);
+  return `${day} · ${times.find((x) => minutesOf(x) != null) ?? times[0] ?? "time not set"}`;
+}
 /** By date, then by Group 1's time; a tee time without one comes last that day; then by number. */
 export const byTeeOff = (a: Timed, b: Timed): number =>
   a.play_date.slice(0, 10).localeCompare(b.play_date.slice(0, 10)) || (first(a) ?? 1e9) - (first(b) ?? 1e9) || (a.seq ?? 0) - (b.seq ?? 0);

@@ -1,5 +1,5 @@
 {
-  "total": 449214,
+  "total": 449224,
   "suites": {
     "(unnamed suites)": 522,
     "add player blocked": 4,
@@ -19,7 +19,7 @@
     "bucket-model": 34,
     "card": 12,
     "card column order": 3,
-    "card key and stroke marks": 66,
+    "card key and stroke marks": 74,
     "chart-helpers": 10,
     "chart-trend": 5514,
     "club activity periods and scores": 151,
@@ -150,7 +150,7 @@
     "team rounds": 11,
     "tee clock": 30,
     "tee kinds and invites": 22,
-    "tee list": 25,
+    "tee list": 27,
     "tee yardage": 7,
     "test clubs": 2,
     "trifecta card render": 8,

@@ -1,7 +1,7 @@
 // A scramble game's results (211.1) — teams, the leaderboard or the matches — from the game, its players and the
 // team scores. ONE implementation for the game screen, the recap and the emails. Pure.
 import type { Game, Player } from "./game-types";
-import { unplayedLabel, resultHoles } from "./golf";
+import { unplayedLabel, resultHoles, allocateStrokes, type MatchHoleMeta } from "./golf";
 import type { AltShotScoreRow } from "./alt-shot-side-scores";
 import { canonicalAltShotGross } from "./alt-shot-side-scores";
 import { pkey, scrambleTeamHandicapFor, scrambleTeamStrokesFor, scrambleMethodOf } from "./game-shape";
@@ -13,7 +13,7 @@ export type ScrambleResults = {
   mode: "field" | "match"; gross: boolean;
   teams: ScrambleTeamResult[];
   board: LeaderboardRow[];
-  matches: { groupId: string; name: string; a: ScrambleTeamResult; b: ScrambleTeamResult; status: ScrambleMatch; line: string; /** 212.210: the teams are out in different tee groups */ split: boolean }[];
+  matches: { groupId: string; name: string; a: ScrambleTeamResult; b: ScrambleTeamResult; status: ScrambleMatch; line: string; /** 212.224: the holes it is played over, in play order, closed once the game has ended */ holes: MatchHoleMeta[]; /** 212.210: the teams are out in different tee groups */ split: boolean }[];
 };
 
 export function scrambleResults(game: Game, players: Player[], rows: AltShotScoreRow[]): ScrambleResults {
@@ -36,14 +36,24 @@ export function scrambleResults(game: Game, players: Player[], rows: AltShotScor
     // 212.152: the match walks its holes in the group's play order (the start hole the server worked out from when the
     // team scores came in, 0250) — a shotgun group on 15 closes out by holes PLAYED, not by hole number
     const side = (ks: string[]) => (ks || []).map((k) => byKey.get(k)).filter((p): p is Player => !!p), pa = side(g.a), pb = side(g.b);
-    const status = scrambleMatch(scrambleMatchHoles(game, pa, pb, a.scores, b.scores) as never, { scores: a.scores, handicap: a.handicap }, { scores: b.scores, handicap: b.handicap });
+    const over = scrambleMatchHoles(game, pa, pb, a.scores, b.scores), status = scrambleMatch(over as never, { scores: a.scores, handicap: a.handicap }, { scores: b.scores, handicap: b.handicap });
     const leader = status.lead > 0 ? a.name : b.name;
     const line = status.thru === 0 ? unplayedLabel(status)
       : status.decided ? (status.lead === 0 ? "Halved" : `${leader} won ${status.result}`)
       : status.lead === 0 ? `All square thru ${status.thru}` : `${leader} ${Math.abs(status.lead)} UP thru ${status.thru}`;
-    return [{ groupId: g.id, name: matchTitle(g, gi), a, b, status, line, split: splitTeams(pa, pb) }];
+    return [{ groupId: g.id, name: matchTitle(g, gi), a, b, status, line, holes: over as never, split: splitTeams(pa, pb) }];
   });
   return { mode, gross, teams, board, matches };
+}
+
+/** 212.224 (owner, Jan 1: "so you can see the net scores from both teams and follow how the match progressed"): one match for the head-to-head card,
+ *  from the same scores, strokes and holes the result is worked out from. `mine`: the viewer's key; his team comes first when he's in it. */
+export function scrambleMatchSides(m: ScrambleResults["matches"][number], players: Player[], groups: { id: string; a?: string[]; b?: string[] }[], mine?: string | null) {
+  const g = groups.find((x) => x.id === m.groupId), flip = !!mine && !!g?.b?.includes(mine), viewer = flip || (!!mine && !!g?.a?.includes(mine));
+  const side = (t: ScrambleTeamResult) => { const al = allocateStrokes(m.holes.map((h) => ({ hole_number: h.n, stroke_index: h.si ?? null })) as never, t.strokes) as Record<number, number>; return { name: t.name, gross: t.scores, strokes: m.holes.map((h) => al[h.n as number] || 0) }; };
+  const [x, y] = flip ? [m.b, m.a] : [m.a, m.b], who = (t: ScrambleTeamResult) => t.memberNames.join(" & ");
+  const gets = m.a.strokes > 0 ? `${m.a.name} gets ${m.a.strokes}` : m.b.strokes > 0 ? `${m.b.name} gets ${m.b.strokes}` : "No strokes given";
+  return { a: side(x), b: side(y), viewer, stakes: `${who(x)} v ${who(y)} · ${gets}` };
 }
 
 /** One team's card (gross, strokes, net per hole) — for the recap and emails. */

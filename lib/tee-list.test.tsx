@@ -31,8 +31,10 @@ const buttons = (el: Element) => [...el.querySelectorAll("button")].map((b) => t
 
   // ── one tap ──
   seed([tee("1", {}), tee("2", { play_date: day(6) })]); s = await show(); ok(buttons(card(s.el, "1")) === "In|Out|Maybe", "three answers on the card");
+  // 212.224 (owner): "with the In selected in yellow that seems to suggest it has already been selected"
+  const painted = (id: string) => [...card(s.el, id).querySelectorAll<HTMLElement>("[data-answer]")].filter((b) => !/^(none|transparent|)$/.test(b.style.background)).map((b) => b.dataset.answer).join(); ok(painted("1") === "" && new Set([...card(s.el, "1").querySelectorAll<HTMLElement>("[data-answer]")].map((b) => b.style.cssText)).size === 1, "not answered: all three look the same, none coloured");
   await press(card(s.el, "1"), /^In$/); ok(mine("1")?.choice === "in" && !mine("2") && /You’re in/.test(t(card(s.el, "1"))) && /1 in/.test(t(card(s.el, "1"))) && buttons(card(s.el, "1")) === "+ Guest|Change" && /1 NEEDS YOUR ANSWER/.test(t(s.el)), `In, and only there: ${t(card(s.el, "1"))}`);
-  ok(cards(s.el).length === 2, "still on the list"); await press(card(s.el, "1"), /^Change$/); ok(buttons(card(s.el, "1")) === "In|Out|Maybe", "Change shows them again"); await press(card(s.el, "1"), /^Out$/); ok(mine("1")?.choice === "out" && /You’re out/.test(t(card(s.el, "1"))) && buttons(card(s.el, "1")) === "Change", "Out");
+  ok(cards(s.el).length === 2, "still on the list"); await press(card(s.el, "1"), /^Change$/); ok(buttons(card(s.el, "1")) === "✓ In|Out|Maybe", "Change shows them again, the answer marked"); ok(painted("1") === "in", "colour only on the one chosen: " + painted("1")); await press(card(s.el, "1"), /^Out$/); ok(mine("1")?.choice === "out" && /You’re out/.test(t(card(s.el, "1"))) && buttons(card(s.el, "1")) === "Change", "Out");
   db.fault = (q) => (/upsert_tee_time_rsvp/.test(q.label) ? "refused" : null); await press(card(s.el, "2"), /^In$/); ok(!mine("2") && /Couldn.t save your RSVP/.test(t(document.body)) && buttons(card(s.el, "2")) === "In|Out|Maybe", "refused: it says so, and can be tapped again"); db.fault = null;
   // two taps at once are one answer
   db.log = []; await act(async () => { const b = [...card(s.el, "2").querySelectorAll("button")]; b[0].click(); b[1].click(); }); await settle(); ok(mine("2")?.choice === "in" && db.log.filter((q) => /upsert_tee_time_rsvp/.test(q.label)).length === 1, "a second tap while the first is saving does nothing"); s.unmount();
@@ -40,7 +42,7 @@ const buttons = (el: Element) => [...el.querySelectorAll("button")].map((b) => t
   // ── guests ──
   seed([tee("1", {})], [say("1", 1, "in", 1, ["Gus", "Gil"])]); s = await show(); ok(/You’re in, with Gus and Gil/.test(t(card(s.el, "1"))) && /3 in/.test(t(card(s.el, "1"))), "guests are named and counted");
   await press(card(s.el, "1"), /^Change$/); await press(card(s.el, "1"), /^Out$/); ok(/Gus and Gil come off too/.test(t(document.body)) && mine("1")?.choice === "in", "Out with guests asks first"); await act(async () => { document.querySelector<HTMLButtonElement>("[data-confirm-cancel]")!.click(); }); await settle(); ok(mine("1")?.choice === "in" && mine("1")!.guest_names.length === 2, "No keeps them all");
-  await press(card(s.el, "1"), /^In$/); ok(mine("1")!.guest_names.length === 2, "In again keeps the guests"); await press(card(s.el, "1"), /^Guests$/); ok(/Your response/.test(t(document.body)) && [...document.querySelectorAll("input")].some((i) => i.value === "Gus"), "Guests opens them"); s.unmount();
+  await press(card(s.el, "1"), /^✓ In$/); ok(mine("1")!.guest_names.length === 2, "In again keeps the guests"); await press(card(s.el, "1"), /^Guests$/); ok(/Your response/.test(t(document.body)) && [...document.querySelectorAll("input")].some((i) => i.value === "Gus"), "Guests opens them"); s.unmount();
 
   // ── full, and the waitlist ──
   seed([tee("1", { max_spots: 2 }), tee("2", { max_spots: 2, play_date: day(6) })], [say("1", 2, "in"), say("1", 3, "in"), say("2", 2, "in"), say("2", 3, "in"), say("2", 4, "in"), say("2", 1, "in", 9)]); s = await show();

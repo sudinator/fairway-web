@@ -1,3 +1,10 @@
+## 212.224.270101 — tee time answers: colour only once chosen (owner, Jan 1; mockup A approved)
+**No migration.** Stacks on 212.223.
+- **Tee Times list**: In, Out and Maybe look the same until you answer; then yours is green, red or amber with its mark. The gold In read as already answered.
+- **The RSVP sheet opens with nothing picked**, and Confirm waits for a choice. It opened with In picked, so a tap on Confirm signed you up.
+- **Scramble, team v team: tap a match to see it hole by hole** (owner, Jan 1): both teams' gross and net, the strokes, who won each hole and the match after it, in the card singles use. Your own team comes first. A two-team scramble also shows the running team score, as the other team formats do.
+- **Ryder Cup, Add session: the tee times are a list** (mockup B approved) with the day, first tee time, course, how many are playing, your title and the number, in order of play. The phone's dropdown cut the line off. New rule in DISPLAY_RULES (pick controls, 4) and a shared `PickRows`.
+
 ## 212.223.270101 — scramble matches off the lower team, one key and one place for stroke marks (owner, Jan 1, from opening four example games)
 **No migration.** Stacks on 212.222 (0277 and 0278 first if they haven't run).
 - **Scramble, team v team: the lower team plays off 0 and the other gets the difference**, on the hardest holes (USGA Rules of Handicapping, Appendix C). Both teams got their full handicap, so the same extra strokes could fall on easier holes. In a Ryder Cup each match is worked out on its own. A scramble on one leaderboard keeps every team's full handicap. Past scramble matches are worked out again when opened; production had none finished on Jan 1.

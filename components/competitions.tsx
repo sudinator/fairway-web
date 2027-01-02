@@ -1,4 +1,6 @@
 "use client";
+import { PickRows } from "@/components/pick-rows";
+import { byTeeOff, dayAndFirst } from "@/lib/tee-clock";
 import { notifyError } from "@/components/toast";
 import { hit, must, mustAll, quiet, readOr } from "@/lib/db-read";
 import { announce } from "@/lib/announce";
@@ -324,6 +326,19 @@ function CompetitionDetail({ competitionId, user, canManage, isSystemAdmin, onBa
     return () => { gone = true; };
   }, [adding, teeTimeId]);
   const [teeTimes, setTeeTimes] = useState<TeeTimeLite[]>([]);
+  // 212.224: how many are playing on each tee time a session can be made from. Not read yet, or it failed: the row leaves the number out
+  const [signed, setSigned] = useState<Record<string, { spots: number; waiting: number }> | null>(null);
+  const countIds = adding ? teeTimes.filter((t) => t.competition_id === competitionId && !t.game_id).map((t) => t.id).sort().join() : "";
+  useEffect(() => {
+    if (!countIds) return;
+    let gone = false; const ids = countIds.split(",");
+    void readOr(supabase.from("tee_time_rsvps").select("id, tee_time_id, user_id, choice, guest_names, signup_order").in("tee_time_id", ids), "Couldn't read how many are playing", null).then((data) => {   // bounded: one Cup's players on its own tee times
+      if (gone || !data) return;
+      const all = data as (FieldRsvp & { tee_time_id: string })[];
+      setSigned(Object.fromEntries(ids.map((id) => { const f = teeField(all.filter((r) => r.tee_time_id === id), teeTimesRef.current.find((t) => t.id === id)?.max_spots); return [id, { spots: f.spots, waiting: f.waiting.length }]; })));
+    });
+    return () => { gone = true; };
+  }, [countIds]);
   const teeTimesRef = React.useRef<TeeTimeLite[]>([]); teeTimesRef.current = teeTimes;
   const [fields, setFields] = useState<Record<string, SessionField>>({});   // by session id
   const [plans, setPlans] = useState<Record<string, PairingsPlan>>({});     // 212.178: the captains' pairings, by session id
@@ -715,10 +730,11 @@ function CompetitionDetail({ competitionId, user, canManage, isSystemAdmin, onBa
           if (!choices.length) return null;
           return <div style={{ marginBottom: 12 }}>
             <label style={{ color: C.sage, fontSize: 11, fontWeight: 800 }}>FROM A TEE TIME</label>
-            <select data-session-tee-time disabled={!!editingSession?.game_id} value={teeTimeId} onChange={(e) => { const id = e.target.value; setTeeTimeId(id); const t = choices.find((x) => x.id === id); if (t) { setPlayDate(t.play_date); if (!editingSessionId) setSessionName(t.title?.trim() || `${t.course || "Round"} · ${formatDate(t.play_date)}`); } }} style={{ ...inputStyle, marginTop: 6, width: "100%" }}>
-              <option value="">— not from a tee time: the whole roster plays —</option>
-              {choices.map((t) => <option key={t.id} value={t.id}>#{t.seq ?? "—"} · {formatDate(t.play_date)}{t.course ? ` · ${t.course}` : ""}{t.title ? ` · ${t.title}` : ""}</option>)}
-            </select>
+            {/* 212.224 (owner, Jan 1; mockup B): the day, the first tee, the course, how many are playing, and the title he typed */}
+            <div data-session-tee-time><PickRows label="From a tee time" disabled={!!editingSession?.game_id} value={teeTimeId} onPick={(id) => { setTeeTimeId(id); const t = choices.find((x) => x.id === id); if (t) { setPlayDate(t.play_date); if (!editingSessionId) setSessionName(t.title?.trim() || `${t.course || "Round"} · ${formatDate(t.play_date)}`); } }}
+              rows={[...[...choices].sort(byTeeOff).map((t) => { const f = signed?.[t.id]; return { id: t.id, title: dayAndFirst(t),
+                line: [t.course || "Course not set", f ? `${f.spots}${t.max_spots != null ? ` of ${t.max_spots}` : ""} playing${f.waiting ? ` · ${f.waiting} on the waitlist` : ""}` : null].filter(Boolean).join(" · "), note: [t.title?.trim(), `#${t.seq ?? "—"}`].filter(Boolean).join(" · ") }; }),
+                { id: "", title: "Not from a tee time", line: "The whole roster plays" }]} /></div>
             <div style={{ color: C.sage, fontSize: 11, lineHeight: 1.45, marginTop: 5 }}>The session&apos;s field is whoever signs up on the tee time; the game is set up with them, not the whole roster.</div>
           </div>;
         })()}

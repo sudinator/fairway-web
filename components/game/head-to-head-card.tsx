@@ -136,7 +136,7 @@ export function HeadToHeadCard({ holes, a, b, aIsViewer = true, basis, stakes, o
           ) : null}
         </div>
       ) : null}
-      <div style={{ color: C.sage, fontSize: 11, marginTop: 8, lineHeight: 1.5 }}>Net scores drive the running match position. {basis === "opponent" ? "Triangles are strokes off your opponent" : "Circles are each player's own strokes"}; "Won" is who took each hole on net (W / L / ½), "Match" the state after it — UP, DN or AS (all square).</div>
+      <div style={{ color: C.sage, fontSize: 11, marginTop: 8, lineHeight: 1.5 }}>Net scores drive the running match position. {basis === "opponent" ? (aIsViewer ? "Triangles are strokes off your opponent" : "Triangles are strokes off the opponent") : "Circles are each player's own strokes"}; "Won" is who took each hole on net (W / L / ½), "Match" the state after it — UP, DN or AS (all square).</div>
     </div>
   );
 }
